@@ -26,6 +26,7 @@ module Expressir
     autoload :Package, "#{__dir__}/commands/package"
     autoload :Compare, "#{__dir__}/commands/compare"
     autoload :Doctor, "#{__dir__}/commands/doctor"
+    autoload :Patch, "#{__dir__}/commands/patch"
     autoload :Population, "#{__dir__}/commands/population"
     autoload :Receipt, "#{__dir__}/commands/receipt"
     autoload :Manifest, "#{__dir__}/commands/manifest"

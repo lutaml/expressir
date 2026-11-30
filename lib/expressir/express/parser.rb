@@ -283,8 +283,13 @@ module Expressir
       def self.resolve_references!(exp_file, source_size: nil)
         if source_size && source_size <= RESOLVE_DELEGATION_THRESHOLD &&
             Core::NATIVE_AVAILABLE && Core.respond_to?(:resolve_model_hash)
-          merge_base_paths!(exp_file, Core.resolve_model_hash(exp_file.to_hash))
-          return exp_file
+          begin
+            merge_base_paths!(exp_file, Core.resolve_model_hash(exp_file.to_hash))
+            return exp_file
+          rescue NotImplementedError
+            # A version-skewed local ext carries the parse binds but
+            # not this one; the Ruby visitor keeps the lane alive.
+          end
         end
         ResolveReferencesModelVisitor.new.visit(exp_file)
         exp_file

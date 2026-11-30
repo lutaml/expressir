@@ -290,6 +290,18 @@ module Expressir
         JSON.parse(::Expressir::Core.parse_population_recovering(source))
       end
 
+      # The eengine-style per-instance cross-reference report
+      # (eengine `--xref` parity): the report text over an EXPRESS
+      # schema and a Part 21 population. Rust-only — the report is
+      # the native op's output verbatim.
+      def self.xref(schema_source, population_source)
+        unless NATIVE_AVAILABLE && ::Expressir::Core.respond_to?(:xref)
+          raise NotImplementedError, "core xref unavailable"
+        end
+
+        ::Expressir::Core.xref(schema_source, population_source)
+      end
+
       # The SHTOLO longform over a resolved repository (#636): the
       # full stage order runs in Rust over the repository's flat wire.
       # Returns the longform schema's wire JSON string.

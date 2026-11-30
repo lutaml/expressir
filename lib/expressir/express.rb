@@ -47,6 +47,7 @@ module Expressir
     autoload :Shtolo, "#{__dir__}/express/shtolo"
     autoload :SchemaBlockScanner, "#{__dir__}/express/schema_block_scanner"
     autoload :SchemaHeadFormatter, "#{__dir__}/express/schema_head_formatter"
+    autoload :PatchSchema, "#{__dir__}/express/patch_schema"
     autoload :SchemaPlainSourceFormatter,
              "#{__dir__}/express/schema_plain_source_formatter"
     autoload :SchemaSourceFormatter, "#{__dir__}/express/schema_source_formatter"

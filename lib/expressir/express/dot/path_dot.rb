@@ -28,15 +28,20 @@ module Expressir
       end
 
       # Returns [nodes, paths]: nodes is a list of resolved
-      # declarations, paths a list of [link, from, to] where link is
-      # an attribute name (String), :super, :sub, or :select.
+      # declarations (eengine's push order — the requested names
+      # reversed, discovered select types prepended), paths a list of
+      # [link, from, to] where link is an attribute name (String),
+      # :super, :sub, or :select.
       def collect
         nodes = []
         seen = {}.compare_by_identity
         @names.each do |name|
           decl = @by_name[name.downcase]
-          nodes << decl if decl && !seen.key?(decl)
-          seen[decl] = true if decl
+          next unless decl && !seen.key?(decl)
+
+          # eengine pushes each resolved declaration onto the front.
+          nodes.unshift(decl)
+          seen[decl] = true
         end
         edges = paths
         # Attribute paths through SELECT chains pushnew the discovered
@@ -44,13 +49,13 @@ module Expressir
         edges.each do |link, from, to|
           next unless link.is_a?(String)
 
-          nodes << from unless seen.key?(from)
+          nodes.unshift(from) unless seen.key?(from)
           seen[from] = true
           Array(to).each do |node|
             next unless node.is_a?(Model::ModelElement)
 
             unless seen.key?(node)
-              nodes << node
+              nodes.unshift(node)
               seen[node] = true
             end
           end
@@ -65,22 +70,23 @@ module Expressir
         nodes, edges = collect
         first = nodes.first
 
-        io << "// -*- Mode: Dot -*-\n\n"
+        io << "// -*- Mode: Dot -*-\n\n\n"
         io << "// eengine --dot -graph path ...\n\n"
         io << "// Entity:\n"
-        @names.each { |name| io << "  #{name}\n" }
-        io << "\n"
+        @names.each { |name| io << "//   \"#{name}\"\n" }
+        io << "//   \n\n"
         io << "// Nodes:\n"
-        nodes.each { |node| io << "  #{node.id.downcase}\n" }
-        io << "\n"
+        nodes.each { |node| io << "//   #{node.id.downcase}\n" }
+        io << "//   \n\n"
         io << "// Paths:\n"
         edges.each do |link, from, to|
-          io << "  #{link} #{from.id.downcase} #{to.id.downcase}\n"
+          io << "//   #{link_label(link)} #{from.id.downcase} #{to.id.downcase}\n"
         end
-        io << "\n"
+        io << "//   \n\n"
 
         clusters = Hash.new { |h, k| h[k] = [] }
-        nodes.each { |node| clusters[@owner_of[node] || ""] << node }
+        # eengine pushnews nodes into their schema bucket — prepend.
+        nodes.each { |node| clusters[@owner_of[node] || ""].unshift(node) }
 
         io << "digraph #{first.id.downcase}_path {\n"
         clusters.each do |schema_name, cluster_nodes|
@@ -168,6 +174,12 @@ module Expressir
         Array(entity.subtype_of).map do |ref|
           ref.is_a?(Model::References::SimpleReference) ? ref.id : ref.to_s
         end
+      end
+
+      # The Paths comment prints links the Lisp way (:super, :sub,
+      # :select); attribute links print bare.
+      def link_label(link)
+        link.is_a?(Symbol) ? ":#{link}" : link
       end
 
       def entity_attrs(entity)

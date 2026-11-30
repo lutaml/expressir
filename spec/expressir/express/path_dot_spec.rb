@@ -52,9 +52,11 @@ RSpec.describe Expressir::Express::PathDot do
   it "connects through an aggregate attribute" do
     text = described_class.new(schema, %w[assembly part], repository).write
     aggregate_failures do
-      expect(text).to include("// Paths:\n  components[i] assembly part\n")
+      expect(text).to include("// Paths:\n//   components[i] assembly part\n//   \n")
       expect(text).to include("assembly -> part [label=\"components[i]\"];\n")
-      expect(text).to include("digraph assembly_path {")
+      # eengine pushes resolved declarations onto the front, so the
+      # digraph names the LAST requested entity.
+      expect(text).to include("digraph part_path {")
     end
   end
 
@@ -66,7 +68,7 @@ RSpec.describe Expressir::Express::PathDot do
   it "connects through the subtype relation" do
     text = described_class.new(schema, %w[part super_part], repository).write
     aggregate_failures do
-      expect(text).to include("// Paths:\n  sub part super_part\n")
+      expect(text).to include("// Paths:\n//   :sub part super_part\n//   \n")
       expect(text).to include("part -> super_part [label=\"sub\"];\n")
     end
   end
@@ -74,8 +76,8 @@ RSpec.describe Expressir::Express::PathDot do
   it "walks a SELECT chain through the select type" do
     text = described_class.new(schema, %w[shaped part], repository).write
     aggregate_failures do
-      expect(text).to include("  form shaped shape\n")
-      expect(text).to include("  select shape part\n")
+      expect(text).to include("//   form shaped shape\n")
+      expect(text).to include("//   :select shape part\n")
       expect(text).to include("shaped -> shape [label=\"form\"];\n")
       expect(text).to include("shape -> part\n")
       # select types render ovals

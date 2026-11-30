@@ -14,7 +14,8 @@ module Expressir
         extenders = options[:extenders] == "none" ? :none : :all
         flat = Expressir::Express::Shtolo.new(root, repository,
                                               longform_name: longform_name,
-                                              extenders: extenders).flatten.schema
+                                              extenders: extenders,
+                                              typeof: options[:typeof]).flatten.schema
         text = Expressir::Express::Formatter.format(flat)
 
         if options[:output]

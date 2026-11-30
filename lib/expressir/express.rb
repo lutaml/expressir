@@ -13,6 +13,7 @@ module Expressir
     autoload :AdocHyperlinkFormatter, "#{__dir__}/express/adoc_hyperlink_formatter"
     autoload :AdocSourceFormatter, "#{__dir__}/express/adoc_source_formatter"
     autoload :Checker, "#{__dir__}/express/checker"
+    autoload :CleanupParens, "#{__dir__}/express/cleanup_parens"
     autoload :Concatenator, "#{__dir__}/express/concatenator"
     autoload :Core, "#{__dir__}/express/core"
     autoload :Dialect, "#{__dir__}/express/dialect"

@@ -42,21 +42,31 @@ module Expressir
       #                 intermediate schema, the shape eengine's
       #                 --concat_schema output corresponds to (copy
       #                 pass, no prune, no 1994 rewrite).
+      # `typeof`       — true prepends a `TYPEOF => (...)` remark to
+      #                 every longform entity: the entity plus its
+      #                 supertype chain and the SELECT types that
+      #                 admit any of them, schema-qualified (the
+      #                 eengine `--flat -typeof` comment).
       def initialize(root_schema, repository, longform_name: nil,
-                     extenders: :all, prune: true, stage: :longform)
+                     extenders: :all, prune: true, stage: :longform,
+                     typeof: false)
         @root = root_schema
         @repository = repository
         @longform_name = longform_name || @root.id
         @extenders = extenders
         @prune = prune
         @stage = stage
+        @typeof = typeof
         @reference_entities = [] # G.1.6 entities
       end
 
       def flatten
-        return native_flatten if native_available? && native_options?
-
-        @schema = build_longform
+        if native_available? && native_options?
+          native_flatten
+        else
+          @schema = build_longform
+        end
+        add_typeof_comments!(@schema) if @typeof
         self
       end
 
@@ -88,6 +98,75 @@ module Expressir
         self
       end
 
+      # The eengine `--flat -typeof` comment: one remark per entity
+      # listing the entity, its supertype chain, and every SELECT type
+      # that admits any of them — schema-qualified. Runs after either
+      # flatten lane, so both serve it.
+      def add_typeof_comments!(schema)
+        by_name = Array(schema.entities).to_h { |e| [e.id.downcase, e] }
+        selects = Array(schema.types).select do |type|
+          type.underlying_type.is_a?(Model::DataTypes::Select)
+        end
+        Array(schema.entities).each do |entity|
+          chain = supertype_chain(entity, by_name)
+          members = select_closure(chain, selects)
+          names = (chain + members).map do |decl|
+            "#{schema.id}.#{decl.id}".upcase
+          end
+          entity.remarks = ["TYPEOF => (#{names.map { |n| "'#{n}'" }.join(', ')})"]
+        end
+        schema
+      end
+
+      private
+
+      # The entity itself plus every supertype, topmost first.
+      def supertype_chain(entity, by_name)
+        chain = []
+        seen = {}
+        walk = lambda do |current|
+          key = current.id.downcase
+          return if seen.key?(key)
+
+          seen[key] = true
+          Array(current.subtype_of).each do |ref|
+            sup = by_name[ref.respond_to?(:id) ? ref.id.downcase : ref.to_s.downcase]
+            walk.call(sup) if sup
+          end
+          chain << current
+        end
+        walk.call(entity)
+        chain
+      end
+
+      # The SELECT types admitting any chain member, transitively over
+      # selects-of-selects, in declaration order.
+      def select_closure(chain, selects)
+        member_names = chain.to_set { |d| d.id.downcase }
+        selected = []
+        loop do
+          grew = false
+          selects.each do |select|
+            next if selected.include?(select)
+
+            items = Array(select.underlying_type.items).map do |item|
+              item.respond_to?(:id) ? item.id.downcase : item.to_s.downcase
+            end
+            admitted = items.any? do |item|
+              member_names.include?(item) ||
+                selected.any? { |sel| sel.id.downcase == item }
+            end
+            next unless admitted
+
+            selected << select
+            member_names << select.id.downcase
+            grew = true
+          end
+          break unless grew
+        end
+        selected
+      end
+
       def native_available?
         Expressir::Express::Core::NATIVE_AVAILABLE &&
           ::Expressir::Core.respond_to?(:flatten_schema)
@@ -98,8 +177,6 @@ module Expressir
           own_by_schema[schema] || {}
         end
       end
-
-      private
 
       # ---- interface closure (same semantics as Concatenator) ----
 

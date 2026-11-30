@@ -70,6 +70,9 @@ module Expressir
     method_option :stepmod, type: :string,
                             desc: "STEPmod checkout root — explicit opt-in to directory-" \
                                   "convention resolution as the fallback"
+    method_option :typeof, type: :boolean, default: false,
+                           desc: "Prepend a TYPEOF comment to every entity (the " \
+                                 "supertype chain plus admitting SELECT types)"
     def flatten(path, _thor_options = nil)
       Expressir::Commands::Flatten.new(options).run(path)
     end

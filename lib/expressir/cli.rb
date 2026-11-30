@@ -132,6 +132,8 @@ module Expressir
     desc "compare BASE REVISED", "Compare two EXPRESS files; write the schema.changes interchange report"
     option :output, type: :string, aliases: "-o",
                     desc: "Report path (defaults to stdout)"
+    option :patch, type: :string,
+                   desc: "Also write a PATCH_SCHEMA derived from the diff to PATH"
     def compare(base_path, revised_path)
       Expressir::Commands::Compare.new(options).run(base_path, revised_path)
     end

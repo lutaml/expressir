@@ -129,6 +129,13 @@ module Expressir
       Expressir::Commands::ExportOwl.new(options).run(path)
     end
 
+    desc "cleanup-parens PATH", "Minimize redundant parentheses in where rules; write the paren-clean EXPRESS"
+    option :output, type: :string, aliases: "-o",
+                    desc: "Output path (defaults to <path>-paren-clean.exp beside PATH)"
+    def cleanup_parens(path)
+      Expressir::Commands::CleanupParens.new(options).run(path)
+    end
+
     desc "compare BASE REVISED", "Compare two EXPRESS files; write the schema.changes interchange report"
     option :output, type: :string, aliases: "-o",
                     desc: "Report path (defaults to stdout)"
@@ -143,6 +150,14 @@ module Expressir
                     desc: "Output path (defaults to <base>-patched.exp beside BASE)"
     def patch(base_path, patch_path)
       Expressir::Commands::Patch.new(options).run(base_path, patch_path)
+    end
+
+    desc "compare-arm-mim BASE_ARM REV_ARM BASE_MIM REV_MIM", "Compare the arm/mim pairs; write the module.xml-shaped changes document"
+    option :output, type: :string, aliases: "-o",
+                    desc: "Document path (defaults to stdout)"
+    def compare_arm_mim(base_arm, revised_arm, base_mim, revised_mim)
+      Expressir::Commands::CompareArmMim.new(options)
+        .run(base_arm, revised_arm, base_mim, revised_mim)
     end
 
     desc "doctor DIR", "Assess a workspace for expressir readiness"

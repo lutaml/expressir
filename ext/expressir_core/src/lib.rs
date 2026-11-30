@@ -784,6 +784,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     module.define_singleton_method("write_set", function!(set_write, 3))?;
     module.define_singleton_method("concat_schema", function!(concat_schema, 2))?;
     module.define_singleton_method("parse_population_recovering", function!(parse_population_recovering, 1))?;
+    module.define_singleton_method("xref", function!(xref, 2))?;
     module.define_singleton_method("flatten_schema", function!(flatten_schema, 3))?;
     let batch_class = module.define_class("BatchStream", ruby.class_object())?;
     batch_class.define_singleton_method("start", function!(batch_start, 2))?;
@@ -855,5 +856,18 @@ fn parse_population_recovering(
         .map_err(|e| Error::new(ruby.exception_runtime_error(), format!("p21 recovery: {e}")))?;
     serde_json::to_string(&recovered).map_err(|e| {
         Error::new(ruby.exception_runtime_error(), format!("serialize: {e}"))
+    })
+}
+
+/// The eengine-style per-instance cross-reference report (eengine
+/// `--xref` parity): the report text over an EXPRESS schema and a
+/// Part 21 population.
+fn xref(
+    ruby: &Ruby,
+    schema_source: String,
+    population_source: String,
+) -> Result<String, Error> {
+    expressir::xref::xref(&schema_source, &population_source).map_err(|e| {
+        Error::new(ruby.exception_runtime_error(), format!("xref: {e}"))
     })
 }

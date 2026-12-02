@@ -743,6 +743,103 @@ fn parse_to_model_attached_with_wire(
     Ok(pair.as_value())
 }
 
+/// `parse_to_model_attached_hash(source, path)`: the attached wire
+/// JSON only — the remark attachment runs in the core over the wire
+/// and the result serializes straight out, skipping the magnus object
+/// construction. The from_file fast lane: the Ruby tier hydrates via
+/// `ExpFile.from_hash` (which measures linear on the real corpus
+/// wires) and keeps this string as `core_wire`.
+fn parse_to_model_attached_hash(
+    ruby: &Ruby,
+    source: String,
+    path: String,
+    annotations: Option<bool>,
+) -> Result<String, Error> {
+    let annotations = annotations.unwrap_or(false);
+    // The parse arena (hundreds of MB on corpus wires) must drop
+    // BEFORE serialization — holding it across the return inflates
+    // every later Ruby-side allocation's GC cost.
+    let mut wire = {
+        let tree = ParsedTree::parse(&source).map_err(|e| {
+            Error::new(
+                ruby.exception_runtime_error(),
+                format!("expressir-core: parse error: {e:?}"),
+            )
+        })?;
+        tree.to_model_json(&path).map_err(|e| parse_error(ruby, e))?
+    };
+    expressir::attach::attach_tagged_remarks(&mut wire, &source, annotations);
+    expressir::attach::attach_untagged_remarks(&mut wire, &source, annotations);
+    extend_source_slices_in_wire(&mut wire, &source);
+    strip_end_offsets(&mut wire);
+    serde_json::to_string(&wire).map_err(|e| {
+        Error::new(
+            ruby.exception_runtime_error(),
+            format!("wire encode {path}: {e}"),
+        )
+    })
+}
+
+/// The #712 remark-aware slice extension, ported from
+/// `RemarkAttacher.extend_source_slices`: per wire node carrying
+/// `source_offset`/`source_length`, each attached untagged remark
+/// starting after the node's offset extends the slice to its line's
+/// end (the remark may trail the node's closing keyword). The wire's
+/// `untagged_remarks` entries carry their `source_offset` from the
+/// attach, so the walk is self-contained. Idempotent.
+fn extend_source_slices_in_wire(wire: &mut Value, source: &str) {
+    fn walk(obj: &mut Value, source: &str) {
+        match obj {
+            Value::Array(items) => items.iter_mut().for_each(|v| walk(v, source)),
+            Value::Object(map) => {
+                for (_, v) in map.iter_mut() {
+                    walk(v, source);
+                }
+                let Some(offset) = map.get("source_offset").and_then(Value::as_u64) as Option<usize>
+                else {
+                    return;
+                };
+                let Some(length) = map.get("source_length").and_then(Value::as_u64) as Option<usize>
+                else {
+                    return;
+                };
+                let mut ends = vec![offset + length];
+                if let Some(remarks) = map.get("untagged_remarks").and_then(Value::as_array) {
+                    for remark in remarks {
+                        let Some(remark_offset) =
+                            remark.get("source_offset").and_then(Value::as_u64) as Option<usize>
+                        else {
+                            continue;
+                        };
+                        if remark_offset > offset {
+                            let newline = source[remark_offset..]
+                                .find('\n')
+                                .map(|i| remark_offset + i + 1)
+                                .unwrap_or(source.len());
+                            ends.push(newline);
+                        }
+                    }
+                }
+                let end = *ends.iter().max().expect("ends non-empty");
+                if end <= offset + length {
+                    return;
+                }
+                let new_length = end - offset;
+                map.insert("source_length".into(), Value::from(new_length as u64));
+                // Re-slice only on char boundaries; the offsets are byte
+                // offsets and the rare mid-char edge keeps the previous
+                // slice rather than producing invalid UTF-8 (the Ruby
+                // byteslice path force-encodes instead).
+                if let Some(slice) = source.get(offset..end) {
+                    map.insert("source".into(), Value::String(slice.to_string()));
+                }
+            }
+            _ => {}
+        }
+    }
+    walk(wire, source);
+}
+
 // The LSP engines (expressir#646): document text in, the engine's
 // JSON rows out — the same faces the rs LSP gates differential-pin.
 fn lsp_symbols(ruby: &Ruby, source: String) -> Result<String, Error> {
@@ -776,6 +873,10 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     module.define_singleton_method(
         "parse_to_model_attached_with_wire",
         function!(parse_to_model_attached_with_wire, 3),
+    )?;
+    module.define_singleton_method(
+        "parse_to_model_attached_hash",
+        function!(parse_to_model_attached_hash, 3),
     )?;
     module.define_singleton_method("scan_remarks", function!(scan_remarks, 2))?;
     module.define_singleton_method("lsp_symbols", function!(lsp_symbols, 1))?;

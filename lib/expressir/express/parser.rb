@@ -230,7 +230,20 @@ module Expressir
           remarks_attached = false
           exp_file =
             begin
-              if Core.respond_to?(:parse_to_model_attached_with_wire)
+              if Core.respond_to?(:parse_to_model_attached_hash)
+                # The fast lane: the core attaches the remarks over the
+                # wire and serializes it; the Ruby tier hydrates via
+                # from_hash (linear on real corpus wires) — the magnus
+                # object construction (~90s on the 3MB corpus wire)
+                # never runs.
+                remarks_attached = true
+                wire_json = Core.parse_to_model_attached_hash(source, schema_file,
+                                                              annotations: annotations)
+                wire = JSON.parse(wire_json)
+                Model::ExpFile.from_hash(wire)&.tap(&:wire_parents)&.tap do |model|
+                  model.core_wire = wire_json
+                end
+              elsif Core.respond_to?(:parse_to_model_attached_with_wire)
                 remarks_attached = true
                 Core.parse_to_model_attached_with_wire(source, schema_file,
                                                        annotations: annotations)
@@ -250,10 +263,16 @@ module Expressir
               raise Error::SchemaParseFailure.new(schema_file, e)
             end
 
+          # The fast lane's wire carries the #712 slice extension from
+          # the core (extend_source_slices_in_wire); the Ruby re-pass
+          # would be redundant work on corpus-scale files.
+          slice_extension_in_core = Core.respond_to?(:parse_to_model_attached_hash) &&
+            !exp_file.core_wire.nil?
           finalize_loaded_file(exp_file, source, schema_file,
                                include_source: include_source,
                                remarks_attached: remarks_attached,
-                               annotations: annotations)
+                               annotations: annotations,
+                               slice_extension_in_core: slice_extension_in_core)
 
           unless skip_references
             Expressir::Benchmark.measure_references do
@@ -330,12 +349,14 @@ module Expressir
       # attachment, header-remark transfer, and path wiring.
       def self.finalize_loaded_file(exp_file, source, schema_file,
                                     include_source: nil, remarks_attached: false,
-                                    annotations: false)
+                                    annotations: false, slice_extension_in_core: false)
         if source && include_source != false && !remarks_attached
           RemarkAttacher.new(source, annotations: annotations).attach(exp_file)
-        elsif source && include_source != false && remarks_attached
+        elsif source && include_source != false && remarks_attached &&
+            !slice_extension_in_core
           # The core/batch lanes attach in Rust; their slices still need
-          # the remark-aware extension (#712).
+          # the remark-aware extension (#712) unless the core already
+          # applied it over the wire (the from_file fast lane).
           RemarkAttacher.extend_source_slices(exp_file, source)
         end
 

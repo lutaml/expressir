@@ -68,6 +68,22 @@ module Expressir
         model
       end
 
+      # The from_file fast lane: the attached wire JSON only — the
+      # remark attachment runs in the core over the wire and the
+      # result serializes straight out, skipping the magnus object
+      # construction (which measured ~90s on the 3MB corpus wire; the
+      # Ruby tier hydrates via ExpFile.from_hash, linear on real
+      # wires). The returned string becomes the model's `core_wire`
+      # handle for the Rust formatter (issue #22).
+      def self.parse_to_model_attached_hash(source, path, annotations: false)
+        unless NATIVE_AVAILABLE &&
+            ::Expressir::Core.respond_to?(:parse_to_model_attached_hash)
+          raise NotImplementedError, "core attached-hash unavailable"
+        end
+
+        ::Expressir::Core.parse_to_model_attached_hash(source, path, annotations)
+      end
+
       # Scan remarks (issue #20): an Array of Hashes mirroring
       # RemarkScanner::Remark's fields (position, end_position, line,
       # text, tag, format), straight from the Rust scanner.

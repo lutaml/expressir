@@ -787,27 +787,27 @@ fn parse_to_model_attached_hash(
 /// end (the remark may trail the node's closing keyword). The wire's
 /// `untagged_remarks` entries carry their `source_offset` from the
 /// attach, so the walk is self-contained. Idempotent.
-fn extend_source_slices_in_wire(wire: &mut Value, source: &str) {
-    fn walk(obj: &mut Value, source: &str) {
+fn extend_source_slices_in_wire(wire: &mut Wire, source: &str) {
+    fn walk(obj: &mut Wire, source: &str) {
         match obj {
-            Value::Array(items) => items.iter_mut().for_each(|v| walk(v, source)),
-            Value::Object(map) => {
+            Wire::Array(items) => items.iter_mut().for_each(|v| walk(v, source)),
+            Wire::Object(map) => {
                 for (_, v) in map.iter_mut() {
                     walk(v, source);
                 }
-                let Some(offset) = map.get("source_offset").and_then(Value::as_u64) as Option<usize>
+                let Some(offset) = map.get("source_offset").and_then(Wire::as_u64).map(|v| v as usize)
                 else {
                     return;
                 };
-                let Some(length) = map.get("source_length").and_then(Value::as_u64) as Option<usize>
+                let Some(length) = map.get("source_length").and_then(Wire::as_u64).map(|v| v as usize)
                 else {
                     return;
                 };
                 let mut ends = vec![offset + length];
-                if let Some(remarks) = map.get("untagged_remarks").and_then(Value::as_array) {
+                if let Some(remarks) = map.get("untagged_remarks").and_then(Wire::as_array) {
                     for remark in remarks {
                         let Some(remark_offset) =
-                            remark.get("source_offset").and_then(Value::as_u64) as Option<usize>
+                            remark.get("source_offset").and_then(Wire::as_u64).map(|v| v as usize)
                         else {
                             continue;
                         };
@@ -825,13 +825,13 @@ fn extend_source_slices_in_wire(wire: &mut Value, source: &str) {
                     return;
                 }
                 let new_length = end - offset;
-                map.insert("source_length".into(), Value::from(new_length as u64));
+                map.insert("source_length".into(), Wire::from(new_length as u64));
                 // Re-slice only on char boundaries; the offsets are byte
                 // offsets and the rare mid-char edge keeps the previous
                 // slice rather than producing invalid UTF-8 (the Ruby
                 // byteslice path force-encodes instead).
                 if let Some(slice) = source.get(offset..end) {
-                    map.insert("source".into(), Value::String(slice.to_string()));
+                    map.insert("source".into(), Wire::String(slice.to_string()));
                 }
             }
             _ => {}

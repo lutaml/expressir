@@ -228,6 +228,7 @@ module Expressir
           schema_file = root_path ? Pathname.new(file.to_s).relative_path_from(root_path).to_s : file.to_s
 
           remarks_attached = false
+          references_resolved = false
           exp_file =
             begin
               if Core.respond_to?(:parse_to_model_attached_hash)
@@ -237,8 +238,19 @@ module Expressir
                 # object construction (~90s on the 3MB corpus wire)
                 # never runs.
                 remarks_attached = true
-                wire_json = Core.parse_to_model_attached_hash(source, schema_file,
-                                                              annotations: annotations)
+                # References resolve in the core over that same wire
+                # before serialization (expressir#635), so the Ruby
+                # visitor and its to_hash delegation never run here.
+                references_resolved = !skip_references &&
+                  Core.respond_to?(:parse_to_model_resolved_hash)
+                wire_json =
+                  if references_resolved
+                    Core.parse_to_model_resolved_hash(source, schema_file,
+                                                      annotations: annotations)
+                  else
+                    Core.parse_to_model_attached_hash(source, schema_file,
+                                                      annotations: annotations)
+                  end
                 wire = JSON.parse(wire_json)
                 Model::ExpFile.from_hash(wire)&.tap(&:wire_parents)&.tap do |model|
                   model.core_wire = wire_json
@@ -274,7 +286,7 @@ module Expressir
                                annotations: annotations,
                                slice_extension_in_core: slice_extension_in_core)
 
-          unless skip_references
+          unless skip_references || references_resolved
             Expressir::Benchmark.measure_references do
               exp_file = resolve_references!(exp_file, source_size: source&.bytesize)
             end

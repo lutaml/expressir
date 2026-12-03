@@ -84,6 +84,21 @@ module Expressir
         ::Expressir::Core.parse_to_model_attached_hash(source, path, annotations)
       end
 
+      # The fast lane with references resolved (expressir#635): like
+      # parse_to_model_attached_hash, but `base_path` is filled on every
+      # reference by the core's resolver over the wire before
+      # serialization — the Ruby ResolveReferencesModelVisitor never
+      # runs, at any file size (the 256KB delegation cap priced the old
+      # lane's Ruby to_hash round trip, not the resolver).
+      def self.parse_to_model_resolved_hash(source, path, annotations: false)
+        unless NATIVE_AVAILABLE &&
+            ::Expressir::Core.respond_to?(:parse_to_model_resolved_hash)
+          raise NotImplementedError, "core resolved-hash unavailable"
+        end
+
+        ::Expressir::Core.parse_to_model_resolved_hash(source, path, annotations)
+      end
+
       # Scan remarks (issue #20): an Array of Hashes mirroring
       # RemarkScanner::Remark's fields (position, end_position, line,
       # text, tag, format), straight from the Rust scanner.

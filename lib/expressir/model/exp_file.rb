@@ -25,6 +25,11 @@ module Expressir
         map "_class", to: :_class, render_default: true
         map "path", to: :path
         map "schemas", to: :schemas
+        # Hydrate-only: the core lane attaches the file-level remarks
+        # (the preamble and the tail after the last END_SCHEMA) to the
+        # root node; the Ruby attacher sets them on the model directly.
+        # They never serialize, exactly as on the Ruby-built model.
+        map "untagged_remarks", to: :untagged_remarks, serialize: false
       end
 
       # The model-hash wire this file was hydrated from, retained by

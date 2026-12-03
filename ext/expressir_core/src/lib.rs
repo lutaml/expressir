@@ -755,6 +755,32 @@ fn parse_to_model_attached_hash(
     path: String,
     annotations: Option<bool>,
 ) -> Result<String, Error> {
+    attached_wire_json(ruby, source, path, annotations, false)
+}
+
+/// `parse_to_model_resolved_hash(source, path)`: the attached wire
+/// with `base_path` filled on every reference by the core's
+/// resolution pass (`resolve_references`, expressir#635) BEFORE
+/// serialization. The Ruby ResolveReferencesModelVisitor never runs on
+/// this lane, and the 256KB delegation cap does not apply: that cap
+/// priced the old lane's Ruby `to_hash` round trip, while the
+/// resolver here reads the wire the lane already holds.
+fn parse_to_model_resolved_hash(
+    ruby: &Ruby,
+    source: String,
+    path: String,
+    annotations: Option<bool>,
+) -> Result<String, Error> {
+    attached_wire_json(ruby, source, path, annotations, true)
+}
+
+fn attached_wire_json(
+    ruby: &Ruby,
+    source: String,
+    path: String,
+    annotations: Option<bool>,
+    resolve: bool,
+) -> Result<String, Error> {
     let annotations = annotations.unwrap_or(false);
     // The parse arena (hundreds of MB on corpus wires) must drop
     // BEFORE serialization — holding it across the return inflates
@@ -771,6 +797,9 @@ fn parse_to_model_attached_hash(
     expressir::attach::attach_tagged_remarks(&mut wire, &source, annotations);
     expressir::attach::attach_untagged_remarks(&mut wire, &source, annotations);
     extend_source_slices_in_wire(&mut wire, &source);
+    if resolve {
+        expressir::checker::resolve_references(&mut wire);
+    }
     strip_end_offsets(&mut wire);
     serde_json::to_string(&wire).map_err(|e| {
         Error::new(
@@ -877,6 +906,10 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     module.define_singleton_method(
         "parse_to_model_attached_hash",
         function!(parse_to_model_attached_hash, 3),
+    )?;
+    module.define_singleton_method(
+        "parse_to_model_resolved_hash",
+        function!(parse_to_model_resolved_hash, 3),
     )?;
     module.define_singleton_method("scan_remarks", function!(scan_remarks, 2))?;
     module.define_singleton_method("lsp_symbols", function!(lsp_symbols, 1))?;

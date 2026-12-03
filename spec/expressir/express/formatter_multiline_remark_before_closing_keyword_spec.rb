@@ -10,16 +10,20 @@ module MultilineRemarkHelpers
     "FUNCTION f(p : INTEGER) : INTEGER;\n  LOCAL x : INTEGER; END_LOCAL;\n#{body}  RETURN (1);\nEND_FUNCTION;\n"
   end
 
-  # Every remark held by the model, in the order of a depth-first walk.
+  # Every remark held by the model, in the order of a depth-first walk
+  # over the declared attributes (the same walk RemarkOwnership::Trace
+  # runs). A raw instance-variable walk would follow lutaml-model's
+  # @lutaml_parent/@lutaml_root back-pointers into the root and never
+  # terminate.
   def collect_remarks(node, found = [])
     case node
     when Array then node.each { |x| collect_remarks(x, found) }
     when Expressir::Model::ModelElement
       found.concat(Array(node.untagged_remarks)) if node.respond_to?(:untagged_remarks)
-      node.instance_variables.each do |iv|
-        next if iv == :@parent
+      node.class.attributes.each_key do |attr|
+        next if Expressir::Model::ModelElement::SKIP_ATTRIBUTES.include?(attr)
 
-        collect_remarks(node.instance_variable_get(iv), found)
+        collect_remarks(node.public_send(attr), found)
       end
     end
     found

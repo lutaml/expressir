@@ -50,7 +50,10 @@ Gem::Specification.new do |spec|
   # 0.8.151 is the first lutaml-model whose moxml constraint (>= 0.5.139,
   # < 0.7) admits the moxml 0.6 line; earlier releases pin moxml
   # ~> 0.5.139 and cannot co-resolve with the moxml floor below.
-  spec.add_dependency "lutaml-model", "~> 0.8.175"
+  # 0.8.203 is the first whose KV group lane plans a class-level
+  # discriminator and compiles absent actions: hydration of the model
+  # wire drops from ~27s to ~10s at 3MB (byte-identical to_hash).
+  spec.add_dependency "lutaml-model", "~> 0.8.203"
   spec.add_dependency "moxml", "~> 0.6.14"
   spec.add_dependency "paint"
   spec.add_dependency "parsanol", "~> 1.5.1"

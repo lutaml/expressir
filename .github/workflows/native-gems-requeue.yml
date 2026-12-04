@@ -1,0 +1,49 @@
+# Re-queue a native-gems release run whose job was never acquired.
+#
+# The publish of all ten platform gems waits on the `macos-15` arm64
+# smoke job, and that runner is scarce: GitHub cancels a job that sits
+# unacquired for ~15 minutes ("The job was not acquired by Runner of
+# type hosted even after multiple attempts"), the release job is
+# skipped, and the built gems never reach rubygems. 2.5.5 took five
+# manual `gh run rerun --failed` rounds across two hours (#815).
+#
+# This re-runs the failed jobs automatically — but ONLY when a job was
+# cancelled with zero steps recorded (the never-acquired signature); a
+# real failure is left alone. Attempts are bounded.
+name: native-gems requeue
+
+on:
+  workflow_run:
+    workflows: [native-gems]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  requeue:
+    # Release-tag runs only, and bounded: each rerun is a new attempt.
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      startsWith(github.event.workflow_run.head_branch, 'v') &&
+      github.event.workflow_run.run_attempt < 8
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-queue the never-acquired jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          never=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.conclusion == "cancelled" and ((.steps // []) | length) == 0) | .name] | join(", ")')
+          if [ -z "$never" ]; then
+            echo "No never-acquired job — leaving this failure alone."
+            exit 0
+          fi
+          echo "Never acquired on attempt $ATTEMPT: $never"
+          echo "Re-queueing the failed jobs."
+          gh run rerun "$RUN_ID" --repo "$REPO" --failed

@@ -61,8 +61,7 @@ module Expressir
       end
 
       def core_check_available?
-        Expressir::Express::Core::NATIVE_AVAILABLE &&
-          Expressir::Express::Core.respond_to?(:check_model_hash)
+        Expressir::Express::Core.bind?(:check_model_hash)
       end
 
       def check_via_core

@@ -36,6 +36,15 @@ module Expressir
         end
       end
 
+      # Whether the EXTENSION carries a bind. Every wrapper below is
+      # always defined and raises NotImplementedError for an extension
+      # older than its bind, so `respond_to?` on this module says
+      # nothing about the extension: a lane must be chosen against the
+      # bind itself (expressir#811 — the 2.5.5 lane-selection crash).
+      def self.bind?(name)
+        NATIVE_AVAILABLE && ::Expressir::Core.respond_to?(name)
+      end
+
       # Parse EXPRESS source and return the model as a plain Hash in the
       # lutaml wire shape (to_hash-compatible), ready for
       # Expressir::Model::ExpFile.from_hash. `path` is the relative file

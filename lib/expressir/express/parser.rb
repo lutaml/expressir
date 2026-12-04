@@ -229,20 +229,22 @@ module Expressir
 
           remarks_attached = false
           references_resolved = false
+          fast_lane = false
           exp_file =
             begin
-              if Core.respond_to?(:parse_to_model_attached_hash)
+              if core_bind?(:parse_to_model_attached_hash)
                 # The fast lane: the core attaches the remarks over the
                 # wire and serializes it; the Ruby tier hydrates via
                 # from_hash (linear on real corpus wires) — the magnus
                 # object construction (~90s on the 3MB corpus wire)
                 # never runs.
                 remarks_attached = true
+                fast_lane = true
                 # References resolve in the core over that same wire
                 # before serialization (expressir#635), so the Ruby
                 # visitor and its to_hash delegation never run here.
                 references_resolved = !skip_references &&
-                  Core.respond_to?(:parse_to_model_resolved_hash)
+                  core_bind?(:parse_to_model_resolved_hash)
                 wire_json =
                   if references_resolved
                     Core.parse_to_model_resolved_hash(source, schema_file,
@@ -255,7 +257,7 @@ module Expressir
                 Model::ExpFile.from_hash(wire)&.tap(&:wire_parents)&.tap do |model|
                   model.core_wire = wire_json
                 end
-              elsif Core.respond_to?(:parse_to_model_attached_with_wire)
+              elsif core_bind?(:parse_to_model_attached_with_wire)
                 remarks_attached = true
                 Core.parse_to_model_attached_with_wire(source, schema_file,
                                                        annotations: annotations)
@@ -265,7 +267,8 @@ module Expressir
               end
             rescue NotImplementedError
               begin
-                wire = JSON.parse(Core.parse_to_model_hash(source, schema_file))
+                # The wrapper already parses: the wire arrives as a Hash.
+                wire = Core.parse_to_model_hash(source, schema_file)
                 strip_end_offsets!(wire)
                 Model::ExpFile.from_hash(wire)&.tap(&:wire_parents)
               rescue StandardError => e
@@ -278,8 +281,7 @@ module Expressir
           # The fast lane's wire carries the #712 slice extension from
           # the core (extend_source_slices_in_wire); the Ruby re-pass
           # would be redundant work on corpus-scale files.
-          slice_extension_in_core = Core.respond_to?(:parse_to_model_attached_hash) &&
-            !exp_file.core_wire.nil?
+          slice_extension_in_core = fast_lane
           finalize_loaded_file(exp_file, source, schema_file,
                                include_source: include_source,
                                remarks_attached: remarks_attached,
@@ -310,6 +312,15 @@ module Expressir
       # 49-minute CI wall vs main's 2m44s). 256KB sits between the
       # proven scales.
       RESOLVE_DELEGATION_THRESHOLD = 256 * 1024
+
+      # Whether the EXTENSION carries a lane's bind. The Core wrappers
+      # are always defined and raise for an older extension, so the lane
+      # must be chosen against the bind itself: a version-skewed ext
+      # (older than the lane) otherwise raises mid-lane.
+      def self.core_bind?(name)
+        Core::NATIVE_AVAILABLE && ::Expressir::Core.respond_to?(name)
+      end
+      private_class_method :core_bind?
 
       def self.resolve_references!(exp_file, source_size: nil)
         if source_size && source_size <= RESOLVE_DELEGATION_THRESHOLD &&

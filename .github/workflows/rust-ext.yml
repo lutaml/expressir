@@ -41,9 +41,11 @@ jobs:
       - name: Run the suite on the core parse path
         # The comment round-trip specs (:ruby_lane, the #742-#772 batch)
         # assert placements the Ruby parse produces; the core-parse
-        # hydration carries none. Exclude them here until native parse
-        # parity lands (#774); the formatter round-trip files ride the
-        # same exclusion (their goldens are Ruby-parse based too).
+        # hydration carries none, so they stay excluded. The formatter
+        # round-trip files stay excluded too: each runs a "Ruby builders"
+        # context (`from_exp(source, use_native: false)`) that needs the
+        # parser this lane disables. The hybrid lane (lane-parity.yml)
+        # runs those files whole, on the native lane.
         run: |
           EXPRESSIR_DISABLE_RUBY_PARSE=1 bundle exec rspec spec/expressir spec/syntax \
             --tag ~production_scale --tag ~ruby_lane \

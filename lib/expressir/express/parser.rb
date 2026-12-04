@@ -232,7 +232,7 @@ module Expressir
           fast_lane = false
           exp_file =
             begin
-              if core_bind?(:parse_to_model_attached_hash)
+              if Core.bind?(:parse_to_model_attached_hash)
                 # The fast lane: the core attaches the remarks over the
                 # wire and serializes it; the Ruby tier hydrates via
                 # from_hash (linear on real corpus wires) — the magnus
@@ -244,7 +244,7 @@ module Expressir
                 # before serialization (expressir#635), so the Ruby
                 # visitor and its to_hash delegation never run here.
                 references_resolved = !skip_references &&
-                  core_bind?(:parse_to_model_resolved_hash)
+                  Core.bind?(:parse_to_model_resolved_hash)
                 wire_json =
                   if references_resolved
                     Core.parse_to_model_resolved_hash(source, schema_file,
@@ -257,7 +257,7 @@ module Expressir
                 Model::ExpFile.from_hash(wire)&.tap(&:wire_parents)&.tap do |model|
                   model.core_wire = wire_json
                 end
-              elsif core_bind?(:parse_to_model_attached_with_wire)
+              elsif Core.bind?(:parse_to_model_attached_with_wire)
                 remarks_attached = true
                 Core.parse_to_model_attached_with_wire(source, schema_file,
                                                        annotations: annotations)
@@ -313,18 +313,12 @@ module Expressir
       # proven scales.
       RESOLVE_DELEGATION_THRESHOLD = 256 * 1024
 
-      # Whether the EXTENSION carries a lane's bind. The Core wrappers
-      # are always defined and raise for an older extension, so the lane
-      # must be chosen against the bind itself: a version-skewed ext
-      # (older than the lane) otherwise raises mid-lane.
-      def self.core_bind?(name)
-        Core::NATIVE_AVAILABLE && ::Expressir::Core.respond_to?(name)
-      end
-      private_class_method :core_bind?
-
+      # Lanes are chosen against the EXTENSION's bind (Core.bind?), never
+      # against the Core wrappers, which are always defined and raise for
+      # an older extension (expressir#811).
       def self.resolve_references!(exp_file, source_size: nil)
         if source_size && source_size <= RESOLVE_DELEGATION_THRESHOLD &&
-            Core::NATIVE_AVAILABLE && Core.respond_to?(:resolve_model_hash)
+            Core.bind?(:resolve_model_hash)
           begin
             merge_base_paths!(exp_file, Core.resolve_model_hash(exp_file.to_hash))
             return exp_file

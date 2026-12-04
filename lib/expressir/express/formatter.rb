@@ -120,8 +120,7 @@ module Expressir
       end
 
       def core_format_available?
-        Expressir::Express::Core::NATIVE_AVAILABLE &&
-          Expressir::Express::Core.respond_to?(:format_model_hash)
+        Expressir::Express::Core.bind?(:format_model_hash)
       end
 
       def format_via_core(file)

@@ -56,7 +56,7 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
     end
 
     lanes.each do |lane, format|
-      context "with a schema read by #{lane}" do
+      context "with a schema read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
         # Each expectation is built by formatting the same input with a
         # neutral word in the comment and putting the keyword back.
         keywords.each do |kind|

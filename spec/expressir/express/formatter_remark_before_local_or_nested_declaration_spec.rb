@@ -186,7 +186,7 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
   end
 
   lanes.each do |lane, parse|
-    context "with a file read by #{lane}" do
+    context "with a file read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
       def round(parse, source)
         once = parse.call(source).format
         [once, parse.call(once).format]
@@ -445,7 +445,7 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
   # head positions: it is written as it was without them.
   describe "the comments that are not in a position of the declaration part" do
     lanes.each do |lane, parse|
-      context "with a file read by #{lane}" do
+      context "with a file read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
         def with_col(body)
           "SCHEMA s;\nTYPE col = ENUMERATION OF (red, green);\nEND_TYPE;\n#{body}ENTITY e;\nEND_ENTITY;\nEND_SCHEMA;\n"
         end

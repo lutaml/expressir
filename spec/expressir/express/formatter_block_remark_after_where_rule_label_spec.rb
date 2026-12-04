@@ -181,7 +181,7 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
     }
 
     lanes.each do |lane, parse|
-      context "with a file read by #{lane}" do
+      context "with a file read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
         it "writes each comment after the label of its rule" do
           expect(parse.call(sources[:probe]).format).to eq(expected[:probe])
         end

@@ -111,7 +111,7 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
         next if form == "a block naming the keyword" && keyword.match?(/END_(FUNCTION|PROCEDURE|RULE)/)
 
         lanes.each do |lane, parse|
-          context "with #{form} before #{keyword}, read by #{lane}" do
+          context "with #{form} before #{keyword}, read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
             let(:text) { "SCHEMA s;\n#{build.call(comment.gsub('KW', keyword.delete(';')))}END_SCHEMA;\n" }
             let(:file) { parse.call(text) }
             let(:frags) { fragments.map { |f| f.gsub("KW", keyword.delete(";")) } }

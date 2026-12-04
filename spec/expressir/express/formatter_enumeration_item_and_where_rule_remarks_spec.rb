@@ -68,7 +68,7 @@ RSpec.describe Expressir::Express::Formatter do
     end
 
     { "the core lane" => {}, "the Ruby builders" => { use_native: false } }.each do |lane, options|
-      context "with a file read by #{lane}" do
+      context "with a file read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
         let(:file) { Expressir::Express::Parser.from_exp(source, **options) }
 
         # Two `--` remarks never share a line: the second would become

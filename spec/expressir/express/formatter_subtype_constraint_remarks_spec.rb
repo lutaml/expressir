@@ -64,7 +64,7 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
       "Parser.from_exp" => ->(text) { Expressir::Express::Parser.from_exp(text) },
       "the Ruby builders" => ->(text) { Expressir::Express::Parser.from_exp(text, use_native: false) },
     }.each do |lane, parse|
-      context "with a file read by #{lane}" do
+      context "with a file read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
         let(:parse) { parse }
         let(:wrap) { ->(body) { self.class.superclass.wrapped(body) } }
 

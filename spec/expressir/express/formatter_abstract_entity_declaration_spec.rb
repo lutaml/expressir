@@ -56,7 +56,7 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
     end
 
     lanes.each do |lane, parse|
-      context "with a file read by #{lane}" do
+      context "with a file read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
         cases.each do |source, expected|
           context "with #{source.inspect}" do
             let(:file) { parse.call(wrap(source)) }

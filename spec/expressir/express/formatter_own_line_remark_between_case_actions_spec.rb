@@ -366,7 +366,7 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
     }
 
     lanes.each do |lane, parse|
-      context "with a file read by #{lane}" do
+      context "with a file read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
         cases.each do |name, (src, out)|
           context "with #{name}" do
             let(:source) { wrap(src.gsub(/^/, "  ")) }

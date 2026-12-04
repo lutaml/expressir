@@ -33,7 +33,7 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
       "Parser.from_exp" => ->(text) { Expressir::Express::Parser.from_exp(text) },
       "the Ruby builders" => ->(text) { Expressir::Express::Parser.from_exp(text, use_native: false) },
     }.each do |lane, parse|
-      context "with a file read by #{lane}" do
+      context "with a file read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
         let(:file) { parse.call(source) }
 
         it "ends the plain form of a schema at END_SCHEMA;" do

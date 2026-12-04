@@ -77,7 +77,7 @@ RSpec.describe Expressir::Express::Formatter do
     }
 
     lanes.each do |lane, parse|
-      context "with a file read by #{lane}" do
+      context "with a file read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
         let(:file) { parse.call(source) }
 
         it "writes each comment on the side of the parenthesis it had" do

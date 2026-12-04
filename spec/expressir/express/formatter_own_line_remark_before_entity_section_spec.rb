@@ -67,7 +67,7 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
   end
 
   lanes.each do |lane, parse|
-    context "with a file read by #{lane}" do
+    context "with a file read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
       let(:file) { parse.call(section_source) }
 
       it "writes each comment before the keyword it precedes" do
@@ -102,7 +102,7 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
       end
     end
 
-    context "with other sources, read by #{lane}" do
+    context "with other sources, read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
       def written(parse, text)
         parse.call(text).format
       end

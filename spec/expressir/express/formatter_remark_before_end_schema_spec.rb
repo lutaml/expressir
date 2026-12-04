@@ -30,7 +30,7 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
   }.freeze
 
   lanes.each do |lane, parse|
-    context "with a file read by #{lane}" do
+    context "with a file read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
       let(:source) do
         <<~EXP
           SCHEMA end_probe;
@@ -98,7 +98,7 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
       end
     end
 
-    context "with other placements, read by #{lane}" do
+    context "with other placements, read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
       def format_of(parse, text)
         parse.call(text).format
       end

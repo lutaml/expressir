@@ -136,7 +136,7 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
     }
 
     lanes.each do |lane, parse|
-      context "with a file read by #{lane}" do
+      context "with a file read by #{lane}", **(lane == "the Ruby builders" ? { ruby_lane: true } : {}) do
         let(:file) { parse.call(source) }
 
         it "writes each comment before the keyword it precedes" do

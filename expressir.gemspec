@@ -53,7 +53,10 @@ Gem::Specification.new do |spec|
   # 0.8.203 is the first whose KV group lane plans a class-level
   # discriminator and compiles absent actions: hydration of the model
   # wire drops from ~27s to ~10s at 3MB (byte-identical to_hash).
-  spec.add_dependency "lutaml-model", "~> 0.8.203"
+  # 0.8.214 is the first that admits parsanol ~> 1.7 (0.8.203 and
+  # earlier pin the 1.5 line); with the parsanol floor below, every
+  # older release is unsatisfiable beside this gem.
+  spec.add_dependency "lutaml-model", "~> 0.8.214"
   spec.add_dependency "moxml", "~> 0.6.14"
   spec.add_dependency "paint"
   spec.add_dependency "parsanol", "~> 1.7"

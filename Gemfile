@@ -4,6 +4,10 @@ source "https://rubygems.org"
 
 gemspec
 
+# parsanol 1.7 wave: the released lutaml-model still requires parsanol ~> 1.5.0;
+# drop after the wave releases.
+gem "lutaml-model", github: "lutaml/lutaml-model", branch: "chore/parsanol-1-7"
+
 gem "canon"
 gem "irb"
 # The suite's XML engine per #534 is moxml's leptris adapter; without this

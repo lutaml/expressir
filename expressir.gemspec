@@ -56,7 +56,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency "lutaml-model", "~> 0.8.203"
   spec.add_dependency "moxml", "~> 0.6.14"
   spec.add_dependency "paint"
-  spec.add_dependency "parsanol", "~> 1.5.1"
+  spec.add_dependency "parsanol", "~> 1.7"
   spec.add_dependency "ruby-progressbar", "~> 1.11"
   spec.add_dependency "rubyzip", "~> 3.7"
   spec.add_dependency "table_tennis"

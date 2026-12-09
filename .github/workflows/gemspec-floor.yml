@@ -14,7 +14,7 @@ on:
 jobs:
   floor:
     runs-on: ubuntu-latest
-    name: lutaml-model at the gemspec floor
+    name: lutaml at the gemspec floor
     steps:
       - uses: actions/checkout@v4
 
@@ -22,26 +22,26 @@ jobs:
         with:
           ruby-version: '3.3'
 
-      - name: Extract the lutaml-model floor from the gemspec
+      - name: Extract the lutaml floor from the gemspec
         id: floor
         run: |
           floor=$(ruby -e '
             spec = Gem::Specification.load(Dir["*.gemspec"].first)
-            dep = spec.dependencies.find { |d| d.name == "lutaml-model" }
+            dep = spec.dependencies.find { |d| d.name == "lutaml" }
             candidates = dep.requirement.requirements
               .select { |op, _| [">=", "~>"].include?(op) }
               .map { |_, v| v.version }
-            abort "no lutaml-model floor in the gemspec" if candidates.empty?
+            abort "no lutaml floor in the gemspec" if candidates.empty?
             puts candidates.min
           ')
           echo "floor=$floor" >> "$GITHUB_OUTPUT"
-          echo "lutaml-model floor: $floor"
+          echo "lutaml floor: $floor"
 
-      - name: Pin lutaml-model exactly at the floor
+      - name: Pin lutaml exactly at the floor
         run: |
           cat >> Gemfile <<'GEMFILE'
 
-          gem "lutaml-model", "= ${{ steps.floor.outputs.floor }}"
+          gem "lutaml", "= ${{ steps.floor.outputs.floor }}"
           GEMFILE
           bundle install
 
@@ -49,12 +49,12 @@ jobs:
         run: |
           bundle exec ruby -e '
             require "lutaml/model"
-            resolved = Gem.loaded_specs["lutaml-model"].version.to_s
+            resolved = Gem.loaded_specs["lutaml"].version.to_s
             abort "resolved #{resolved}, expected ${{ steps.floor.outputs.floor }}" unless resolved == "${{ steps.floor.outputs.floor }}"
             require "expressir"
             require "expressir/model/model_element"
             require "expressir/model"
-            puts "model classes load under lutaml-model #{resolved}"
+            puts "model classes load under lutaml #{resolved}"
           '
 
       - name: Model specs under the floor

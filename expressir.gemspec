@@ -59,7 +59,7 @@ Gem::Specification.new do |spec|
   # 0.8.215 converges the walk lane's absent state and shared
   # collections with the plan lane (lutaml-model#1371), so both
   # hydration lanes agree on absent keys.
-  spec.add_dependency "lutaml-model", "~> 0.8.215"
+  spec.add_dependency "lutaml", "~> 0.12.0"
   spec.add_dependency "moxml", "~> 0.6.14"
   spec.add_dependency "paint"
   spec.add_dependency "parsanol", "~> 1.7"

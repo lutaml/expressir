@@ -16,9 +16,12 @@ ENTITY toy_entity;
 END_ENTITY;
 
 ENTITY toy_measure;
+  (* stem:[x] marks the counted value *)
   x : INTEGER;
 WHERE
   WR1: SELF.x + 1 > (0);
+  WR2: ((SELF.x + 1) > 0);
+  WR3: SELF.x >= +1;
 END_ENTITY;
 
 FUNCTION toy_count (items : SET OF toy_entity) : INTEGER;
@@ -106,6 +109,10 @@ A *toy_measure* is a counted quantity.
 
 (*"toy_listing_a.toy_measure.wr:WR1"
 The value of x shall not be negative.
+*)
+
+(*"toy_listing_a.toy_measure.wr:IP1"
+The value of x is a count of toy entities.
 *)
 
 (*"toy_listing_a.toy_count"

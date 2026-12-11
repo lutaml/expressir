@@ -45,4 +45,17 @@ unless Gem.win_platform? && !Expressir::Express::Core::NATIVE_AVAILABLE
   puts "compiled-set core: ok"
 end
 
+# parsanol 1.7.x needs more than a 1 MiB stack on this fixture: it
+# overflowed the Windows main thread (0xC00000FD) before the engine's
+# deep-stack parse entry existed (parsanol-rs#905). The platform gems
+# parse in-process, so this leg proves the extension grants the deep
+# stack on every platform — the shallow schemas above never reached it.
+# The fixture is expressir-rs's tests/fixtures/eval_gate.exp.
+gate = File.expand_path("../../spec/fixtures/stack_depth_gate.exp", __dir__)
+deep = Expressir::Express::Parser.from_file(gate)
+unless deep.schemas.first.id == "eval_gate" && deep.schemas.first.entities.first.id == "probe"
+  abort "FAIL: deep-schema parse (stack depth gate)"
+end
+puts "deep-schema parse: ok"
+
 puts "SMOKE OK"

@@ -1,0 +1,121 @@
+SCHEMA toy_listing_a;
+
+TYPE toy_kind = ENUMERATION OF
+  (alpha,
+   beta,
+   gamma);
+END_TYPE;
+
+TYPE toy_pair = ARRAY [1:2] OF INTEGER;
+END_TYPE;
+
+ENTITY toy_entity;
+  label : STRING;
+  kind : toy_kind;
+  pair : toy_pair;
+END_ENTITY;
+
+ENTITY toy_measure;
+  x : INTEGER;
+WHERE
+  WR1: SELF.x + 1 > (0);
+END_ENTITY;
+
+FUNCTION toy_count (items : SET OF toy_entity) : INTEGER;
+  (* toy plain remark *)
+  RETURN (SIZEOF(items));
+END_FUNCTION;
+
+END_SCHEMA;  -- toy_listing_a
+
+(*"toy_listing_a"
+Schema description of the toy schema.
+*)
+
+(*"toy_listing_a.__fund_cons"
+Fundamental concepts of the toy schema.
+*)
+
+(*"toy_listing_a.__title"
+toy listing schema
+*)
+
+(*"toy_listing_a.__status"
+draft
+*)
+
+(*"toy_listing_a.__published_in"
+toy publication
+*)
+
+(*"toy_listing_a.__schema_file"
+toy_listing_a.exp
+*)
+
+(*"toy_listing_a.toy_kind"
+A *toy_kind* is a kind of toy entity.
+*)
+
+(*"toy_listing_a.toy_kind.alpha"
+the first kind.
+*)
+
+(*"toy_listing_a.toy_kind.beta"
+the second kind.
+*)
+
+(*"toy_listing_a.toy_kind.gamma"
+the third kind.
+*)
+
+(*"toy_listing_a.toy_pair"
+A *toy_pair* is two integers.
+*)
+
+(*"toy_listing_a.toy_pair.ARRAY[1]"
+the first integer of the pair.
+*)
+
+(*"toy_listing_a.toy_pair.ARRAY[2]"
+the second integer of the pair.
+*)
+
+(*"toy_listing_a.toy_entity"
+A *toy_entity* is a thing with a label, a kind and a pair.
+*)
+
+(*"toy_listing_a.toy_entity.label"
+the words that name the *toy_entity*.
+*)
+
+(*"toy_listing_a.toy_entity.pair[1]"
+the first element of the pair of the *toy_entity*.
+*)
+
+(*"toy_listing_a.toy_entity.__note"
+A note on the *toy_entity*.
+*)
+
+(*"toy_listing_a.toy_entity.__example"
+An example of a *toy_entity*.
+*)
+
+(*"toy_listing_a.toy_measure"
+A *toy_measure* is a counted quantity.
+*)
+
+(*"toy_listing_a.toy_measure.wr:WR1"
+The value of x shall not be negative.
+*)
+
+(*"toy_listing_a.toy_count"
+The *toy_count* function returns the number of toy entities in a set.
+*)
+
+(*"toy_listing_a.no_such_entity"
+A key whose target the schema does not declare.
+*)
+
+(*"toy_listing_a.toy_entity.no_such_attr"
+A key whose target the schema does not declare.
+*)

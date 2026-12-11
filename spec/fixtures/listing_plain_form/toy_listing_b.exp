@@ -1,0 +1,10 @@
+SCHEMA toy_listing_b;
+
+REFERENCE FROM toy_listing_a
+  (toy_entity);
+
+ENTITY toy_holder;
+  held : toy_entity;
+END_ENTITY;
+
+END_SCHEMA;  -- toy_listing_b

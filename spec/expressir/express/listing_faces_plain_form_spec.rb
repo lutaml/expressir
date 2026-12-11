@@ -8,8 +8,9 @@ require "spec_helper"
 # document holds: the schema description and its __ items, a type
 # description with enumeration-item tags, ARRAY element keys, entity and
 # attribute descriptions, an attribute element key, a WHERE rule
-# description, the __note and __example blocks, and keys whose target the
-# schema does not declare. The round-trip face keeps all of them.
+# description, an informal proposition, the __note and __example blocks,
+# and keys whose target the schema does not declare. The round-trip face
+# keeps all of them.
 RSpec.describe Expressir::Model::Declarations::Schema do
   describe "the listing faces of a schema with remark tags" do
     let(:fixtures) do
@@ -39,6 +40,10 @@ RSpec.describe Expressir::Model::Declarations::Schema do
 
             it "prints no remark tag of any kind" do
               expect(listing).not_to include('(*"')
+            end
+
+            it "prints no informal proposition" do
+              expect(listing).not_to include("IP1")
             end
 
             it "keeps the plain remark inside the FUNCTION body" do

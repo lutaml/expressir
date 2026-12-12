@@ -1,0 +1,20 @@
+find_executable: checking for cargo... -------------------- yes
+
+--------------------
+
+find_executable: checking for /usr/bin/gcc... -------------------- yes
+
+--------------------
+
+find_executable: checking for clang++ -std=gnu++11... -------------------- no
+
+--------------------
+
+find_executable: checking for ar... -------------------- yes
+
+--------------------
+
+find_executable: checking for install_name_tool... -------------------- yes
+
+--------------------
+

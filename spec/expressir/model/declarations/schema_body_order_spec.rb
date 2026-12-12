@@ -89,7 +89,7 @@ ORDER_CASES = {
 
 ORDER_LANES = CORE_FIX_READY ? %i[core ruby] : %i[ruby]
 
-RSpec.describe Expressir::Model::Declarations::Schema do
+RSpec.describe Expressir::Model::Declarations::Schema, :ruby_lane do
   ORDER_LANES.each do |lane|
     describe "#{lane} lane" do
       def parse(source, lane)

@@ -23,11 +23,11 @@ module Expressir
             # order (#847), so a CONSTANT block rides the declarations
             # list wherever it sits; the leading body slot keeps
             # working for artifacts baked before the change.
-            constants = ([
+            constants = [
               build_constants(ast_data[:schema_body][:constant_decl]),
               declarations.grep(Expressir::Model::Declarations::Constant),
-            ]).flatten
-            declarations = declarations.reject { |d| d.is_a?(Expressir::Model::Declarations::Constant) }
+            ].flatten
+            declarations = declarations.grep_v(Expressir::Model::Declarations::Constant)
           end
 
           types = declarations.grep(Expressir::Model::Declarations::Type)

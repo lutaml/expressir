@@ -17,9 +17,17 @@ module Expressir
 
           if ast_data[:schema_body]
             interfaces = Builder.build_children(ast_data[:schema_body][:interface_specification])
-            constants = build_constants(ast_data[:schema_body][:constant_decl])
             body_decls = ast_data[:schema_body][:schema_body_declaration]
             declarations = Builder.build_children(body_decls) if body_decls
+            # ISO 10303-11 §5.1: the schema body's items come in any
+            # order (#847), so a CONSTANT block rides the declarations
+            # list wherever it sits; the leading body slot keeps
+            # working for artifacts baked before the change.
+            constants = ([
+              build_constants(ast_data[:schema_body][:constant_decl]),
+              declarations.grep(Expressir::Model::Declarations::Constant),
+            ]).flatten
+            declarations = declarations.reject { |d| d.is_a?(Expressir::Model::Declarations::Constant) }
           end
 
           types = declarations.grep(Expressir::Model::Declarations::Type)

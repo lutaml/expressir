@@ -172,8 +172,8 @@ grammar ExpressSyntax version "0.1.0" edition 2 {
   ruleLabelId = (express_literals.simpleId) as ruleLabelId
   ruleLabelRef = (ruleLabelId) as ruleLabelRef
   ruleRef = (ruleId) as ruleRef
-  schemaBody = ((0* interfaceSpecification) as interfaceSpecification [ constantDecl ] (0* schemaBodyDeclaration) as schemaBodyDeclaration) as schemaBody
-  schemaBodyDeclaration = (declaration / ruleDecl) as schemaBodyDeclaration
+  schemaBody = ((0* interfaceSpecification) as interfaceSpecification (0* schemaBodyDeclaration) as schemaBodyDeclaration) as schemaBody
+  schemaBodyDeclaration = (declaration / ruleDecl / constantDecl) as schemaBodyDeclaration
   schemaDecl = (express_keywords.tSCHEMA schemaId [ schemaVersionId ] express_operators.op_delim schemaBody express_keywords.tEND_SCHEMA (express_operators.op_delim) as op_delim2) as schemaDecl
   schemaId = (express_literals.simpleId) as schemaId
   schemaRef = (schemaId) as schemaRef

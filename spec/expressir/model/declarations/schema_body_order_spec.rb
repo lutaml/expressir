@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "tmpdir"
 
 # ISO 10303-11 §5.1: schema-body items come in any order. The grammar
 # pinned constantDecl to one slot, so a CONSTANT block after a TYPE or
@@ -9,21 +10,10 @@ require "spec_helper"
 # pre-#847 shape (constants excluded) so constants-first files — the
 # entire real corpus — stay byte-identical.
 #
-# The ruby lane carries the fixed grammar through the compiled
-# artifact; the core lane only from the ext whose rs asset matches
-# rs#211 — probed at runtime so this spec merges safely before the
-# ext bump and exercises both lanes once it lands.
-CORE_FIX_READY = begin
-  Expressir::Express::Parser.from_exp(
-    "SCHEMA order_test;\nTYPE k = STRING;\nEND_TYPE;\n" \
-    "CONSTANT c : INTEGER := 3; END_CONSTANT;\nEND_SCHEMA;",
-    skip_references: true,
-  )
-  true
-rescue Expressir::Express::Error::SchemaParseFailure, Expressir::Express::Error
-  false
-end
-
+# Three grammar instances carry the rule, and each gets a lane here:
+# the Ruby DSL (from_exp's default native lane), the compiled edition-2
+# artifact (use_native: false), and the expressir-rs engine embedded in
+# the extension (from_file's core lane).
 ORDER_CASES = {
   "type-then-constant" => {
     source: <<~EXP,
@@ -87,22 +77,30 @@ ORDER_CASES = {
   },
 }.freeze
 
-ORDER_LANES = CORE_FIX_READY ? %i[core ruby] : %i[ruby]
-
 RSpec.describe Expressir::Model::Declarations::Schema, :ruby_lane do
-  ORDER_LANES.each do |lane|
-    describe "#{lane} lane" do
-      def parse(source, lane)
-        if lane == :core
-          Expressir::Express::Parser.from_exp(source, skip_references: true)
-        else
-          Expressir::Express::Parser.from_exp(source, skip_references: true, use_native: false)
-        end
-      end
+  def parse_lane(lane, source)
+    case lane
+    when :dsl
+      Expressir::Express::Parser.from_exp(source, skip_references: true)
+    when :artifact
+      Expressir::Express::Parser.from_exp(source, skip_references: true, use_native: false)
+    when :core
+      return nil unless Expressir::Express::Core::NATIVE_AVAILABLE
 
+      file = File.join(Dir.mktmpdir, "order_test.exp")
+      File.write(file, source)
+      Expressir::Express::Parser.from_file(file, skip_references: true)
+    end
+  end
+
+  %i[dsl artifact core].each do |lane|
+    describe "#{lane} lane" do
       ORDER_CASES.each do |label, order_case|
         it "collects constants #{label}" do
-          schema = parse(order_case[:source], lane).schemas.first
+          repository = parse_lane(lane, order_case[:source])
+          skip "the core lane needs the native extension" unless repository
+
+          schema = repository.schemas.first
           aggregate_failures do
             expect(schema.constants.map(&:id)).to eq(order_case[:constants])
             expect(schema.types.map(&:id)).to eq(order_case[:types]) if order_case[:types]

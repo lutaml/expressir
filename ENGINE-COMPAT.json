@@ -1,10 +1,10 @@
 {
   "engine_commit": "9baeb213b8671aa2c5fb3a5b5efc60d40282c4fa",
-  "rubygems": "2.5.17",
+  "rubygems": "2.5.18",
   "ext": "v0.1.75",
-  "crates": "2.5.9",
-  "npm": "2.5.8",
-  "pypi": "2.5.10",
-  "released_at": "2026-12-13T17:05:53Z",
+  "crates": "2.5.10",
+  "npm": "2.5.9",
+  "pypi": "2.5.11",
+  "released_at": "2026-12-13T18:18:25Z",
   "_comment": "expressir#618 — the engine-compat manifest, mirroring parsanol-rs#423. Maps the expressir gem train to the expressir-rs ext tag and its engine commit; the null fields fill as the crates/npm/pypi tiers land (expressir#619/#622/#621). tools/check_engine_compat.rb verifies the pairings in CI; every release train updates this file."
 }

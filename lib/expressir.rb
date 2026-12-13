@@ -30,6 +30,7 @@ module Expressir
   extend Config
 
   autoload :Version, "#{__dir__}/expressir/version"
+  autoload :Cache, "#{__dir__}/expressir/cache"
   autoload :Mapping, "#{__dir__}/expressir/mapping"
   autoload :P21, "#{__dir__}/expressir/p21"
   autoload :P28, "#{__dir__}/expressir/p28"

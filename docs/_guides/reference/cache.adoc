@@ -1,0 +1,85 @@
+---
+title: Cache
+parent: Reference
+grand_parent: Guides
+nav_order: 8
+---
+
+= Cache
+
+== Purpose
+
+`Expressir::Cache` reads, writes and invalidates cached EXPRESS models
+through one contract. A consumer stores a parsed repository once and
+reloads it on later runs without re-parsing, and regenerates it when
+the cache is broken — without rescuing expressir's internal error
+classes to drive that regeneration (issue #845).
+
+== The contract
+
+A miss is `nil`, never an exception. A missing, corrupted or stale
+cache — one written by another expressir version — all read as `nil`;
+`status` tells which of the three it was. Only operational failures
+(an unreadable directory, a full disk, a content object the envelope
+cannot encode) raise `Expressir::Cache::Error`, because those are not
+cache states.
+
+[source,ruby]
+----
+repository = Expressir::Cache.fetch(cache_path) do
+  Expressir::Express::Parser.from_file(schema_path)
+end
+----
+
+`fetch` runs its block only on a miss and stores the block's model in
+the cache's place, so the read-through pattern is one call.
+
+=== Reading
+
+`Expressir::Cache.load(file, root_path: nil)`::
+Returns the cached model, or `nil` on a miss.
+
+`Expressir::Cache.status(file)`::
+Returns `:ok`, `:missing`, `:corrupt` or `:stale`.
+
+`Expressir::Cache.fetch(file, root_path: nil) { }`::
+Returns the cached model, or the block's model stored in its place.
+
+=== Writing
+
+`Expressir::Cache.store(file, content, root_path: nil)`::
+Writes the model into the cache atomically: the envelope is encoded
+into a sibling temporary file and renamed over the cache, so a reader
+sees the previous cache or the new one, and a crashed write leaves no
+partial file behind.
+
+`Expressir::Cache.invalidate(file)`::
+Removes the cache file; returns whether a file was removed.
+
+=== Portable caches
+
+`root_path` makes a cache portable across checkouts. `store` strips
+the root from the model's file paths; `load` and `fetch` prepend it
+back. A cache written with a root and read without one yields
+relative paths.
+
+== The file
+
+The cache is the EXPRC1 envelope `Expressir::Express::Cache` reads and
+writes: a magic header, a SHA-256 digest over deflated Marshal data,
+and the deflated `Expressir::Model::Cache` (the expressir version, the
+root path, and the model). The digest detects corruption; the version
+detects a cache written by another expressir release, which reads as
+stale rather than as a model built by different code.
+
+Marshal is only safe for trusted, locally generated files: a cache
+path must never point at an untrusted file.
+
+== The compiled-set artifacts
+
+`Expressir::Cache` covers the Marshal parse cache. The compiled
+schema-set artifacts (`EXSCS1`, read through
+`Expressir::Express::LazyRepository` and
+`Expressir::Express::Parser.from_files(compiled_set:)`) carry their
+own content digests and reject a stale artifact by digest; they do not
+go through this facade.

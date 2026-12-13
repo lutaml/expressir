@@ -673,10 +673,12 @@ module Expressir
         rule(:ruleLabelRef) { ruleLabelId.as(:ruleLabelRef) }
         rule(:ruleRef) { ruleId.as(:ruleRef) }
         rule(:schemaBodyDeclaration) do
-          (declaration | ruleDecl).as(:schemaBodyDeclaration)
+          # ISO 10303-11 §5.1: the body's items come in any order
+          # (#847); a CONSTANT block rides the list wherever it sits.
+          (constantDecl | declaration | ruleDecl).as(:schemaBodyDeclaration)
         end
         rule(:schemaBody) do
-          (interfaceSpecification.repeat.as(:interfaceSpecification) >> constantDecl.maybe >>
+          (interfaceSpecification.repeat.as(:interfaceSpecification) >>
            schemaBodyDeclaration.repeat.as(:schemaBodyDeclaration)).as(:schemaBody)
         end
         rule(:schemaDecl) do

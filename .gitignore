@@ -56,3 +56,10 @@ Cargo.lock
 
 # nightly conformance trend artifact (rake conformance:trend)
 /conformance-trend.json
+
+# Native-ext build artifacts (untracked in #853; a git add -A swept them in)
+ext/expressir_core/Makefile
+ext/expressir_core/mkmf.log
+ext/expressir_core/expressir_core.bundle.dSYM/
+lib/expressir/expressir_core.bundle
+lib/expressir/[0-9]*.*-*/

@@ -11,10 +11,12 @@ require "spec_helper"
 # description, an informal proposition, the __note and __example blocks,
 # and keys whose target the schema does not declare. The round-trip face
 # keeps all of them.
+LISTING_FACES = %i[formatted_hyperlinked formatted_hyperlinked_adoc].freeze
+
 RSpec.describe Expressir::Model::Declarations::Schema do
   describe "the listing faces of a schema with remark tags" do
     let(:fixtures) do
-      File.expand_path("../../fixtures/listing_plain_form", __dir__)
+      File.expand_path("../../../fixtures/listing_plain_form", __dir__)
     end
     let(:schema_a) { File.join(fixtures, "toy_listing_a.exp") }
     let(:schema_b) { File.join(fixtures, "toy_listing_b.exp") }
@@ -34,7 +36,7 @@ RSpec.describe Expressir::Model::Declarations::Schema do
           expect(schema.formatted.scan('(*"').length).to eq(23)
         end
 
-        %i[formatted_hyperlinked formatted_hyperlinked_adoc].each do |face|
+        LISTING_FACES.each do |face|
           describe "##{face}" do
             let(:listing) { schema.public_send(face).to_s }
 

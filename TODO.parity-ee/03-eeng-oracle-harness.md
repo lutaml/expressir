@@ -1,6 +1,6 @@
 # 03 — Build and run eeng as a differential oracle
 
-**Status: NOT STARTED**
+**Status: SHIPPED (2026-09-21)** — the eengine oracle corpus under `spec/fixtures/eeng/` (oracle outputs + modules.lst/resources.lst manifests) and the differential parity gates (the rs `*_parity` test suites); the eeng binaries remain the local oracle per TODO.eengine.
 
 ## Goal
 

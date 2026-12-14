@@ -1,6 +1,6 @@
 # 07 — Port eeng semantic checks (kernel/check.lisp)
 
-**Status: NOT STARTED**
+**Status: SHIPPED (tranche 0, 2026-09-21)** — `Expressir::Express::Checker` + the check-p11 catalog (`spec/fixtures/eeng/check-catalog.md`, CI re-extraction gate); tranche 1 checks are the catalog’s open 🔜 rows.
 
 ## Goal
 

@@ -1,6 +1,6 @@
 # 08 — Pretty-printer parity gate (eeng wo-pretty)
 
-**Status: NOT STARTED**
+**Status: SHIPPED (2026-09-21)** — `Expressir::Express::PrettyGate` (parse/format round-trip gate).
 
 ## Goal
 

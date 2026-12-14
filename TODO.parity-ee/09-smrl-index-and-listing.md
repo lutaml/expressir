@@ -1,6 +1,6 @@
 # 09 — SMRL index XML + declaration listing (wo-list, wo-smrl-xml)
 
-**Status: NOT STARTED**
+**Status: SHIPPED (2026-09-23)** — the SMRL index XML writer (#276) plus the full-SMRL compiled set with ItemGraph v1 persistence.
 
 ## Goal
 

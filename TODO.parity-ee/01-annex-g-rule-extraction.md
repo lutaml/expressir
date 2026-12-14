@@ -1,6 +1,6 @@
 # 01 — Annex G rule extraction (executable spec for SHTOLO)
 
-**Status: NOT STARTED**
+**Status: SHIPPED (2026-09-21)** — absorbed into the implementation: `Expressir::Express::Shtolo` carries 23 per-rule Annex G references; the standalone executable checklist was superseded by the implementation and its parity gates.
 
 ## Goal
 

@@ -1,6 +1,6 @@
 # 11 — Import the Express Engine test suite
 
-**Status: NOT STARTED**
+**Status: SHIPPED (2026-09-21)** — the Express Engine assets imported under `spec/fixtures/eeng/` (issues corpus, BNFs, notes, DTDs) with PROVENANCE.md; bug39/bug40 ride as parity specs.
 
 ## Goal
 

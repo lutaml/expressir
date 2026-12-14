@@ -1,6 +1,6 @@
 # Parity with Express Engine (eeng) — SHTOLO and algorithms
 
-**Status: PLANNED (2026-09-21)**
+**Status: SHIPPED (refreshed 2026-12-14) — items 01–11 landed 2026-09-21/23 with the eengine campaign, 14 completed with the 2.4.86/2.4.89 expansion trains (#636); the open residual is the check catalog's tranche 1 rows.**
 
 ## Mission
 
@@ -61,11 +61,11 @@ interface/qualify notes; `00check.txt` — check design notes.
 
 | # | plan | status |
 |---|---|---|
-| 12 | full check-p11 catalog port | planned |
-| 13 | population / Part 21 validation | planned |
-| 14 | SHTOLO completion (Annex G + corpus differential) | in progress |
+| 12 | full check-p11 catalog port | tranche 0 shipped (2026-09-21, Checker + catalog); tranche 1 = the catalog's open 🔜 rows |
+| 13 | population / Part 21 validation | shipped (the Part 21 recovery envelope, rs#171; population parity gates in rs CI) |
+| 14 | SHTOLO completion (Annex G + corpus differential) | done (2.4.86 concat + 2.4.89 flatten, #636 closed with the acceptance report) |
 | 15 | Part 28 XML + SMRL index | done (SMRL index + express2xsd shipped, #276; reference-XSD diff harness escalated to 17) |
-| 16 | schema compare & patch | planned |
+| 16 | schema compare & patch | shipped (SchemaCompare + the arm/mim compare reports) |
 | 17 | official test-case incorporation | standing structure |
 
 Execution order: 14 (finish Shtolo) → 12 (checks) → 15 (XML index)

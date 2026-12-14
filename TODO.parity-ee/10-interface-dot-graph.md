@@ -1,6 +1,6 @@
 # 10 — Interface dependency dot graph (kernel/dot-graph.lisp)
 
-**Status: NOT STARTED**
+**Status: SHIPPED (2026-09-21)** — `Expressir::Express::InterfaceDot` (USE/REFERENCE interface graphs).
 
 ## Goal
 

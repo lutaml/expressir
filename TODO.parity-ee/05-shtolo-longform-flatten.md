@@ -1,6 +1,6 @@
 # 05 — SHTOLO longform flatten (expressir#32) — the core port
 
-**Status: NOT STARTED**
+**Status: SHIPPED (2026-11-26)** — `Expressir::Express::Shtolo` shipped in 2.4.89 (concat in 2.4.86); expressir#636 closed with the acceptance report.
 
 ## Goal
 

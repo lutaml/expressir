@@ -60,7 +60,7 @@ Gem::Specification.new do |spec|
   # collections with the plan lane (lutaml-model#1371), so both
   # hydration lanes agree on absent keys.
   spec.add_dependency "lutaml", "~> 0.12.0"
-  spec.add_dependency "moxml", "~> 0.6.14"
+  spec.add_dependency "moxml", "~> 0.6.55"
   spec.add_dependency "paint"
   spec.add_dependency "parsanol", "~> 1.7"
   spec.add_dependency "ruby-progressbar", "~> 1.11"

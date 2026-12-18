@@ -280,31 +280,38 @@ ELSE
 END_IF;
 ----
 
-== Performance: Parsanol Integration
+== Performance: Native Rust Core
 
-Expressir uses the link:https://github.com/parsanol/parsanol-ruby[Parsanol] gem for high-performance parsing when available.
+Expressir parses through a native Rust core (the
+link:https://github.com/lutaml/expressir-rs[expressir-rs] crate), built as a
+gem extension at install time. When the extension is unavailable (for
+example, no Rust toolchain at install), Expressir falls back to its
+pure-Ruby parsanol grammar — both lanes produce the same data model.
 
-=== Performance Comparison
+=== Parsing Lanes
 
-[cols="3,2,2,3"]
+[cols="2,3,3"]
 |===
-| Mode | Time (179K lines) | Speedup | Notes
+| Lane | Entry | Notes
 
-| Ruby (Parslet) | 507 s | 1x (baseline) | Pure Ruby parsing
-| Native (Parsanol) | 29 s | 17x faster | Rust parser with AST transformation
+| Native core (`Expressir::Express::Core`) | `from_file` / `from_files` (default) | Rust parser and model extraction
+| Ruby artifact | `from_file` / `from_files` (`use_native: false`, or without the native extension) | precompiled grammar artifact via parsanol
+| Ruby DSL | `from_exp` | the parsanol Ruby DSL grammar
 |===
 
 === Features
 
-When Parsanol is installed:
-
-* **17x faster parsing** - Rust native backend
-* **Lazy line/column** - Zero overhead for position info
-* **Batch FFI** - Efficient u64 array transfer across language boundary
+* **Native Rust core** - parses and extracts the model in Rust;
+  `Expressir::Express::Core::NATIVE_AVAILABLE` reports whether the
+  extension is loaded
+* **Batch parsing** - `from_files` compiles a corpus in parallel through the
+  native batch lane
+* **Cache** - `Expressir::Cache` reads, writes and invalidates parsed-model
+  caches
 
 === Usage
 
-Expressir automatically uses Parsanol (Rust parser) when available for better performance:
+Expressir automatically uses the native Rust core when it is available:
 
 [source,ruby]
 ----
@@ -313,9 +320,9 @@ exp_file = Expressir::Express::Parser.from_file("geometry.exp")
 schema = exp_file.schemas.first
 puts "Schema: #{schema.id}"
 
-# Check if native parser is being used
-if Parsanol::Native.available?
-  puts "Using Parsanol (Rust parser)"
+# Check whether the native extension is loaded
+if Expressir::Express::Core::NATIVE_AVAILABLE
+  puts "Using the native Rust core"
 end
 
 # Parse multiple files - returns Repository
@@ -326,12 +333,10 @@ repo.schemas.each do |s|
 end
 ----
 
-For maximum performance, ensure the Parsanol gem is installed:
-
-[source,sh]
-----
-gem install parsanol
-----
+Set `EXPRESSIR_DISABLE_NATIVE=1` to force the Ruby lanes, or pass
+`use_native: false` per call. See
+link:docs/_guides/cli/benchmark-performance.adoc[Benchmark Performance] and
+the per-release scoreboard in the release notes for measurements.
 
 
 == Installation

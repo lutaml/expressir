@@ -71,31 +71,35 @@ Expressir uses a multi-stage parsing pipeline:
 └────────────────────┘
 ----
 
-==== Backend: Parsanol
+==== Backend: Parsanol and the native Rust core
 
-Expressir uses the **Parsanol** parser backend:
+Expressir uses the **Parsanol** parser backend, with a native Rust core
+(`Expressir::Express::Core`, built from
+link:https://github.com/lutaml/expressir-rs[expressir-rs]) for the default
+`from_file` / `from_files` lane:
 
-**Parsanol (High-Performance Rust)**::
-* High-performance Rust backend
-* 18-44x faster parsing
-* 99.5% fewer allocations
+**Parsanol**::
+* PEG grammar engine (the `parsanol` gem)
 * Supports source position tracking (Slice)
-* Available automatically when Parsanol gem is installed
 
-Expressir automatically uses Parsanol when available:
+**Native core**::
+* Rust parser and model extraction (`Expressir::Express::Core`)
+* Used automatically by `from_file` / `from_files` when the extension is
+  built; `Expressir::Express::Core::NATIVE_AVAILABLE` reports whether it
+  is loaded
 
 [source,ruby]
 ----
-# Automatically uses native Rust parser (Parsanol)
+# Uses the native Rust core when available
 repo = Expressir::Express::Parser.from_file("geometry.exp")
 
-# Check if native parser is available
-if defined?(Parsanol::Native) && Parsanol::Native.available?
-  # Using Rust parser - 20-30x faster
+# Check if the native core is loaded
+if Expressir::Express::Core::NATIVE_AVAILABLE
+  # Using the native Rust core
 end
 ----
 
-See the link:https://github.com/parsanol/parsanol-ruby[Parsanol documentation] for performance details.
+See the link:https://github.com/parsanol/parsanol-ruby[Parsanol documentation] for parser details.
 
 ==== Stage 1: Lexical Analysis and Parsing
 
@@ -115,7 +119,7 @@ end
 
 **Parsanol advantages**:
 
-* **Pure Ruby**: No external dependencies
+* **Grammar in Ruby**: the grammar is written in the parsanol DSL
 * **Composable rules**: Complex grammars from simple parts
 * **Error reporting**: Clear parse failure messages
 * **Type-safe**: Strongly typed AST nodes

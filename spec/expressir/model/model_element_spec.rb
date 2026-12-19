@@ -382,5 +382,13 @@ RSpec.describe Expressir::Model::ModelElement do
       expect(entity.source).to eq(formatted)
       expect(entity.source).not_to eq("RAW SPAN")
     end
+
+    it "keeps a wire source key out of to_hash" do
+      wire = exp_file.to_hash
+      wire["schemas"][0]["entities"][0]["source"] = "RAW SPAN"
+      reloaded = Expressir::Model::ExpFile.from_hash(wire)
+      expect(reloaded.to_hash["schemas"][0]["entities"][0])
+        .not_to have_key("source")
+    end
   end
 end

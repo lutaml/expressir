@@ -142,15 +142,18 @@ module Expressir
         # @param source [String] EXPRESS source code to parse
         # @param include_source [Boolean] attach original source code to
         #   model elements
+        # @param annotations [Boolean] recognize EXPRESSdoc annotations
         # @return [Model::ExpFile] the built model
         # @raise [LoadError] If native parser is not available
-        def self.parse_streaming(source, include_source: nil)
+        def self.parse_streaming(source, include_source: nil,
+                                 annotations: false)
           unless native_available?
             raise LoadError, "Native parser not available"
           end
 
           builder = Expressir::Express::StreamingBuilder.new(
             source: source, include_source: include_source,
+            annotations: annotations
           )
           Parsanol::Native.parse_with_builder(cached_grammar_json, source,
                                               builder)

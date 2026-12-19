@@ -28,9 +28,11 @@ module Expressir
       #
       # @param source [String, nil] Original source code
       # @param include_source [Boolean] Whether to include source in model elements
-      def initialize(source: nil, include_source: nil)
+      # @param annotations [Boolean] Recognize EXPRESSdoc annotations
+      def initialize(source: nil, include_source: nil, annotations: false)
         @source = source
         @include_source = include_source
+        @annotations = annotations
         @stack = [] # Stack of containers (Hash or Array)
         @pending_key = nil
         @final_ast = nil
@@ -202,7 +204,8 @@ module Expressir
         # returns (slices carry their byte offsets), so the existing
         # Builder consumes it as-is.
         Builder.build_with_remarks(@final_ast, source: @source,
-                                               include_source: @include_source)
+                                               include_source: @include_source,
+                                               annotations: @annotations)
       end
 
       private

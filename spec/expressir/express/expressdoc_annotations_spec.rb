@@ -67,6 +67,22 @@ RSpec.describe "EXPRESSdoc annotations" do # rubocop:disable RSpec/DescribeClass
       .to eq(Expressir::Model::RemarkFormat::TAIL_ANNOTATION)
   end
 
+  it "recognizes annotations through from_exp" do
+    model = Expressir::Express::Parser.from_exp(source, annotations: true)
+    annotations = annotation_remarks(model)
+    expect(annotations.map(&:text)).to include("a tail annotation in the schema scope")
+  end
+
+  it "recognizes annotations through the streaming from_exp lane" do
+    skip "Native parser not available" unless Expressir::Express::Grammar::Parser.native_available?
+
+    model = Expressir::Express::Parser.from_exp(
+      source, annotations: true, use_streaming: true
+    )
+    annotations = annotation_remarks(model)
+    expect(annotations.map(&:text)).to include("a tail annotation in the schema scope")
+  end
+
   it "leaves the default reading of existing sources unchanged" do
     model = parse_with(false)
 

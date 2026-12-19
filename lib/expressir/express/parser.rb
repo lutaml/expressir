@@ -616,10 +616,14 @@ include_source: nil, root_path: nil, use_native: nil, &block)
       #   native parse returns, without the intermediate Rust-side
       #   tree). Requires the native extension: raises
       #   {Error::StreamingUnsupportedError} when it is absent.
+      # @param annotations [Boolean] recognize EXPRESSdoc annotations
+      #   (`--- note`, `(** note *)`) in addition to remarks — the same
+      #   flag from_file takes.
       # @return [Model::ExpFile] Parsed ExpFile
       # @raise [Error::SchemaParseFailure] if the content fails to parse
       def self.from_exp(content, skip_references: nil, include_source: nil,
-                         use_native: nil, use_streaming: false, dialect: nil)
+                         use_native: nil, use_streaming: false, dialect: nil,
+                         annotations: false)
         Dialect.normalize(dialect)
         content = strip_bom(content)
         if use_streaming && !Grammar::Parser.native_available?
@@ -633,7 +637,8 @@ include_source: nil, root_path: nil, use_native: nil, &block)
           if use_streaming
             begin
               Grammar::Parser.parse_streaming(content,
-                                              include_source: include_source)
+                                              include_source: include_source,
+                                              annotations: annotations)
             rescue Parsanol::ParseFailed, StandardError => e
               raise Error::SchemaParseFailure.new("(from string)", e)
             end
@@ -650,7 +655,8 @@ include_source: nil, root_path: nil, use_native: nil, &block)
 
             ::Expressir::Express::Builder.build_with_remarks(ast,
                                                              source: content,
-                                                             include_source: include_source)
+                                                             include_source: include_source,
+                                                             annotations: annotations)
           end
 
         # issue #537 part 2: same gate as from_file — a remark-only

@@ -30,6 +30,13 @@ Either `use_streaming: true` produces an equal model with a green spec, or
 the breakage is precisely documented upstream and the path is explicitly
 marked unsupported.
 
-## Status: done
+## Status: done (revived 2026-12-19)
 
 - Executed as the documented-blocked alternative: the streaming builder is blocked on parsanol's stable parse_with_builder (parsanol-ruby#59), recorded in TODO.max-perf/14; the path stays marked unsupported until then.
+- Revived once parsanol shipped `Parsanol::Native.parse_with_builder` +
+  `BuilderCallbacks`: `from_exp(use_streaming: true)` now parses through
+  `Grammar::Parser.parse_streaming` (the callback-built AST is the same
+  parslet shape the native parse returns — `on_string` emits
+  `Parsanol::Slice` with its byte offset, and the obsolete
+  `convert_ast_format` heuristics are gone); the streaming model matches
+  the default lane on the spec fixtures (spec/expressir/express/parser_streaming_spec.rb).

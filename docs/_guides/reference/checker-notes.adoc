@@ -18,6 +18,7 @@ cite their clause in the note message.
 | `check_agg_type` | 1
 | `check_attrib_name_fun` | 1
 | `check_attribute_redeclaration` | 3
+| `check_constant_type` | 1
 | `check_dialect_2004_only` | 1
 | `check_dialect_deprecated` | 1
 | `check_dialect_mixed` | 1
@@ -29,17 +30,22 @@ cite their clause in the note message.
 | `check_expr_return` | 2
 | `check_expr_unique_duplicate` | 1
 | `check_expr_where_boolean` | 1
+| `check_fun_return_type` | 1
 | `check_interface_kind_restriction` | 1
 | `check_inverse_attrib_ref` | 2
 | `check_inverse_derive` | 1
 | `check_inverse_entity` | 1
 | `check_inverse_inverse` | 1
+| `check_local_type` | 3
+| `check_parameter_type` | 3
 | `check_schema_iface_resource_duplicate` | 1
 | `check_schema_interface_redundant` | 1
 | `check_select_extended_type` | 1
 | `check_select_named_type` | 1
 | `check_self_schema_reference` | 2
-| `check_string_no_entity` | 1
+| `check_string_no_attribute` | 1
+| `check_string_no_entity` | 2
+| `check_string_reference` | 1
 | `check_subtype_cycle` | 1
 | `check_subtype_ref` | 1
 | `check_subtypeof_invalid` | 1
@@ -52,4 +58,4 @@ cite their clause in the note message.
 | `qualified_attrib_group_not_found` | 1
 |===
 
-The catalog covers 35 note ids.
+The catalog covers 41 note ids.

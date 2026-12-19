@@ -18,18 +18,19 @@ land here with a coverage decision before its release ships.
 | check-select-extended-type | select extending non-select | ✅ `check_select_extended_type` |
 | check-enumeration-extended-type | enum extending non-enum | ✅ `check_enumeration_extended_type` |
 | check-self-schema-reference | self-qualified string literals (#125) | ✅ superset of check-string-no-schema |
-| check-subtypeof-invalid | SUBTYPE OF target invalid as supertype | 🔜 tranche 1 |
-| check-supertype-ref | SUPERTYPE OF expression references invalid entity | 🔜 tranche 1 |
-| check-select-named-type | select references a non-named (constructed) type | 🔜 tranche 1 |
-| check-constant-type | unparsed/invalid CONSTANT type | ◐ n/a — expressir parses strictly (error, not note) |
-| check-local-type | unparsed/invalid LOCAL type | ◐ n/a — same |
-| check-agg-type | invalid aggregate bound/type | 🔜 tranche 2 |
-| check-parameter-type | invalid parameter type | 🔜 tranche 2 |
-| check-attrib-name-fun | attribute name shadows a function | 🔜 tranche 2 |
-| check-string-no-entity | string references unknown ENTITY | 🔜 tranche 2 (rides #125 string walk) |
-| check-string-no-attribute | string references unknown ATTRIBUTE | 🔜 tranche 2 |
-| check-string-reference | generic string reference validity | 🔜 tranche 2 |
-| check-fun-return-type | invalid function return type | 🔜 tranche 3 |
+| check-string-no-schema | string references unknown SCHEMA | ◐ covered for self-qualified literals by `check_self_schema_reference`; a foreign-unknown prefix is not flagged |
+| check-subtypeof-invalid | SUBTYPE OF target invalid as supertype | ✅ `check_subtypeof_invalid` |
+| check-supertype-ref | SUPERTYPE OF expression references invalid entity | ✅ `check_supertype_ref` |
+| check-select-named-type | select references a non-named (constructed) type | ✅ `check_select_named_type` |
+| check-constant-type | unparsed/invalid CONSTANT type | ✅ `check_constant_type` (type-resolution check) |
+| check-local-type | unparsed/invalid LOCAL type | ✅ `check_local_type` (type-resolution check) |
+| check-agg-type | invalid aggregate bound/type | ✅ `check_agg_type` (inverted bounds) |
+| check-parameter-type | invalid parameter type | ✅ `check_parameter_type` (type-resolution check) |
+| check-attrib-name-fun | attribute name shadows a function | ✅ `check_attrib_name_fun` |
+| check-string-no-entity | string references unknown ENTITY | ✅ `check_string_no_entity` |
+| check-string-no-attribute | string references unknown ATTRIBUTE | ✅ `check_string_no_attribute` |
+| check-string-reference | generic string reference validity | ✅ `check_string_reference` |
+| check-fun-return-type | invalid function return type | ✅ `check_fun_return_type` (type-resolution check) |
 | check-inverse-entity | INVERSE target not an entity | ✅ `check_inverse_entity` (tranche 3) |
 | check-inverse-derive | INVERSE contradicts DERIVE | ✅ `check_inverse_derive` (tranche 3) |
 | check-inverse-inverse | INVERSE ↔ INVERSE conflict | ✅ `check_inverse_inverse` (tranche 3) |
@@ -40,10 +41,11 @@ land here with a coverage decision before its release ships.
 | qualified-attrib-attr-not-found | SELF\Group.attr attr not found | ✅ expression group qualifiers, own-attributes scope (tranche 3) |
 | check-declaration | (wrapper — notes aggregation, not a check) | — n/a |
 
-Tranches:
+Tranches (all shipped):
+
 1. mechanical, model-local — SELECT named-type, SUBTYPE OF/SUPERTYPE
-   OF target validity.
+   OF target validity. ✅
 2. string-reference family (rides the #125 string walk) + name
-   shadowing + aggregate bounds.
-3. INVERSE family + SELF\ qualified-attribute resolution (needs the
-   reference-resolution depth of ResolveReferencesModelVisitor).
+   shadowing + aggregate bounds. ✅
+3. INVERSE family + SELF\ qualified-attribute resolution. ✅
+4. type resolutions — constant/local/parameter/function-return. ✅

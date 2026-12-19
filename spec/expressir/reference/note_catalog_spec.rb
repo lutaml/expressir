@@ -16,4 +16,15 @@ RSpec.describe Expressir::Reference::NoteCatalog do
     )
     expect(File.read(path)).to eq(described_class.render_adoc)
   end
+
+  it "includes note ids raised through the type-resolution helpers" do
+    expect(described_class.ids).to include(
+      "check_constant_type", "check_local_type", "check_parameter_type",
+      "check_fun_return_type"
+    )
+  end
+
+  it "does not list the Core bind predicate as a note id" do
+    expect(described_class.ids).not_to include("check_model_hash")
+  end
 end

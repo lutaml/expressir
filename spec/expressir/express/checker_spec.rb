@@ -390,6 +390,89 @@ RSpec.describe Expressir::Express::Checker do
     end
   end
 
+  describe "check-string-no-attribute" do
+    it "flags 'SCHEMA.ENTITY.ATTR' strings naming an attribute the entity lacks" do
+      result = check(
+        "a" => <<~EXP,
+          SCHEMA a;
+          USE FROM b (thing);
+          ENTITY e;
+            x : STRING;
+          WHERE
+            wr1 : TYPEOF(x) <> 'B.THING.GHOST';
+          END_ENTITY;
+          END_SCHEMA;
+        EXP
+        "b" => <<~EXP,
+          SCHEMA b;
+          ENTITY thing;
+            y : STRING;
+          END_ENTITY;
+          END_SCHEMA;
+        EXP
+      )
+      expect(result.warnings.map(&:id)).to include(:check_string_no_attribute)
+    end
+
+    it "accepts a declared attribute, including one inherited through SUBTYPE OF" do
+      result = check(
+        "a" => <<~EXP,
+          SCHEMA a;
+          USE FROM b (sub_thing);
+          ENTITY e;
+            x : STRING;
+          WHERE
+            wr1 : TYPEOF(x) <> 'B.SUB_THING.Y';
+          END_ENTITY;
+          END_SCHEMA;
+        EXP
+        "b" => <<~EXP,
+          SCHEMA b;
+          ENTITY thing;
+            y : STRING;
+          END_ENTITY;
+          ENTITY sub_thing
+            SUBTYPE OF (thing);
+          END_ENTITY;
+          END_SCHEMA;
+        EXP
+      )
+      expect(result.warnings.map(&:id)).not_to include(:check_string_no_attribute)
+    end
+  end
+
+  describe "check-string-reference" do
+    it "warns on string literals outside the reference character set" do
+      result = check(
+        "a" => <<~EXP,
+          SCHEMA a;
+          ENTITY e;
+            x : STRING;
+          WHERE
+            wr1 : x <> 'not a reference';
+          END_ENTITY;
+          END_SCHEMA;
+        EXP
+      )
+      expect(result.warnings.map(&:id)).to include(:check_string_reference)
+    end
+
+    it "accepts reference-shaped string literals" do
+      result = check(
+        "a" => <<~EXP,
+          SCHEMA a;
+          ENTITY e;
+            x : STRING;
+          WHERE
+            wr1 : x <> 'UPPER_REF';
+          END_ENTITY;
+          END_SCHEMA;
+        EXP
+      )
+      expect(result.warnings.map(&:id)).not_to include(:check_string_reference)
+    end
+  end
+
   describe "check-inverse-entity" do
     it "flags an INVERSE target that is not an entity" do
       result = check(

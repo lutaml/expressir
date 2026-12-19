@@ -4,22 +4,8 @@ module Expressir
   module Express
     # Semantic checks modeled on eeng kernel/check.lisp + check-notes.lisp
     # (expressir parity-ee stage 07). Each note preserves the eeng note id
-    # so oracle differentials stay cross-referenceable.
-    #
-    # Coverage is a deliberate subset of eeng's check-p11 catalog:
-    #   check-schema-interface-redundant
-    #   check-schema-iface-resource-duplicate
-    #   check-subtype-ref
-    #   check-subtype-cycle
-    #   check-duplicate-declaration
-    #   check-where-name-pattern   (entity, type, rule)
-    #   check-unique-name-pattern
-    #   check-unresolved-ref   (aggregate of eeng type/entity unparsed notes)
-    #   check-select-extended-type
-    #   check-enumeration-extended-type
-    #   check-inverse-entity/-attrib-ref/-inverse/-derive (tranche 3)
-    #   qualified-attrib-group-not-found/-not-ancestor,
-    #   qualified-attrib-attr-not-found (tranche 3)
+    # so oracle differentials stay cross-referenceable; the per-id
+    # coverage record is spec/fixtures/eeng/check-catalog.md.
     #
     # Severity: :error stops a clean SHTOLO run; :warning is advisory.
     class Checker
@@ -942,7 +928,7 @@ module Expressir
             check_type_ref(schema, Array(param.type), :check_parameter_type, param.id, param)
           end
           check_type_ref(schema, Array(function.return_type),
-                         :check_function_return_type, function.id, function)
+                         :check_fun_return_type, function.id, function)
           Array(function.variables).each do |variable|
             check_type_ref(schema, Array(variable.type), :check_local_type, variable.id, variable)
           end
@@ -1577,25 +1563,63 @@ module Expressir
         end
       end
 
-      # eeng check-string-no-entity: string literals of the shape
-      # 'SCHEMA.ITEM' whose SCHEMA is known in the repository but whose
-      # ITEM is not declared in it (the TYPEOF idiom).
+      # eeng check-string-reference / check-string-no-entity /
+      # check-string-no-attribute: string literals in the reference
+      # shape 'SCHEMA.ITEM[.ATTRIBUTE]' must name a schema known in
+      # the repository and an item (and attribute) declared in it; any
+      # other literal must use only the reference character set
+      # (A-Z, 0-9, '_' and '.').
       def check_string_references(schema)
         known = @by_name
         each_string(schema) do |literal, value|
-          match = /\A(\w+)\.(\w+)\z/.match(value)
-          next unless match
+          unless value.match?(/\A[A-Z0-9_.]*\z/)
+            note!(:check_string_reference, :warning, schema,
+                  "string '#{value}' does not match the reference format",
+                  literal)
+          end
 
-          schema_id = match[1].safe_downcase
-          item_id = match[2].safe_downcase
+          parts = value.split(".", -1)
+          next if parts.length < 2
+
+          schema_id = parts[0].safe_downcase
           target = known[schema_id]&.find { |s| s.id.safe_downcase == schema_id }
           next unless target
-          next if Expressir::Express::SelfSchemaReference.declared?(target, item_id)
+
+          if parts.length == 2
+            item_id = parts[1].safe_downcase
+            next if Expressir::Express::SelfSchemaReference.declared?(target, item_id)
+
+            note!(:check_string_no_entity, :warning, schema,
+                  "string '#{value}' references '#{item_id}' which is not " \
+                  "declared in schema '#{target.id}'", literal)
+          else
+            check_string_attribute_reference(schema, literal, value,
+                                             target, parts)
+          end
+        end
+      end
+
+      # eeng check-string-no-attribute: 'SCHEMA.ENTITY.ATTRIBUTE' where
+      # the SCHEMA and ENTITY resolve but the ENTITY has no such
+      # attribute (own, derived, inverse or inherited).
+      def check_string_attribute_reference(schema, literal, value, target, parts)
+        entity_id = parts[1].safe_downcase
+        entity = find_entity(target, parts[1])
+        if entity.nil?
+          return if Expressir::Express::SelfSchemaReference.declared?(target, entity_id)
 
           note!(:check_string_no_entity, :warning, schema,
-                "string '#{value}' references '#{item_id}' which is not " \
+                "string '#{value}' references '#{entity_id}' which is not " \
                 "declared in schema '#{target.id}'", literal)
+          return
         end
+
+        attr_id = parts[2..].join(".")
+        return if attribute_on_closure(target, entity, attr_id)
+
+        note!(:check_string_no_attribute, :warning, schema,
+              "string '#{value}' references attribute '#{attr_id}' which " \
+              "is not declared on entity '#{entity.id}'", literal)
       end
 
       def each_string(node, &block)

@@ -42,7 +42,7 @@ RSpec.describe Expressir::Express::Checker do
     res_notes = notes.select { |n| schema_name.call(n) == "res" }
     expect(res_notes.select do |n|
       n.id.to_s.start_with?("check_constant_type", "check_parameter_type",
-                            "check_function_return_type", "check_local_type")
+                            "check_fun_return_type", "check_local_type")
     end)
       .to be_empty
   end
@@ -57,7 +57,7 @@ RSpec.describe Expressir::Express::Checker do
   end
 
   it "notes the broken schema's function return type" do
-    expect(note_for(:check_function_return_type, "bad_fn")).not_to be_nil
+    expect(note_for(:check_fun_return_type, "bad_fn")).not_to be_nil
   end
 
   it "notes the broken schema's local types" do
@@ -72,7 +72,7 @@ RSpec.describe Expressir::Express::Checker do
   it "emits every type-resolution note as an error" do
     typed = notes.select do |n|
       n.id.to_s.start_with?("check_constant_type", "check_parameter_type",
-                            "check_function_return_type", "check_local_type")
+                            "check_fun_return_type", "check_local_type")
     end
     expect(typed.map(&:severity).uniq).to eq([:error])
   end

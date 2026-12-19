@@ -65,3 +65,13 @@ check-self-schema-reference (#125), parse-failure → nonzero exit.
 PR + expressir patch release once the entity/type/schema tiers land
 (expression-tier notes may follow in a second PR — keep the catalog
 honest about which tier each note belongs to).
+
+## Status: complete (2026-12-19)
+
+Every tranche is shipped; the per-id coverage record is
+`spec/fixtures/eeng/check-catalog.md`. Added in the closure pass:
+`check_string_no_attribute`, `check_string_reference`, and the eeng
+id `check_fun_return_type` (renamed from `check_function_return_type`).
+`check-string-no-schema` stays covered by `check_self_schema_reference`
+for self-qualified literals; `check-inverse-agg` is n/a (the grammar
+only parses SET/BAG inverse aggregates).

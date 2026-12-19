@@ -173,6 +173,9 @@ module Expressir
         map "source_offset", to: :source_offset, serialize: false
         map "parenthesized", to: :parenthesized, render_default: false
         map "source_length", to: :source_length, serialize: false
+        # Hydrate-only too: an unmapped "source" wire key would be captured
+        # by lutaml-model's KV complement (0.12.19) and re-emitted by to_hash.
+        map "source", to: :source, serialize: false
       end
 
       def source

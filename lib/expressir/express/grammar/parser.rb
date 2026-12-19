@@ -135,6 +135,27 @@ module Expressir
           end
         end
 
+        # Streaming parse: the Parsanol builder callbacks feed the
+        # {StreamingBuilder}, which rebuilds the same parslet AST the
+        # native parse returns; its finish hands that AST to the Builder.
+        #
+        # @param source [String] EXPRESS source code to parse
+        # @param include_source [Boolean] attach original source code to
+        #   model elements
+        # @return [Model::ExpFile] the built model
+        # @raise [LoadError] If native parser is not available
+        def self.parse_streaming(source, include_source: nil)
+          unless native_available?
+            raise LoadError, "Native parser not available"
+          end
+
+          builder = Expressir::Express::StreamingBuilder.new(
+            source: source, include_source: include_source,
+          )
+          Parsanol::Native.parse_with_builder(cached_grammar_json, source,
+                                              builder)
+        end
+
         # The compiled edition-2 PARG artifact: the DSL grammar's
         # serialized twin (grammar-parg/express-grammar.parg, built by
         # grammar-parg/atoms_to_parg.rb from the live atom tree). The

@@ -611,36 +611,47 @@ include_source: nil, root_path: nil, use_native: nil, &block)
       # @param skip_references [Boolean] skip resolving references
       # @param include_source [Boolean] attach original source code to model elements
       # @param use_native [Boolean] use native parser (default: true when available)
-      # @param use_streaming [Boolean] unsupported on current parsanol;
-      #   passing true raises {Error::StreamingUnsupportedError}. The
-      #   streaming paths return when parsanol exposes a stable
-      #   parse_with_builder (see parsanol-ruby#52 and the TODO.max-perf/02
-      #   notes).
+      # @param use_streaming [Boolean] parse through the Parsanol builder
+      #   callbacks (StreamingBuilder reconstructs the parslet AST the
+      #   native parse returns, without the intermediate Rust-side
+      #   tree). Requires the native extension: raises
+      #   {Error::StreamingUnsupportedError} when it is absent.
       # @return [Model::ExpFile] Parsed ExpFile
       # @raise [Error::SchemaParseFailure] if the content fails to parse
       def self.from_exp(content, skip_references: nil, include_source: nil,
                          use_native: nil, use_streaming: false, dialect: nil)
         Dialect.normalize(dialect)
         content = strip_bom(content)
-        if use_streaming
-          raise Error::StreamingUnsupportedError
+        if use_streaming && !Grammar::Parser.native_available?
+          raise Error::StreamingUnsupportedError,
+                "streaming parse requires the parsanol native extension"
         end
 
         use_native = Grammar::Parser.native_available? if use_native.nil?
 
-        begin
-          ast = if use_native && Grammar::Parser.native_available?
-                  Grammar::Parser.parse_native(content)
-                else
-                  Grammar::Parser.parse_ruby(content)
-                end
-        rescue Parsanol::ParseFailed, StandardError => e
-          raise Error::SchemaParseFailure.new("(from string)", e)
-        end
+        exp_file =
+          if use_streaming
+            begin
+              Grammar::Parser.parse_streaming(content,
+                                              include_source: include_source)
+            rescue Parsanol::ParseFailed, StandardError => e
+              raise Error::SchemaParseFailure.new("(from string)", e)
+            end
+          else
+            begin
+              ast = if use_native && Grammar::Parser.native_available?
+                      Grammar::Parser.parse_native(content)
+                    else
+                      Grammar::Parser.parse_ruby(content)
+                    end
+            rescue Parsanol::ParseFailed, StandardError => e
+              raise Error::SchemaParseFailure.new("(from string)", e)
+            end
 
-        exp_file = ::Expressir::Express::Builder.build_with_remarks(ast,
-                                                                    source: content,
-                                                                    include_source: include_source)
+            ::Expressir::Express::Builder.build_with_remarks(ast,
+                                                             source: content,
+                                                             include_source: include_source)
+          end
 
         # issue #537 part 2: same gate as from_file — a remark-only
         # fragment is a missing schema, not a grammar dump

@@ -40,7 +40,7 @@ module Expressir
       #
       # @param input [String] The input being parsed
       def on_start(input)
-        @on_start ||= input
+        @input = input
       end
 
       # Called when parsing succeeds
@@ -60,8 +60,10 @@ module Expressir
       # @param value [String] The matched string value
       # @param offset [Integer] Byte offset
       # @param length [Integer] Length
-      def on_string(value, _offset, _length)
-        add_value_to_current_container(value)
+      def on_string(value, offset, _length)
+        add_value_to_current_container(
+          Parsanol::Slice.new(offset, value, @input || @source),
+        )
       end
 
       # Called when an integer value is matched
@@ -190,215 +192,20 @@ module Expressir
         # Named captures are handled via hash wrapping - no action needed
       end
 
-      # Called when parsing is complete. Returns the built Repository.
+      # Called when parsing is complete. Returns the built model.
       #
-      # @return [Model::Repository, nil] The final result
+      # @return [Model::ExpFile, nil] The final result
       def finish
         return nil unless @final_ast
 
-        # Convert Parsanol native AST format to Builder-compatible format
-        # Parsanol native: {"key" => [{:a => ...}, {:b => ...}]}  (Array of single-key hashes)
-        # Builder:  {:key => {:a => ..., :b => ...}}       (Hash with multiple keys)
-        converted_ast = convert_ast_format(@final_ast)
-
-        # Pass to the existing Builder
-        Builder.build_with_remarks(converted_ast, source: @source,
-                                                  include_source: @include_source)
+        # The callback-built tree is the same parslet shape Native.parse
+        # returns (slices carry their byte offsets), so the existing
+        # Builder consumes it as-is.
+        Builder.build_with_remarks(@final_ast, source: @source,
+                                               include_source: @include_source)
       end
 
       private
-
-      # Process a hash, concatenating :str and :spaces arrays
-      # This is called after merging single-key hashes
-      def process_str_and_spaces(hash)
-        result = {}
-        hash.each do |key, value|
-          result[key] = if %i[str spaces].include?(key) && value.is_a?(Array)
-                          value.compact.join
-                        else
-                          value
-                        end
-        end
-        result
-      end
-
-      # Convert Parsanol native AST format to Builder-compatible format
-      #
-      # Parsanol native represents:
-      # - Sequences as arrays of single-key hashes: [{:a => 1}, {:b => 2}, []]
-      # - Strings as arrays of characters: {:str => ["a", "b", "c", nil]}
-      # - Spaces as arrays of whitespace: {:spaces => [" ", "\\n"]}
-      #
-      # Builder expects:
-      # - Sequences as hashes with multiple keys: {:a => 1, :b => 2}
-      # - Strings as concatenated strings: {:str => "abc"}
-      # - Spaces as concatenated strings: {:spaces => " "}
-      #
-      # @param obj [Object] The AST node to convert
-      # @return [Object] The converted AST
-      def convert_ast_format(obj)
-        case obj
-        when Hash
-          convert_hash_node(obj)
-        when Array
-          convert_array_node(obj)
-        else
-          obj
-        end
-      end
-
-      def convert_hash_node(hash)
-        return hash if hash.empty?
-
-        result = {}
-        hash.each do |key, value|
-          result[key] = if %i[str spaces].include?(key) && value.is_a?(Array)
-                          value.compact.join
-                        else
-                          convert_ast_format(value)
-                        end
-        end
-        result
-      end
-
-      def convert_array_node(array)
-        return array if array.empty?
-
-        converted_items = array.map { |item| convert_ast_format(item) }
-
-        # Flatten nested arrays from grammar repetition (.repeat)
-        flattened = flatten_nested_arrays(converted_items)
-
-        non_empty = flattened.reject { |item| item.nil? || (item.is_a?(Array) && item.empty?) }
-
-        if non_empty.empty?
-          {}
-        elsif non_empty.all?(Hash)
-          merge_or_preserve_sequence(non_empty, flattened)
-        else
-          flattened
-        end
-      end
-
-      def flatten_nested_arrays(items)
-        result = []
-        items.each do |item|
-          if item.is_a?(Array)
-            result.concat(item)
-          else
-            result << item
-          end
-        end
-        result
-      end
-
-      def merge_or_preserve_sequence(non_empty, converted)
-        # Check for repetition patterns that should stay as arrays
-        return converted if same_key_repetition?(non_empty)
-        return converted if duplicate_key_repetition?(non_empty)
-
-        # Check for grouped repetition that needs unzipping
-        unzipped = try_unzip_repetition(non_empty)
-        return unzipped if unzipped
-
-        # Default: merge all single-key hashes into one hash
-        merge_sequence_hashes(non_empty)
-      end
-
-      def same_key_repetition?(items)
-        first_keys = items.first.keys
-        first_keys.length == 1 &&
-          items.length > 1 &&
-          items.all? { |item| item.keys.length == 1 && item.keys.first == first_keys.first }
-      end
-
-      def duplicate_key_repetition?(items)
-        all_keys = items.flat_map(&:keys)
-        key_counts = all_keys.tally
-        key_counts.any? { |_, count| count > 1 }
-      end
-
-      def try_unzip_repetition(items)
-        return nil unless items.length >= 2
-
-        first_item = items[0]
-        later_items = items[1..]
-        return nil unless first_item.keys.length == 1 && !first_item.values.first.is_a?(Array)
-
-        first_key = first_item.keys.first
-        repetition_item = later_items.find do |item|
-          item.key?(first_key) &&
-            item[first_key].is_a?(Array) &&
-            item[first_key].length > 1 &&
-            item.keys.length >= 2
-        end
-        return nil unless repetition_item
-
-        unzip_grouped_repetition(first_item, later_items)
-      end
-
-      def unzip_grouped_repetition(first_item, later_items)
-        result = [first_item]
-
-        later_items.each do |item|
-          array_keys = item.select { |_, v| v.is_a?(Array) && v.length > 1 }.keys
-
-          if array_keys.empty?
-            result << item
-          elsif array_keys.length == 1
-            expand_single_array_key(item, array_keys.first, result)
-          else
-            expand_multiple_array_keys(item, array_keys, result)
-          end
-        end
-
-        result
-      end
-
-      def expand_single_array_key(item, key, result)
-        values = item[key]
-        other_keys = item.keys - [key]
-
-        values.each do |val|
-          new_item = { key => val }
-          other_keys.each { |ok| new_item[ok] = item[ok] }
-          result << new_item
-        end
-      end
-
-      def expand_multiple_array_keys(item, array_keys, result)
-        len = array_keys.map { |k| item[k].length }.max
-        other_keys = item.keys - array_keys
-
-        len.times do |idx|
-          new_item = {}
-          array_keys.each do |k|
-            values = item[k]
-            new_item[k] = values[idx] if idx < values.length
-          end
-          other_keys.each { |ok| new_item[ok] = item[ok] }
-          result << new_item
-        end
-      end
-
-      def merge_sequence_hashes(items)
-        merged = {}
-        items.each do |item|
-          item.each do |key, value|
-            if merged.key?(key)
-              existing = merged[key]
-              if existing.is_a?(Array)
-                existing.is_a?(Array) && value.is_a?(Array) ? existing.concat(value) : existing << value
-              else
-                merged[key] = [existing, value]
-              end
-            else
-              merged[key] = value
-            end
-          end
-        end
-        process_str_and_spaces(merged)
-      end
 
       # Add a value to the current container on top of the stack
       #

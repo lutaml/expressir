@@ -47,6 +47,121 @@ fn model_json(ruby: &Ruby, source: String, path: String) -> Result<String, Error
     })
 }
 
+/// `Expressir::Core::RemarkUnit` — typed value object returned by
+/// `scan_remarks` (expressir#910). Fields mirror
+/// `Expressir::Express::RemarkScanner::Remark`: position,
+/// end_position, line, text, tag (nil when untagged), format.
+#[derive(DataTypeFunctions)]
+struct RemarkUnit {
+    position: i64,
+    end_position: i64,
+    line: i64,
+    text: String,
+    tag: Option<String>,
+    format: String,
+}
+
+unsafe impl TypedData for RemarkUnit {
+    fn class(ruby: &Ruby) -> RClass {
+        static CLASS: Lazy<RClass> = Lazy::new(|ruby| {
+            let class = ruby
+                .class_object()
+                .const_get::<_, RModule>("Expressir")
+                .and_then(|m| m.const_get::<_, RModule>("Core"))
+                .and_then(|m| m.const_get::<_, RClass>("RemarkUnit"))
+                .expect("Expressir::Core::RemarkUnit defined in init");
+            class.undef_default_alloc_func();
+            class
+        });
+        ruby.get_inner(&CLASS)
+    }
+
+    fn data_type() -> &'static DataType {
+        static DATA_TYPE: DataType =
+            DataTypeBuilder::<RemarkUnit>::new(c"Expressir::Core::RemarkUnit").build();
+        &DATA_TYPE
+    }
+}
+
+fn remark_unit_position(_ruby: &Ruby, unit: &RemarkUnit) -> i64 {
+    unit.position
+}
+
+fn remark_unit_end_position(_ruby: &Ruby, unit: &RemarkUnit) -> i64 {
+    unit.end_position
+}
+
+fn remark_unit_line(_ruby: &Ruby, unit: &RemarkUnit) -> i64 {
+    unit.line
+}
+
+fn remark_unit_text(ruby: &Ruby, unit: &RemarkUnit) -> magnus::Value {
+    ruby_str(ruby, &unit.text)
+}
+
+fn remark_unit_tag(ruby: &Ruby, unit: &RemarkUnit) -> magnus::Value {
+    match unit.tag.as_deref() {
+        Some(tag) => ruby_str(ruby, tag),
+        None => ruby.qnil().as_value(),
+    }
+}
+
+fn remark_unit_format(ruby: &Ruby, unit: &RemarkUnit) -> magnus::Value {
+    ruby_str(ruby, &unit.format)
+}
+
+/// `Expressir::Core::CheckNote` — typed value object returned by
+/// `check_model_hash` (expressir#910): id, severity, schema (nil when
+/// the note names no schema), message.
+#[derive(DataTypeFunctions)]
+struct CheckNote {
+    id: String,
+    severity: String,
+    schema: Option<String>,
+    message: String,
+}
+
+unsafe impl TypedData for CheckNote {
+    fn class(ruby: &Ruby) -> RClass {
+        static CLASS: Lazy<RClass> = Lazy::new(|ruby| {
+            let class = ruby
+                .class_object()
+                .const_get::<_, RModule>("Expressir")
+                .and_then(|m| m.const_get::<_, RModule>("Core"))
+                .and_then(|m| m.const_get::<_, RClass>("CheckNote"))
+                .expect("Expressir::Core::CheckNote defined in init");
+            class.undef_default_alloc_func();
+            class
+        });
+        ruby.get_inner(&CLASS)
+    }
+
+    fn data_type() -> &'static DataType {
+        static DATA_TYPE: DataType =
+            DataTypeBuilder::<CheckNote>::new(c"Expressir::Core::CheckNote").build();
+        &DATA_TYPE
+    }
+}
+
+fn check_note_id(ruby: &Ruby, note: &CheckNote) -> magnus::Value {
+    ruby_str(ruby, &note.id)
+}
+
+fn check_note_severity(ruby: &Ruby, note: &CheckNote) -> magnus::Value {
+    ruby_str(ruby, &note.severity)
+}
+
+fn check_note_schema(ruby: &Ruby, note: &CheckNote) -> magnus::Value {
+    match note.schema.as_deref() {
+        Some(schema) => ruby_str(ruby, schema),
+        None => ruby.qnil().as_value(),
+    }
+}
+
+fn check_note_message(ruby: &Ruby, note: &CheckNote) -> magnus::Value {
+    ruby_str(ruby, &note.message)
+}
+
 /// The remark scanner (issue #20): each unit mirrors
 /// `Expressir::Express::RemarkScanner::Remark` — position,
 /// end_position, line, text, tag (nil when untagged), format.
@@ -57,27 +172,15 @@ fn scan_remarks(
 ) -> Result<magnus::Value, Error> {
     let units = expressir::remark::scan_with(&source, annotations.unwrap_or(false));
     let array = ruby.ary_new_capa(units.len());
-    for unit in &units {
-        let hash = ruby.hash_new();
-        hash.aset(
-            ruby.sym_new("position"),
-            ruby.integer_from_i64(unit.position as i64),
-        )?;
-        hash.aset(
-            ruby.sym_new("end_position"),
-            ruby.integer_from_i64(unit.end_position as i64),
-        )?;
-        hash.aset(ruby.sym_new("line"), ruby.integer_from_i64(unit.line as i64))?;
-        hash.aset(ruby.sym_new("text"), ruby_str(ruby, &unit.text));
-        hash.aset(
-            ruby.sym_new("tag"),
-            match unit.tag.as_deref() {
-                Some(tag) => ruby_str(ruby, tag),
-                None => ruby.qnil().as_value(),
-            },
-        );
-        hash.aset(ruby.sym_new("format"), ruby_str(ruby, unit.format));
-        array.push(hash)?;
+    for unit in units {
+        array.push(RemarkUnit {
+            position: unit.position as i64,
+            end_position: unit.end_position as i64,
+            line: unit.line as i64,
+            text: unit.text,
+            tag: unit.tag,
+            format: unit.format.to_string(),
+        })?;
     }
     Ok(array.as_value())
 }
@@ -686,23 +789,20 @@ fn resolve_model_hash(ruby: &Ruby, wire_json: String) -> Result<String, Error> {
 
 /// `check_model_hash(wire_json, dialect)`: the semantic checks over a
 /// wire (issue #21). `wire_json` is the model-hash JSON of one file;
-/// findings come back as hashes with id/severity/schema/message in the
-/// checker's canonical order.
+/// findings come back as `Expressir::Core::CheckNote` value objects
+/// (id/severity/schema/message) in the checker's canonical order.
 fn check_model_hash(ruby: &Ruby, wire_json: String, dialect: Option<String>) -> Result<magnus::Value, Error> {
     let mut wire: Wire = serde_json::from_str(&wire_json)
         .map_err(|e| Error::new(ruby.exception_arg_error(), format!("wire: {e}")))?;
     let notes = expressir::checker::check(&mut wire, dialect.as_deref());
     let array = ruby.ary_new_capa(notes.len());
-    for note in &notes {
-        let hash = ruby.hash_new();
-        hash.aset(ruby.sym_new("id"), ruby_str(ruby, &note.id))?;
-        hash.aset(ruby.sym_new("severity"), ruby_str(ruby, note.severity))?;
-        match &note.schema {
-            Some(schema) => hash.aset(ruby.sym_new("schema"), ruby_str(ruby, schema))?,
-            None => hash.aset(ruby.sym_new("schema"), ruby.qnil().as_value())?,
-        }
-        hash.aset(ruby.sym_new("message"), ruby_str(ruby, &note.message))?;
-        array.push(hash)?;
+    for note in notes {
+        array.push(CheckNote {
+            id: note.id,
+            severity: note.severity.to_string(),
+            schema: note.schema,
+            message: note.message,
+        })?;
     }
     Ok(array.as_value())
 }
@@ -935,6 +1035,18 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     set_class.define_method("wire_paths", method!(set_wire_paths, 0))?;
     set_class.define_method("hydrate_one", method!(set_hydrate_one, 1))?;
     set_class.define_method("matches_sources", method!(set_matches_sources, 1))?;
+    let remark_unit_class = module.define_class("RemarkUnit", ruby.class_object())?;
+    remark_unit_class.define_method("position", method!(remark_unit_position, 0))?;
+    remark_unit_class.define_method("end_position", method!(remark_unit_end_position, 0))?;
+    remark_unit_class.define_method("line", method!(remark_unit_line, 0))?;
+    remark_unit_class.define_method("text", method!(remark_unit_text, 0))?;
+    remark_unit_class.define_method("tag", method!(remark_unit_tag, 0))?;
+    remark_unit_class.define_method("format", method!(remark_unit_format, 0))?;
+    let check_note_class = module.define_class("CheckNote", ruby.class_object())?;
+    check_note_class.define_method("id", method!(check_note_id, 0))?;
+    check_note_class.define_method("severity", method!(check_note_severity, 0))?;
+    check_note_class.define_method("schema", method!(check_note_schema, 0))?;
+    check_note_class.define_method("message", method!(check_note_message, 0))?;
     Ok(())
 }
 

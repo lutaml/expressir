@@ -107,8 +107,10 @@ RSpec.describe "EXPRESSdoc annotations" do # rubocop:disable RSpec/DescribeClass
     unless Expressir::Express::Core::NATIVE_AVAILABLE
       skip "cross-lane parity needs the native scanner (EXPRESSIR_DISABLE_NATIVE=1)"
     end
-    native = Expressir::Express::Core.scan_remarks(source, annotations: true).map do |unit|
-      [unit[:format], unit[:text]]
+    units = Expressir::Express::Core.scan_remarks(source, annotations: true)
+    expect(units).to all(be_a(Expressir::Core::RemarkUnit))
+    native = units.map do |unit|
+      [unit.format, unit.text]
     end
     fallback = Expressir::Express::RemarkScanner.new(source, annotations: true)
       .send(:run_state_machine)

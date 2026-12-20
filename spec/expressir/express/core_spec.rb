@@ -44,4 +44,45 @@ RSpec.describe Expressir::Express::Core do
     expect { set.hydrate_one("/nonexistent.exp") }
       .to raise_error(RuntimeError, /not in compiled set/)
   end
+
+  it "returns typed RemarkUnit value objects from scan_remarks" do
+    source = <<~EXP
+      SCHEMA demo;
+        ENTITY e;
+          x : STRING; -- tagged -- remark
+        END_ENTITY;
+      END_SCHEMA;
+    EXP
+    units = described_class.scan_remarks(source)
+    aggregate_failures do
+      expect(units).not_to be_empty
+      expect(units).to all(be_a(Expressir::Core::RemarkUnit))
+      remark = units.first
+      expect(remark.position).to be_a(Integer)
+      expect(remark.end_position).to be > remark.position
+      expect(remark.line).to be_a(Integer)
+      expect(remark.text).to be_a(String)
+      expect(remark.format).to be_a(String)
+    end
+  end
+
+  it "returns typed CheckNote value objects from check_model_hash" do
+    source = <<~EXP
+      SCHEMA a;
+      ENTITY e SUBTYPE OF (ghost);
+        x : STRING;
+      END_ENTITY;
+      END_SCHEMA;
+    EXP
+    wire = described_class.parse_to_model_hash(source, "a.exp")
+    notes = described_class.check_model_hash(wire)
+    aggregate_failures do
+      expect(notes).not_to be_empty
+      expect(notes).to all(be_a(Expressir::Core::CheckNote))
+      note = notes.first
+      expect(note.id).to be_a(String)
+      expect(note.severity).to be_a(String)
+      expect(note.message).to be_a(String)
+    end
+  end
 end

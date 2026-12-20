@@ -66,8 +66,8 @@ module Expressir
         @notes = Expressir::Express::Core.check_model_hash(wire, @dialect)
           .map do |note|
             Note.new(
-              id: note[:id].to_sym, severity: note[:severity].to_sym,
-              schema: note[:schema], message: note[:message]
+              id: note.id.to_sym, severity: note.severity.to_sym,
+              schema: note.schema, message: note.message
             )
           end
         self

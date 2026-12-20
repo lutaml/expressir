@@ -283,9 +283,10 @@ END_IF;
 == Performance: Native Rust Core
 
 Expressir parses through a native Rust core (the
-link:https://github.com/lutaml/expressir-rs[expressir-rs] crate), built as a
-gem extension at install time. When the extension is unavailable (for
-example, no Rust toolchain at install), Expressir falls back to its
+link:https://github.com/lutaml/expressir-rs[expressir-rs] crate), shipped as
+precompiled platform gems for every supported platform, so no Rust toolchain
+is needed at install time. When the extension is unavailable (for example on
+a platform without a precompiled gem), Expressir falls back to its
 pure-Ruby parsanol grammar — both lanes produce the same data model.
 
 === Parsing Lanes
@@ -361,6 +362,21 @@ Or install it yourself as:
 ----
 $ gem install expressir
 ----
+
+=== Precompiled platform gems
+
+Every supported platform resolves to a precompiled platform gem, so
+`gem install expressir` and `bundle install` never need a Rust toolchain.
+The release ships ten cross-compiled gems — `aarch64-linux`,
+`aarch64-linux-musl`, `aarch64-mingw-ucrt`, `arm-linux`, `arm-linux-musl`,
+`arm64-darwin`, `x64-mingw-ucrt`, `x86_64-darwin`, `x86_64-linux` and
+`x86_64-linux-musl` — plus a lib-only `x64-mingw32` platform stub (the
+newest x64-mingw32 Ruby is 3.0, below the gem's Ruby >= 3.2 floor) and the
+`ruby` source gem. The `native-gems` workflow follows the parsanol full
+cross-gem convention: `oxidize-rb/actions/fetch-ci-data` for the platform
+matrix, `oxidize-rb/actions/cross-gem` for the builds, smoke installs on
+real Linux, macOS and Windows runners, a SHA-256 `CHECKSUMS` manifest and an
+idempotent RubyGems push.
 
 
 == Testing

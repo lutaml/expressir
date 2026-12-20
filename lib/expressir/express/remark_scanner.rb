@@ -113,12 +113,12 @@ module Expressir
       def native_scan
         Core.scan_remarks(@source, annotations: @annotations).map do |unit|
           Remark.new(
-            position: unit[:position],
-            end_position: unit[:end_position],
-            line: unit[:line],
-            text: unit[:text],
-            tag: unit[:tag],
-            format: unit[:format],
+            position: unit.position,
+            end_position: unit.end_position,
+            line: unit.line,
+            text: unit.text,
+            tag: unit.tag,
+            format: unit.format,
           )
         end
       end

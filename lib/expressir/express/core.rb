@@ -108,9 +108,9 @@ module Expressir
         ::Expressir::Core.parse_to_model_resolved_hash(source, path, annotations)
       end
 
-      # Scan remarks (issue #20): an Array of Hashes mirroring
-      # RemarkScanner::Remark's fields (position, end_position, line,
-      # text, tag, format), straight from the Rust scanner.
+      # Scan remarks (issue #20): an Array of typed `Expressir::Core::RemarkUnit`
+      # value objects mirroring RemarkScanner::Remark's fields (position,
+      # end_position, line, text, tag, format), straight from the Rust scanner.
       def self.scan_remarks(source, annotations: false)
         raise NotImplementedError, "the native extension is unavailable" unless NATIVE_AVAILABLE
 
@@ -126,7 +126,8 @@ module Expressir
       end
 
       # Semantic checks (issue #21): the Checker's findings over one
-      # file's model-hash wire, as an Array of Hashes with
+      # file's model-hash wire, as an Array of typed
+      # `Expressir::Core::CheckNote` value objects with
       # id/severity/schema/message in the checker's canonical order.
       # `dialect` is nil or a Dialect value; the 1994 edition is
       # translated to the short form the core expects.

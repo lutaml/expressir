@@ -12,6 +12,8 @@ module Expressir
         # calls read source/include_source from here instead of from
         # class-level mutable state.
         CONTEXT_KEY = :expressir_builder_context
+        REGISTRY_SLOT = :__expressir_builder_registry__
+        REGISTRY_SNAPSHOT_SLOT = :__expressir_builder_registry_snapshot__
 
         # Returns the BuilderContext for the current thread, or nil if no
         # build is in progress.
@@ -28,13 +30,43 @@ module Expressir
           current_context&.include_source
         end
 
+        # Per-Ractor handler registry, seeded on workers from the shareable
+        # snapshot published by the main Ractor.
+        def registry
+          Expressir::Context.local_seeded(
+            REGISTRY_SLOT, REGISTRY_SNAPSHOT_SLOT, {}
+          )
+        end
+
+        # Publish the shareable handlers as global read-only content.
+        def publish_registry_snapshot!
+          return unless Expressir::Context.main?
+
+          snapshot = {}
+          registry.each do |key, value|
+            next unless Expressir::Context.published?(value)
+
+            snapshot[key] = value
+          end
+          Expressir::Context.publish_global(REGISTRY_SNAPSHOT_SLOT, snapshot)
+        end
+
         # Register a builder for a node type.
         # @param node_type [Symbol] The AST node type
         # @param builder [#call] Optional callable that takes (ast_data)
         # @yield Block that takes (ast_data) if builder not provided
         def register(node_type, builder = nil, &block)
-          @register ||= {}
-          @register[node_type] = builder || block
+          handler = builder || block
+          unless handler.nil?
+            begin
+              handler = Expressir::Context.shareable_value(handler)
+            rescue StandardError
+              nil
+            end
+          end
+          registry[node_type] = handler
+          publish_registry_snapshot!
+          handler
         end
 
         # Build a Model object from AST data.
@@ -52,7 +84,7 @@ module Expressir
             handler_key = AstKeyConverter.snake_case(node_type)
             snake_data = AstKeyConverter.convert(node_data)
 
-            builder = @register[handler_key]
+            builder = registry[handler_key]
             if builder
               result = builder.call(snake_data)
 
@@ -73,7 +105,7 @@ module Expressir
                 next if key == node_type
 
                 h_key = AstKeyConverter.snake_case(key)
-                h_builder = @register[h_key]
+                h_builder = registry[h_key]
                 next unless h_builder
 
                 n_data = ast[key]
@@ -137,12 +169,12 @@ module Expressir
 
         # Check if a builder is registered for a node type.
         def registered?(node_type)
-          @register&.key?(node_type)
+          registry.key?(node_type)
         end
 
         # Get all registered node types.
         def registered_types
-          @register&.keys || []
+          registry.keys
         end
 
         # Build optional (returns nil if ast is nil)
@@ -229,7 +261,7 @@ module Expressir
         # @param node_type [Symbol] The node type key
         # @param data The data to pass to the builder (already snake_case)
         def build_node(node_type, data)
-          builder = @register&.[](node_type)
+          builder = registry[node_type]
           raise Error::UnknownNodeTypeError, node_type unless builder
 
           builder.call(data)

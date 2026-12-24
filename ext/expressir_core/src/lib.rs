@@ -24,6 +24,10 @@ use magnus::IntoValue;
 use magnus::{DataType, DataTypeFunctions, Error, RArray, RClass, RHash, RModule, Ruby, TypedData};
 use serde_json::Value as Wire;
 
+extern "C" {
+    fn rb_ext_ractor_safe(flag: bool);
+}
+
 fn parse_error(ruby: &Ruby, e: expressir::model_json::ModelJsonError) -> Error {
     Error::new(
         ruby.exception_runtime_error(),
@@ -988,6 +992,12 @@ fn lsp_rename_edits(ruby: &Ruby, source: String, path: String) -> Result<String,
 
 #[magnus::init]
 fn init(ruby: &Ruby) -> Result<(), Error> {
+    // Rust state is limited to immutable OnceLock/DataType caches and
+    // per-instance state on Ruby-owned objects; allow worker Ractors to call
+    // the extension.
+    unsafe {
+        rb_ext_ractor_safe(true);
+    }
     let module = ruby.define_module("Expressir")?.define_module("Core")?;
     module.define_singleton_method("parse_to_model_hash", function!(model_json, 2))?;
     module.define_singleton_method("check_model_hash", function!(check_model_hash, 2))?;

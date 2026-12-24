@@ -1,0 +1,92 @@
+---
+title: Ractor Support
+nav_order: 8
+---
+
+= Ractor Support
+
+== Overview
+
+Expressir runs in non-main Ractors on MRI. Ractor-visible state follows the
+same two-store rule as LutaML and Parsanol:
+
+* **Global read-only content** is derived once from class definitions and
+  registrations in the main Ractor, frozen, and shared with every Ractor.
+  Model registries, formatter and builder dispatch tables, configuration
+  snapshots, and load-time constants live here.
+* **Context** is per-Ractor state: parser instances, grammar caches,
+  availability flags, configuration, and the compiled artifact handles. A
+  worker owns its own Context and never writes a class or module.
+
+== Warming workers
+
+Ruby 3.3 refuses an autoload triggered from a non-main Ractor. Call
+`Expressir.warm_for_ractors!` once in the main Ractor before spawning workers:
+
+[source,ruby]
+----
+Expressir.warm_for_ractors!
+
+workers = 4.times.map do
+  Ractor.new(SCHEMA_SOURCE) do |source|
+    Expressir::Express::Parser.from_exp(source)
+  end
+end
+models = workers.map { |worker| worker.respond_to?(:value) ? worker.value : worker.take }
+----
+
+The warm resolves every Expressir autoload in the main Ractor, publishes the
+registries and configuration snapshot, and delegates to
+`Lutaml.warm_for_ractors!` when the installed LutaML provides it. It is a
+no-op outside the main Ractor and safe to call repeatedly.
+
+== What is shared, what is per-Ractor
+
+[cols="1,2",options="header"]
+|===
+|State
+|Home
+
+|Model collection and child-attribute registries
+|Global read-only snapshot; workers read a per-Ractor copy seeded from it
+
+|Formatter and Builder dispatch registries
+|Global read-only snapshot of shareable handlers; workers read the published table
+
+|Configuration (`Expressir.configuration`)
+|Per-Ractor, seeded from the main Ractor's published snapshot; a worker's
+changes stay in that worker
+
+|Grammar parser instance, serialized grammar JSON, native/artifact
+availability, PARG artifact
+|Per-Ractor Context
+
+|`Expressir.root_path`, `P21::Parser.artifact`, `GrammarCrosswalk.data`,
+`P28::Configuration.empty`
+|Per-Ractor Context
+
+|Fork-based `ParallelFiles`
+|Main Ractor only; workers degrade to sequential parsing
+|===
+
+== Native lanes
+
+The `expressir_core` extension is marked Ractor-safe. Worker Ractors can use
+the native core parse, remark scan, formatter, checker, LSP engines, compiled
+set reader, and batch compiler. When the extension is unavailable, workers use
+the pure-Ruby lanes; when only a Ruby lane is requested
+(`use_native: false`), the artifact and DSL parse lanes run in the worker.
+
+== Caveats
+
+* The dependency floors carry the Ractor-safe lines: LutaML >= 0.12.44
+  (`Lutaml.warm_for_ractors!`) and Parsanol >= 1.8.21 (the per-Ractor
+  Context and RactorSupport artifact/native lanes).
+* Worker Ractors that trigger garbage collection hang the process on Windows
+  before Ruby 4.1 (Ruby Bug #21537); the worker specs skip there. Use Ruby
+  4.1+ for worker Ractors on Windows.
+* Call `Expressir.warm_for_ractors!` before spawning workers. Without it, a
+  worker may hit an autoload or a class definition that Ruby refuses to run
+  from a non-main Ractor.
+* `Ractor` remains an experimental Ruby API; test on the Ruby versions you
+  deploy. Ruby 3.3 exposes `Ractor#take` rather than `Ractor#value`.

@@ -86,6 +86,17 @@ Learn about LutaML EXPRESS Repository (LER) packages for efficient schema distri
 * Package structure and format
 * Performance advantages
 
+=== link:../ractor.html[Ractor Support]
+
+Run Expressir in non-main Ractors with the Context / global read-only architecture.
+
+*You'll learn:*
+
+* The two-store state model (global content vs Context)
+* Warming workers with `Expressir.warm_for_ractors!`
+* Which native lanes run in worker Ractors
+* Platform caveats
+
 == Next Steps
 
 After reading the Core Topics:

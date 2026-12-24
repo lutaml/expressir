@@ -59,10 +59,14 @@ Gem::Specification.new do |spec|
   # 0.8.215 converges the walk lane's absent state and shared
   # collections with the plan lane (lutaml#1371), so both
   # hydration lanes agree on absent keys.
-  spec.add_dependency "lutaml", "~> 0.12.20"
+  # 0.12.44 is the first Ractor-safe line with warm_for_ractors! and the
+  # published model metadata snapshots workers read.
+  spec.add_dependency "lutaml", "~> 0.12.44"
   spec.add_dependency "moxml", "~> 0.6.55"
   spec.add_dependency "paint"
-  spec.add_dependency "parsanol", "~> 1.7"
+  # 1.8.21 is the first Parsanol with the per-Ractor Context,
+  # RactorSupport, and artifact/native lanes worker Ractors need.
+  spec.add_dependency "parsanol", "~> 1.8.21"
   spec.add_dependency "ruby-progressbar", "~> 1.11"
   spec.add_dependency "rubyzip", "~> 3.7"
   spec.add_dependency "table_tennis"

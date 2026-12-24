@@ -14,14 +14,26 @@ module Expressir
       class Parser < Parsanol::Parser
         root(:syntax)
 
-        # Class instance variables for caching (not @@ class variables,
-        # which are shared across the entire hierarchy). These are scoped
-        # to this class only. Accessed via @var within class methods.
-        @cached_grammar_json = nil
-        @cached_grammar_atom_id = nil
-        @cached_parser = nil
-        @parser_mutex = Mutex.new
-        @cached_schema_grammar_json = nil
+        # Per-Ractor runtime caches (Context information, never shared
+        # through class instance variables): parser instances, serialized
+        # grammar JSON, availability flags and the PARG artifact.
+        STATE_SLOT = :__expressir_grammar_parser_state__
+
+        def self.state
+          Expressir::Context.local(STATE_SLOT) do
+            {
+              mutex: Mutex.new,
+              parser: nil,
+              grammar_json: nil,
+              grammar_atom_id: nil,
+              schema_grammar_json: nil,
+              native_available: nil,
+              artifact_available: nil,
+              artifact: nil,
+            }
+          end
+        end
+        private_class_method :state
 
         # Threshold for using memory-bounded fresh parse (bytes)
         # Files above this use parse_fresh which has no packrat cache
@@ -47,60 +59,65 @@ module Expressir
         # ("-- X\n--\nSCHEMA ..." failed - the #487 windows follow-up,
         # parsanol-ruby#195 family).
         skip(:trivia, whitespace: :space,
-                      exempt: %i[simpleId digits spaces space embeddedRemark tailRemark])
+                      exempt: %i[simpleId digits spaces space embeddedRemark tailRemark].freeze)
 
         # Get cached parser instance (thread-safe)
         # Reusing the parser avoids the overhead of reinitializing all rule definitions
         def self.cached_parser
-          return @cached_parser if @cached_parser
+          current = state
+          return current[:parser] if current[:parser]
 
-          @parser_mutex.synchronize do
-            @cached_parser ||= new
+          current[:mutex].synchronize do
+            current[:parser] ||= new
           end
         end
 
         # Clear the cached parser (useful for testing or after grammar changes)
         def self.clear_parser_cache
-          @parser_mutex.synchronize do
-            @cached_parser = nil
+          current = state
+          current[:mutex].synchronize do
+            current[:parser] = nil
           end
         end
 
         # Check if native parsing is available
         def self.native_available?
-          return @native_available unless @native_available.nil?
+          current = state
+          return current[:native_available] unless current[:native_available].nil?
 
-          @native_available = begin
-            require "parsanol/native"
+          current[:native_available] = begin
+            require "parsanol/native" unless defined?(Parsanol::Native)
             Parsanol::Native.available?
-          rescue LoadError
+          rescue LoadError, StandardError
             false
           end
         end
 
         # Get cached grammar JSON for native parsing
         def self.cached_grammar_json
-          return @cached_grammar_json if @cached_grammar_json
+          current = state
+          return current[:grammar_json] if current[:grammar_json]
 
           parser = new
           atom = parser.syntax
 
           # Cache by atom object_id
-          if atom.object_id != @cached_grammar_atom_id
-            @cached_grammar_atom_id = atom.object_id
-            @cached_grammar_json = Parsanol::Native.serialize_grammar(atom)
+          if atom.object_id != current[:grammar_atom_id]
+            current[:grammar_atom_id] = atom.object_id
+            current[:grammar_json] = Parsanol::Native.serialize_grammar(atom)
           end
 
-          @cached_grammar_json
+          current[:grammar_json]
         end
 
         # Get cached grammar JSON for schemaDecl (used for streaming parse)
         def self.cached_schema_grammar_json
-          return @cached_schema_grammar_json if @cached_schema_grammar_json
+          current = state
+          return current[:schema_grammar_json] if current[:schema_grammar_json]
 
           schema_atom = cached_parser.schemaDecl
-          @cached_schema_grammar_json = Parsanol::Native.serialize_grammar(schema_atom)
-          @cached_schema_grammar_json
+          current[:schema_grammar_json] =
+            Parsanol::Native.serialize_grammar(schema_atom)
         end
 
         # Lane retirement (expressir#587): EXPRESSIR_DISABLE_RUBY_PARSE
@@ -167,12 +184,13 @@ module Expressir
         ARTIFACT_PATH = File.join(__dir__, "express-grammar.artifact.json")
 
         def self.artifact_available?
-          return @artifact_available unless @artifact_available.nil?
+          current = state
+          return current[:artifact_available] unless current[:artifact_available].nil?
 
-          @artifact_available = begin
-            require "parsanol/parg/artifact"
+          current[:artifact_available] = begin
+            require "parsanol/parg/artifact" unless defined?(Parsanol::PARG::Artifact)
             Parsanol::PARG::Artifact.respond_to?(:from_json) && File.exist?(ARTIFACT_PATH)
-          rescue LoadError
+          rescue LoadError, StandardError
             false
           end
         end
@@ -190,8 +208,9 @@ module Expressir
           end
           raise LoadError, "Edition-2 artifact not available" unless artifact_available?
 
-          @parser_mutex.synchronize do
-            @artifact ||= Parsanol::PARG::Artifact.from_json(
+          current = state
+          current[:mutex].synchronize do
+            current[:artifact] ||= Parsanol::PARG::Artifact.from_json(
               File.read(ARTIFACT_PATH),
               imports_dir: PARG_COMPONENTS_DIR,
             )
@@ -199,7 +218,7 @@ module Expressir
           # mode: :native rides the rs VM when the parsanol native ext
           # is present and falls back to the ruby atom evaluation
           # otherwise (Artifact#parse's own lane logic).
-          @artifact.parse("syntax", source)
+          current[:artifact].parse("syntax", source)
         end
 
         # The Ruby-lane parse: the edition-2 artifact first, the DSL

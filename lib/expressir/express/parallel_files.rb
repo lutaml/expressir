@@ -22,8 +22,8 @@ module Expressir
       # supports fork (e.g. not Windows); otherwise the request degrades
       # to sequential parsing.
       def self.sequential?(files, max_processes)
-        !FORK_SUPPORTED || max_processes.nil? || max_processes <= 1 ||
-          files.size < 3
+        !Expressir::Context.main? || !FORK_SUPPORTED ||
+          max_processes.nil? || max_processes <= 1 || files.size < 3
       end
 
       # @param files [Array<String>] EXPRESS file paths
@@ -50,6 +50,8 @@ module Expressir
       end
 
       def run
+        return run_sequentially unless Expressir::Context.main?
+
         job_pipes = Array.new(@worker_count) { IO.pipe }
         result_pipes = Array.new(@worker_count) { IO.pipe }
         pids = spawn_workers(job_pipes, result_pipes)
@@ -62,6 +64,17 @@ module Expressir
       end
 
       private
+
+      # A non-main Ractor cannot fork; run the same callbacks sequentially so
+      # ordering and error semantics stay identical.
+      def run_sequentially
+        results = @files.map do |file|
+          { exp_file: @parse.call(file) }
+        rescue StandardError => e
+          { error: e }
+        end
+        ordered_pass(results)
+      end
 
       def spawn_workers(job_pipes, result_pipes)
         job_pipes.each_index.map do |i|

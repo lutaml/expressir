@@ -47,7 +47,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency "benchmark-ips"
   spec.add_dependency "csv"
   spec.add_dependency "liquid", "~> 5.14"
-  # 0.8.151 is the first lutaml-model whose moxml constraint (>= 0.5.139,
+  # 0.8.151 is the first lutaml whose moxml constraint (>= 0.5.139,
   # < 0.7) admits the moxml 0.6 line; earlier releases pin moxml
   # ~> 0.5.139 and cannot co-resolve with the moxml floor below.
   # 0.8.203 is the first whose KV group lane plans a class-level
@@ -57,7 +57,7 @@ Gem::Specification.new do |spec|
   # earlier pin the 1.5 line); with the parsanol floor below, every
   # older release is unsatisfiable beside this gem.
   # 0.8.215 converges the walk lane's absent state and shared
-  # collections with the plan lane (lutaml-model#1371), so both
+  # collections with the plan lane (lutaml#1371), so both
   # hydration lanes agree on absent keys.
   spec.add_dependency "lutaml", "~> 0.12.20"
   spec.add_dependency "moxml", "~> 0.6.55"
@@ -67,6 +67,6 @@ Gem::Specification.new do |spec|
   spec.add_dependency "rubyzip", "~> 3.7"
   spec.add_dependency "table_tennis"
   spec.add_dependency "thor", "~> 1.0"
-  # Native YAML/JSON engine (lutaml-model opt-in by bundle contents)
+  # Native YAML/JSON engine (lutaml opt-in by bundle contents)
   spec.add_dependency "yeptris", "~> 0.6.69"
 end

@@ -8,7 +8,7 @@ SRL schemas): native parse 50%, `Builder.build_with_remarks` 48%, references
 `fast_convert_keys`/`cached_snake_case` are already single-pass and
 allocation-avoiding. The unmeasured stages inside `Builder.build`:
 
-1. `builder.call(snake_data)` — registered handler → lutaml-model
+1. `builder.call(snake_data)` — registered handler → lutaml
    instantiation (thousands of attribute setters per schema)
 2. `attach_source_info` → `extract_source_info` → `find_slice` — a
    depth-capped recursive scan of each node's data subtree; nested data can
@@ -21,7 +21,7 @@ Findings: fast_convert_keys ran 172k–266k times per schema (~60 calls per
 model node): build() descends into subtrees the parent's deep conversion
 already scanned, so every subtree was re-scanned once per ancestor level.
 attach_source_info is negligible (0.02–0.07s instrumented upper bound);
-the remaining unoptimized share is lutaml-model instantiation inside
+the remaining unoptimized share is lutaml instantiation inside
 builder.call (upstream territory).
 
 - [x] Instrumented (counters + timers) over topology / presentation /
@@ -41,9 +41,9 @@ builder.call (upstream territory).
 ## Acceptance
 
 Numbers table for the three stages; either a measured improvement merged or
-the cost definitively attributed to lutaml-model instantiation (which moves
-the next step upstream to lutaml-model).
+the cost definitively attributed to lutaml instantiation (which moves
+the next step upstream to lutaml).
 
 ## Status: done
 
-- Cost definitively attributed to lutaml-model instantiation (file records the attribution).
+- Cost definitively attributed to lutaml instantiation (file records the attribution).

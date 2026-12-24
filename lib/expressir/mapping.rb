@@ -7,7 +7,7 @@ module Expressir
   # `<<express:SCHEMA.ITEM,ITEM>>` links they contain against a
   # resolved ARM/MIM repository.
   #
-  # The model is lutaml-model Serializable — the yaml face is the
+  # The model is lutaml Serializable — the yaml face is the
   # module corpus format (top-level `ae` + `sc` keys); fields the
   # corpus carries that v1 does not model (alt_map, descriptions)
   # are ignored by the mapping and survive round-trips untouched in

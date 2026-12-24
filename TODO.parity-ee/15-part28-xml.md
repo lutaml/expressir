@@ -28,7 +28,7 @@ Generate XML Schema output for a schema (expressir#276): eeng's
    (entity → element+complexType, type → simpleType/complexType,
    select → choice, explicit attrs in order, supertype substitution
    groups for SUBTYPE OF, aggregates → minOccurs/maxOccurs). Emit
-   through a Nokogiri-free XML writer (ROXML via lutaml-model where
+   through a Nokogiri-free XML writer (ROXML via lutaml where
    it fits; hand-rolled tree otherwise — the mapping is the product,
    not the serialization).
 3. **CLI**: `expressir xml SCHEMA -o schema.xsd`;

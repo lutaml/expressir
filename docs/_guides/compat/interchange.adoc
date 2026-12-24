@@ -41,10 +41,10 @@ pinned in `spec/expressir/commands/compare_spec.rb`.
 
 | D-03
 | schema.changes emission
-| The report is emitted through Moxml: lutaml-model's leptris-backed
+| The report is emitted through Moxml: lutaml's leptris-backed
   serializer mis-parses the interchange's dotted element names as
-  namespace prefixes (lutaml-model#997 family). The model layer stays
-  lutaml-model; `from_xml` is unaffected. Pinned in
+  namespace prefixes (lutaml#997 family). The model layer stays
+  lutaml; `from_xml` is unaffected. Pinned in
   `spec/expressir/commands/compare_spec.rb`.
 
 | D-04

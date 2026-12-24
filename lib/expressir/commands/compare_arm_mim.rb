@@ -27,7 +27,7 @@ module Expressir
       end
 
       # Emitted through Moxml directly — same reason as
-      # Compare#serialize (lutaml-model's leptris serializer
+      # Compare#serialize (lutaml's leptris serializer
       # mis-parses dotted element names).
       def serialize(arm, mim)
         ctx = Moxml::Context.new

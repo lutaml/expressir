@@ -106,7 +106,7 @@ module Expressir
         # Schema head text without hyperlinks (#255) — the `source` face
         # templates call for the verbatim schema declaration block.
         # Deliberately NOT @source: that ivar holds the raw source span
-        # lutaml-model's `source=` stores when include_source is on.
+        # lutaml's `source=` stores when include_source is on.
         def source
           @plain_source ||= Expressir::Express::SchemaPlainSourceFormatter.format(self) # rubocop:disable Naming/MemoizedInstanceVariableName
         end

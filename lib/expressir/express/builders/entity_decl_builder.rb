@@ -121,7 +121,7 @@ module Expressir
         # those items into the parent list — nesting them leaves
         # `entity.attributes` as Array-of-Array, which formatters then
         # crash on (`undefined method 'kind' for an instance of Array`).
-        # lutaml-model 0.8.107 no longer flattens collection assignments.
+        # lutaml 0.8.107 no longer flattens collection assignments.
         def flatten_items(value)
           Array(value).flatten.compact
         end

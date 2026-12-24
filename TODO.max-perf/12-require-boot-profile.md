@@ -17,7 +17,7 @@ thor — some needed only by CLI commands, not by library consumers.
 - [x] Full suite green (no deferred loads introduced)
 
 - [x] Per-gem boot profile (fresh process, 2 runs): liquid 172-207ms, lutaml/model 327-559ms (includes moxml chain), thor 19-40ms, expressir own lib ~1ms (autoloads already optimal)
-- [x] Documented as not safely deferrable: liquid backs Lutaml::Model::Liquefiable used by expressir models in metanorma rendering; lutaml-model's boot is upstream (its lazy-loading is tracked there). expressir's own load adds ~1ms — nothing to defer.
+- [x] Documented as not safely deferrable: liquid backs Lutaml::Model::Liquefiable used by expressir models in metanorma rendering; lutaml's boot is upstream (its lazy-loading is tracked there). expressir's own load adds ~1ms — nothing to defer.
 
 ## Acceptance
 
@@ -30,7 +30,7 @@ otherwise documented why not.
 - [x] Evaluated deferrals: nothing safely deferrable (results below)
 - [x] Full suite green (no deferred loads introduced)
 - [x] Per-gem boot profile (fresh process, 2 runs): liquid 172-207ms, lutaml/model 327-559ms (includes moxml chain), thor 19-40ms, expressir own lib ~1ms (autoloads already optimal)
-- [x] Documented as not safely deferrable: liquid backs Lutaml::Model::Liquefiable used by expressir models in metanorma rendering; lutaml-model's boot is upstream (its lazy-loading is tracked there). expressir's own load adds ~1ms — nothing to defer.
+- [x] Documented as not safely deferrable: liquid backs Lutaml::Model::Liquefiable used by expressir models in metanorma rendering; lutaml's boot is upstream (its lazy-loading is tracked there). expressir's own load adds ~1ms — nothing to defer.
 
 ## Status: done
 

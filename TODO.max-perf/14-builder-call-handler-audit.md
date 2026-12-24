@@ -25,7 +25,7 @@ waste in the hottest handlers (e.g., redundant intermediate arrays, repeated
 ## Acceptance
 
 Handler-level numbers table; either a merged improvement or the cost
-definitively attributed to lutaml-model constructors (upstream follow-up).
+definitively attributed to lutaml constructors (upstream follow-up).
 
 ## Outcome (from the 2026-09-18 close-out, commit 17aa264)
 

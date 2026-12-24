@@ -301,7 +301,7 @@ module Expressir
 
       # The #635 delegation contract: when the native extension is
       # available AND the source is small, resolution runs in Rust over
-      # the model wire (the lutaml-model mapping is the only
+      # the model wire (the lutaml mapping is the only
       # serialization path) and the resolved wire re-hydrates through
       # from_hash (which preserves empty collections since #573).
       # Large sources keep the Ruby visitor: the wire round trip is
@@ -612,7 +612,7 @@ include_source: nil, root_path: nil, use_native: nil, &block)
       # @param include_source [Boolean] attach original source code to model elements
       # @param use_native [Boolean] use native parser (default: true when available)
       # @param use_streaming [Boolean] parse through the Parsanol builder
-      #   callbacks (StreamingBuilder reconstructs the parslet AST the
+      #   callbacks (StreamingBuilder reconstructs the capture-tree AST the
       #   native parse returns, without the intermediate Rust-side
       #   tree). Requires the native extension: raises
       #   {Error::StreamingUnsupportedError} when it is absent.

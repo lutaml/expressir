@@ -34,7 +34,7 @@ expressir ready at every reference position.
 - `alt_map` — 74 ae entries carry an alternative map ("an alternative
   map" reference position).
 
-Both must be modeled with lutaml-model attributes (never hand-rolled
+Both must be modeled with lutaml attributes (never hand-rolled
 parsing) and their link/reference positions validated like ae/sc.
 
 ## Validation semantics (per §8 + §5/§6)

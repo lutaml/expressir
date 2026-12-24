@@ -248,9 +248,9 @@ module Expressir
 
       # Parse EXPRESS source into the hydrated model directly: the
       # extension walks the wire definition once and constructs every
-      # node through Serializable.instantiate (lutaml-model's fast
+      # node through Serializable.instantiate (lutaml's fast
       # bulk constructor). Falls back to the hash path when either
-      # the extension or the lutaml-model instantiate API is absent.
+      # the extension or the lutaml instantiate API is absent.
       def self.parse_to_model(source, path)
         unless ::Expressir::Core.respond_to?(:parse_to_model) &&
             Model::ExpFile.respond_to?(:instantiate)

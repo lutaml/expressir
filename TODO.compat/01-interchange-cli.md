@@ -20,10 +20,10 @@ emit, our importer consumes.
   (paths deeper than `schema.item`) always land in modifications —
   an added attribute modifies its entity — with the qualified
   attribute path as the name.
-- Emission goes through Moxml: lutaml-model's leptris-backed
+- Emission goes through Moxml: lutaml's leptris-backed
   serializer mis-parses the interchange's dotted element names as
-  namespace prefixes (upstream family of lutaml-model#997); the
-  model layer stays lutaml-model (from_xml is unaffected).
+  namespace prefixes (upstream family of lutaml#997); the
+  model layer stays lutaml (from_xml is unaffected).
 
 ## Acceptance
 

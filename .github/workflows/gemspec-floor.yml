@@ -1,8 +1,8 @@
 # Floor guard: every released expressir must LOAD under the OLDEST
-# lutaml-model its own gemspec admits. v2.4.4/v2.4.5 shipped `map ...,
-# serialize: false` while declaring `lutaml-model ~> 0.8.0` — the
+# lutaml its own gemspec admits. v2.4.4/v2.4.5 shipped `map ...,
+# serialize: false` while declaring `lutaml ~> 0.8.0` — the
 # keyword first exists in 0.8.43 — so any bundle resolving that pair
-# died at class-load time (issue #566). This job pins lutaml-model to
+# died at class-load time (issue #566). This job pins lutaml to
 # the exact gemspec floor and loads the model classes against it.
 name: gemspec-floor
 

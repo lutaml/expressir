@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-# lutaml-model 0.8.107 stopped flattening collection assignments.
+# lutaml 0.8.107 stopped flattening collection assignments.
 # EntityDeclBuilder used to rely on that side effect when splicing
 # ExplicitAttrBuilder / DeriveClauseBuilder / InverseClauseBuilder list
 # results into Entity#attributes. Nested Array-of-Array attributes made

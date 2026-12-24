@@ -116,10 +116,10 @@ module Expressir
         #
         # This method provides ~17x speedup over pure Ruby parsing.
         # The transformation happens in Rust using to_parslet_compatible,
-        # producing Parslet-compatible output that Builder.build can consume directly.
+        # producing the capture tree Builder.build consumes directly.
         #
         # @param source [String] EXPRESS source code to parse
-        # @return [Hash, Array] Transformed AST in Parslet-compatible format
+        # @return [Hash, Array] Transformed AST in the capture-tree format
         # @raise [LoadError] If native parser is not available
         def self.parse_native(source)
           unless native_available?
@@ -136,7 +136,7 @@ module Expressir
         end
 
         # Streaming parse: the Parsanol builder callbacks feed the
-        # {StreamingBuilder}, which rebuilds the same parslet AST the
+        # {StreamingBuilder}, which rebuilds the same capture-tree AST the
         # native parse returns; its finish hands that AST to the Builder.
         #
         # @param source [String] EXPRESS source code to parse

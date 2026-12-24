@@ -27,7 +27,7 @@ with the mapping paths validated against the ARM/MIM schemas.
    ApplicationElements (entity, aimelt, attributes) and
    ReferencePath nodes (path-expression AST: steps, qualifiers,
    subtype traversals).
-2. `mapping.yaml` reader (lutaml-model typed) — yaml → MappingDocument.
+2. `mapping.yaml` reader (lutaml typed) — yaml → MappingDocument.
 3. Reference-path expression parser — parsanol grammar over the path
    syntax; AST reuses Model::References where shapes coincide.
 4. Validation: every path resolves against the resolved ARM+MIM

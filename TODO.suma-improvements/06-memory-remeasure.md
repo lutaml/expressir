@@ -22,7 +22,7 @@ parse path automatically; re-measure and refresh the story.
 | Rust binding (NATIVE_AVAILABLE) | 7.7s | 348 MB | 387 MB |
 | pure-Ruby (use_native: false) | 7.5s | 307 MB | 353 MB |
 
-Both paths hydrate the full lutaml-model object tree, which dominates
+Both paths hydrate the full lutaml object tree, which dominates
 the delta — the native parse itself is not the differentiator at this
 size (arena overhead is offset by wire-hash materialization). The
 binding's memory advantage in the field comes from the compiled-set

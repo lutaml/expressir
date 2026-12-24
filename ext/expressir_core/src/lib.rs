@@ -5,7 +5,7 @@
 //! - `parse_to_model_hash` — the wire JSON string (tooling, parity runs)
 //! - `parse_to_model` — the hydrated model, built by walking the wire
 //!   JSON definition once and constructing each node through
-//!   `Serializable.instantiate` (lutaml-model's fast bulk constructor).
+//!   `Serializable.instantiate` (lutaml's fast bulk constructor).
 //!   Skips the JSON string, `JSON.parse`, and the generic from_hash
 //!   mapping machinery.
 
@@ -186,7 +186,7 @@ fn scan_remarks(
 }
 
 /// Removes `source_end_offset` from the wire before hydration: the
-/// model layer declares no such attribute, and lutaml-model's
+/// model layer declares no such attribute, and lutaml's
 /// instantiate rejects unknown keys. The offsets serve the remark
 /// attacher, which has already run by the time this is called.
 fn strip_end_offsets(value: &mut Wire) {

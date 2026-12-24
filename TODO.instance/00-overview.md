@@ -67,7 +67,7 @@ consumes 01 (MIM instance typing) and the RefPath mapping model
 - Run suites in chunks (full single-process runs OOM on this box);
   gate corpus tiers behind env flags as in TODO.sota/03.
 - Standing rules carry over: semantics in Ruby (expressir-rs native
-  only on measured, benchmarked need); lutaml-model mappings only;
+  only on measured, benchmarked need); lutaml mappings only;
   Array()-guard nil collections; real model instances, never doubles;
   spec paths match describe subjects; rubocop -A every touched file;
   one PR per task, branch off origin/main, rebase-merge when green.

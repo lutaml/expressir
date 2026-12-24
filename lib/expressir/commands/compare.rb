@@ -83,11 +83,11 @@ module Expressir
         items
       end
 
-      # Emitted through Moxml directly: lutaml-model's leptris-backed
+      # Emitted through Moxml directly: lutaml's leptris-backed
       # serializer mis-parses the interchange's dotted element names
       # ("schema.changes") as namespace prefixes and fails the build
-      # (same upstream family as lutaml-model#997). The model layer
-      # stays lutaml-model; the XML face is Moxml.
+      # (same upstream family as lutaml#997). The model layer
+      # stays lutaml; the XML face is Moxml.
       def serialize(report)
         ctx = Moxml::Context.new
         doc = ctx.create_document

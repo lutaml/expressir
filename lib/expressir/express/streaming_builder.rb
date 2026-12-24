@@ -200,7 +200,7 @@ module Expressir
       def finish
         return nil unless @final_ast
 
-        # The callback-built tree is the same parslet shape Native.parse
+        # The callback-built tree is the same capture-tree shape Native.parse
         # returns (slices carry their byte offsets), so the existing
         # Builder consumes it as-is.
         Builder.build_with_remarks(@final_ast, source: @source,

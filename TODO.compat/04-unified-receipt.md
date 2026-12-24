@@ -6,7 +6,7 @@
 
 - `Expressir::Receipt`
   (`lib/expressir/receipt.rb`): one workspace manifest
-  (`Expressir::Receipt::WorkspaceManifest`, lutaml-model key-value
+  (`Expressir::Receipt::WorkspaceManifest`, lutaml key-value
   mapping) drives one receipt binding the three shipped validators —
   schema (`Expressir::Express::Checker`), instance datasets
   (`Expressir::P21::Validator` over `DatasetManifest`s) and module

@@ -6,13 +6,13 @@ module Expressir
     # annex D). All XML goes through moxml and its leptris adapter —
     # the express/header children and the envelope skeleton are
     # translated by module functions (the same discipline as
-    # P28::Uos), and the model layer stays lutaml-model
+    # P28::Uos), and the model layer stays lutaml
     # Serializables for attribute typing and collections.
     #
-    # Upstream note: lutaml-model 0.8.114's XML builder crashes on
+    # Upstream note: lutaml 0.8.114's XML builder crashes on
     # the leptris adapter for every mapping
     # (`uninitialized constant Leptris::XML::Declaration`), so the
-    # XML face is not delegated to lutaml-model's serializer.
+    # XML face is not delegated to lutaml's serializer.
     module Document
       # Clause 9.2.3: an EXPRESS schema by value — id (the local
       # reference target for uos `schema` attributes), schema_name,

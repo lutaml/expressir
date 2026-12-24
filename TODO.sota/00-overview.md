@@ -50,7 +50,7 @@ independent.
   cites its ISO 10303-11 clause.
 - Semantics land in Ruby; parse-adjacent and graph-scale hot paths may
   land in expressir-rs (gated per task).
-- All model (de)serialization goes through lutaml-model mappings —
+- All model (de)serialization goes through lutaml mappings —
   never hand-rolled to_h/from_h.
 - Specs use real model instances, never doubles; rubocop clean is a
   merge gate; the suite runs in chunks on this box (full single-process

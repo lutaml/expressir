@@ -11,7 +11,7 @@ semantics, plugin/p11 compare entry).
 
 - `Expressir::Express::SchemaCompare` — deltas at `schema.item` and
   entity-attribute `schema.item.attribute` paths; signatures are
-  lutaml-model `to_hash` trees stripped of resolution artifacts
+  lutaml `to_hash` trees stripped of resolution artifacts
   (`base_path`, `ref`, `source`, remarks).
 - `Expressir::Express::SchemaPatch.apply` — rebuilds the revised
   schema through the framework round trip; the base is never mutated;

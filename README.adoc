@@ -1473,7 +1473,7 @@ for the XML faces).
 == MIM mapping validation (mapping.yaml)
 
 `expressir mapping_validate PATH` loads a module `mapping.yaml`
-(lutaml-model typed: `Expressir::Mapping::Document`) and resolves every
+(lutaml typed: `Expressir::Mapping::Document`) and resolves every
 `<<express:SCHEMA.ITEM,ITEM>>` link against the ARM/MIM interface
 closure, reporting links whose schema or item is unknown.
 

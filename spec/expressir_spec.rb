@@ -5,7 +5,7 @@ RSpec.describe Expressir do
 
   describe "optional yeptris engine" do
     # The exact historical crash chain (leptris/yeptris#318): an explicit
-    # require of the Psych drop-in - the way lutaml-model's yeptris adapter
+    # require of the Psych drop-in - the way lutaml's yeptris adapter
     # loads it - followed by core Object#to_yaml. Broken mingw builds died
     # here with uninitialized constant Yeptris::FFI::NODE_SCALAR; this spec
     # gates every platform in the matrix on that path working.

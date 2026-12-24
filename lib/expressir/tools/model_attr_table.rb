@@ -4,7 +4,7 @@ require "expressir"
 require "json"
 
 # The generated class→attrs oracle for expressir#634: every class under
-# Expressir::Model and its declared lutaml-model attributes, dumped
+# Expressir::Model and its declared lutaml attributes, dumped
 # deterministically so the rs side can be gated against it (the
 # checker_attr_table.json pattern, formalized — this table IS the
 # inventory of the shared wire contract).

@@ -6,11 +6,11 @@ one or more units of serialization.
 
 Tool split (per the engine mandate): ALL XML goes through moxml and
 its leptris adapter — the envelope children are translated by module
-functions like the uos faces, with the model layer as lutaml-model
-Serializables (attribute typing and collections). lutaml-model's own
+functions like the uos faces, with the model layer as lutaml
+Serializables (attribute typing and collections). lutaml's own
 XML serializer is not used: 0.8.114's XML builder crashes on the
 leptris adapter for every mapping (`Leptris::XML::Declaration`),
-an upstream defect, filed as lutaml-model#997.
+an upstream defect, filed as lutaml#997.
 
 ## Parts
 
@@ -43,7 +43,7 @@ an upstream defect, filed as lutaml-model#997.
 ## Status: done
 
 - `Expressir::P28::Document` (lib/expressir/p28/document.rb):
-  `ExpressElement` and `Header` are lutaml-model Serializables
+  `ExpressElement` and `Header` are lutaml Serializables
   (model layer); emission and reading are moxml/leptris module
   functions, as for `P28::Uos`. `Uos.emit` gained the 9.2.6.2
   `schema` attribute (`schema_ref:`) referencing the express
@@ -55,8 +55,8 @@ an upstream defect, filed as lutaml-model#997.
 - Spec: spec/expressir/p28/document_spec.rb — the clause 9.2.6.1
   envelope shape, value-identical round trip, header carriage, and
   the unknown-reference rejection.
-- Upstream: lutaml-model 0.8.114's XML builder crashes on the
+- Upstream: lutaml 0.8.114's XML builder crashes on the
   leptris adapter for every mapping (`Leptris::XML::Declaration`);
   reported as the reason this file does not delegate XML to
-  lutaml-model. The XSD validation gate keys on the leptris engine
+  lutaml. The XSD validation gate keys on the leptris engine
   and skips on runners that fell back to a non-XSD walker.

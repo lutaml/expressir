@@ -12,7 +12,7 @@ module MultilineRemarkHelpers
 
   # Every remark held by the model, in the order of a depth-first walk
   # over the declared attributes (the same walk RemarkOwnership::Trace
-  # runs). A raw instance-variable walk would follow lutaml-model's
+  # runs). A raw instance-variable walk would follow lutaml's
   # @lutaml_parent/@lutaml_root back-pointers into the root and never
   # terminate.
   def collect_remarks(node, found = [])

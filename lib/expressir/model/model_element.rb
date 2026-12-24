@@ -174,7 +174,7 @@ module Expressir
         map "parenthesized", to: :parenthesized, render_default: false
         map "source_length", to: :source_length, serialize: false
         # Hydrate-only too: an unmapped "source" wire key would be captured
-        # by lutaml-model's KV complement (0.12.19) and re-emitted by to_hash.
+        # by lutaml's KV complement (0.12.19) and re-emitted by to_hash.
         map "source", to: :source, serialize: false
       end
 
@@ -182,7 +182,7 @@ module Expressir
         # Formatting is not free and callers probe `source` repeatedly while
         # walking the tree (position index, remark attachment), so the text is
         # computed once per node. Deliberately NOT @source: that ivar holds
-        # the raw source span lutaml-model's `source=` stores when
+        # the raw source span lutaml's `source=` stores when
         # include_source is on, and readers must keep seeing formatted text.
         @formatted_source ||= Expressir::Express::SourceFormatter.format(self) # rubocop:disable Naming/MemoizedInstanceVariableName
       end

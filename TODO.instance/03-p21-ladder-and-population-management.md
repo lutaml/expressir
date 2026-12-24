@@ -55,7 +55,7 @@ The file format, its management, and the citable validation artifact.
   `....` delimiter — recorded in the detachment's own document.err)
   are corrected in the fixtures and cited in the spec header.
 - Part 2 (dataset manifests): `Expressir::P21::DatasetManifest`
-  (lutaml-model) binds files to a schema, a library release and
+  (lutaml) binds files to a schema, a library release and
   short-name maps; `expressir population validate MANIFEST` runs the
   full stack (parse, typing, value conformance, rules) and writes the
   receipt; errors exit 1.

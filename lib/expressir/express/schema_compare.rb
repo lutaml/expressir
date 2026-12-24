@@ -112,7 +112,7 @@ module Expressir
 
     # Applies {SchemaCompare} deltas to a schema model, returning the
     # revised schema. The base schema is deep-copied through the
-    # lutaml-model round trip; the input schema is never mutated.
+    # lutaml round trip; the input schema is never mutated.
     module SchemaPatch
       module_function
 

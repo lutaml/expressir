@@ -28,7 +28,7 @@ v2-mapping XSD; the -28 default binding now lives in `Expressir::P28`.
   `ComplexRecord`, TODO.instance/03) so P21 and P28 compose and
   round-trips are value-identical.
 - Tool split: static structures (the envelope, its express/header
-  children) are lutaml-model Serializables with XML mappings;
+  children) are lutaml Serializables with XML mappings;
   schema-driven XML (uos content, derived XSD) is Moxml — its
   element names derive from the EXPRESS schema at runtime, which no
   static mapping can express. No hand-rolled serialization on model

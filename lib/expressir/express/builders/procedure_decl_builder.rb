@@ -56,7 +56,7 @@ module Expressir
           # nil = no parameter parentheses in the source; [] = explicit
           # `p()` (the list is optional within the parens, syntax 316)
           group = head && head[:function_head_parameter_group]
-          # the parslet-compatible transform carries a failed .maybe as []
+          # the capture-tree transform carries a failed .maybe as []
           return nil if group.nil? || (group.respond_to?(:empty?) && group.empty?)
 
           params_data = group[:list_of_procedure_head_parameter]

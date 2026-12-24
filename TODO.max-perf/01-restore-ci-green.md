@@ -23,7 +23,7 @@ yeptris has since released 0.6.4.1 and 0.6.5.1.
       leptris/yeptris#318 with the CI repro
 - [x] expressir-side guard: `Expressir.select_serialization_engines` pins the
       portable :standard YAML/JSON adapters on `Gem.win_platform?` at boot, so
-      lutaml-model's autodetection never loads the broken mingw build; Unix
+      lutaml's autodetection never loads the broken mingw build; Unix
       keeps yeptris. Spec: spec/expressir/engine_selection_spec.rb
 
 - [x] Follow-up (2026-09-19): yeptris 0.6.7.4 re-vendors libyeptris (mingw

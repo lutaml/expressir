@@ -36,7 +36,7 @@ marked unsupported.
 - Revived once parsanol shipped `Parsanol::Native.parse_with_builder` +
   `BuilderCallbacks`: `from_exp(use_streaming: true)` now parses through
   `Grammar::Parser.parse_streaming` (the callback-built AST is the same
-  parslet shape the native parse returns — `on_string` emits
+  capture-tree shape the native parse returns — `on_string` emits
   `Parsanol::Slice` with its byte offset, and the obsolete
   `convert_ast_format` heuristics are gone); the streaming model matches
   the default lane on the spec fixtures (spec/expressir/express/parser_streaming_spec.rb).

@@ -1,7 +1,7 @@
 require "pathname"
 require "lutaml/model"
-# Liquid is intentionally NOT required here: lutaml-model's Liquefiable
-# lazily loads it on first #to_liquid (lutaml-model#800), keeping ~170ms
+# Liquid is intentionally NOT required here: lutaml's Liquefiable
+# lazily loads it on first #to_liquid (lutaml#800), keeping ~170ms
 # off the boot of every consumer that never renders Liquid templates.
 
 # ..........................................................

@@ -1,12 +1,12 @@
-# 19 — End-state architecture: Expressir in Rust, bound to metanorma via lutaml-model
+# 19 — End-state architecture: Expressir in Rust, bound to metanorma via lutaml
 
 **Question (2026-09-23): should Expressir ultimately be in Rust, bound to
-metanorma via lutaml-model?**
+metanorma via lutaml?**
 
 **Answer: yes as a direction, no as a rewrite.** The end state is
 *Rust engine, Ruby presentation* — reached in three milestones, not by
 porting everything at once. The binding to metanorma goes through
-lutaml-model's Liquid Drop layer, which is exactly the seam that
+lutaml's Liquid Drop layer, which is exactly the seam that
 already works (expressir#255, #319, #421, #426).
 
 ## Current state (v2.4.9, measured)
@@ -14,7 +14,7 @@ already works (expressir#255, #319, #421, #426).
 ```
 .exp ──► parsanol-rs 0.8.8 (parse, wire tree)
           └─► expressir_core ext (batch, EXSCS1 artifact, warm start)
-                └─► instantiate → Expressir::Model (lutaml-model, Ruby)
+                └─► instantiate → Expressir::Model (lutaml, Ruby)
                       └─► Checker / Shtolo / formatters (Ruby semantics)
                             └─► Liquid Drops ──► metanorma / suma
 ```
@@ -39,11 +39,11 @@ surface stays private.
 as the canonical object model for feature work, and add a READ path
 that serves metanorma directly from Rust-held compiled-set data:
 expressir_core exposes accessors over the loaded set (schema by id,
-kind listings, field reads), and a lutaml-model Drop proxies them on
+kind listings, field reads), and a lutaml Drop proxies them on
 demand — rendering never instantiates the full object graph.
-lutaml-model keeps ownership of mappings/serialization/Drop
+lutaml keeps ownership of mappings/serialization/Drop
 integration; the Drop becomes the literal "Expressir in Rust bound to
-metanorma via lutaml-model".
+metanorma via lutaml".
 
 **C — Full Rust Expressir.** Model + semantics in Rust; Ruby keeps
 only Drops and CLI glue; publish expressir-rs on crates.io; unlock
@@ -69,7 +69,7 @@ release (2.4.8 ↔ today's expressir-rs main), bump per release.
    (`schema(id)`, kind listings, per-declaration field reads,
    remark/refs overlay application in place).
 2. expressir_core: magnus wrappers returning primitives.
-3. Ruby: `LazySchemaDrop` (lutaml-model #319 custom Drop, the same
+3. Ruby: `LazySchemaDrop` (lutaml #319 custom Drop, the same
    seam as #255/#426) implementing id / declaration listings / source
    faces via the accessors.
 4. Gates: suma-style schema-doc pages render output-comparable with
@@ -89,7 +89,7 @@ re-emerging as the top cost after M2; a crates.io publication ask.
 M2's accessors are exactly the seed of C's public API — nothing in B
 is throwaway.
 
-## What lutaml-model owns in every option
+## What lutaml owns in every option
 
 The mapping DSL (yaml/json faces — incl. the #88 `mapping.yaml`
 reader), Liquid integration (#319 Drops), artifact serialization —

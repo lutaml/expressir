@@ -4,7 +4,7 @@ require "spec_helper"
 require "expressir"
 
 # TODO.p28/04: the iso_10303_28 envelope (clause 9.2.1/9.2.3/9.2.6.2).
-# The static children are lutaml-model Serializables; the uos
+# The static children are lutaml Serializables; the uos
 # content stays P28::Uos. Round trip: express sources and populations
 # come back value-identical.
 RSpec.describe Expressir::P28::Document do

@@ -42,7 +42,7 @@ module Expressir
     # existing, constrainable attribute whose type accepts the literal.
     module RefPath
       # Wire-name mapping is declared here so a parsed path can itself
-      # be serialized with lutaml-model.
+      # be serialized with lutaml.
       class Step < Lutaml::Model::Serializable
         attribute :operator, :string
         attribute :name, :string

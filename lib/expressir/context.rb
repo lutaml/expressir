@@ -184,7 +184,7 @@ module Expressir
           rescue StandardError, LoadError
             next
           end
-          next unless child.is_a?(Module) && !child.is_a?(Class)
+          next unless child.is_a?(Module)
 
           warm_autoloads(child, seen, depth - 1)
         end

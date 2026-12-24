@@ -52,6 +52,16 @@ module RactorSpecProbe
        Expressir::Express::RemarkAttacher::EXPRESSION_CHILDREN.size,
        Expressir::Express::Formatter.format_registry.size,
        Expressir::Express::Builder.registered_types.size]
+    when :attribute_lists
+      [:ok,
+       Expressir::Model::Declarations::Schema.collection_attributes_list.include?(:entities),
+       Expressir::Model::Statements::If.child_attributes_list.include?(:expression)]
+    when :coverage
+      model = Expressir::Express::Parser.from_exp(SOURCE, use_native: false)
+      report = Expressir::Coverage::Report.new(
+        Expressir::Model::Repository.new(files: [model]),
+      )
+      [:ok, report.total_entities.size]
     when :config
       config = Expressir.configuration
       [:ok, config.benchmark_enabled?, config.benchmark_format,
@@ -185,6 +195,8 @@ RSpec.describe "Expressir Ractor support" do
       [:ok, a_value > 0, a_value > 0, a_value > 0, a_value > 0,
        a_value > 0, a_value > 0],
     )
+    expect(ractor_run(:attribute_lists)).to eq([:ok, true, true])
+    expect(ractor_run(:coverage)).to match([:ok, a_value > 0])
   end
 
   it "seeds configuration and keeps worker mutations local" do

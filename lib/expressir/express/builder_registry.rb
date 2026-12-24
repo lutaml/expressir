@@ -16,16 +16,18 @@ module Expressir
   module Express
     # Builder registry module - creates instances and registers handlers
     module BuilderRegistry
-      # Create type instances (used by closures below)
-      built_in = Builders::BuiltInBuilder.new
-      constant = Builders::ConstantBuilder.new
-      expression = Builders::ExpressionBuilder.new
-      interface = Builders::InterfaceBuilder.new
-      literal = Builders::LiteralBuilder.new
-      qualifier = Builders::QualifierBuilder.new
-      statement = Builders::StatementBuilder.new
-      subtype_constraint = Builders::SubtypeConstraintBuilder.new
-      type_builder = Builders::TypeBuilder.new
+      # Create type instances (used by closures below). The builder
+      # instances are stateless; marking them shareable lets the
+      # registration closures publish as global read-only content.
+      built_in = Expressir::Context.shareable_value(Builders::BuiltInBuilder.new)
+      constant = Expressir::Context.shareable_value(Builders::ConstantBuilder.new)
+      expression = Expressir::Context.shareable_value(Builders::ExpressionBuilder.new)
+      interface = Expressir::Context.shareable_value(Builders::InterfaceBuilder.new)
+      literal = Expressir::Context.shareable_value(Builders::LiteralBuilder.new)
+      qualifier = Expressir::Context.shareable_value(Builders::QualifierBuilder.new)
+      statement = Expressir::Context.shareable_value(Builders::StatementBuilder.new)
+      subtype_constraint = Expressir::Context.shareable_value(Builders::SubtypeConstraintBuilder.new)
+      type_builder = Expressir::Context.shareable_value(Builders::TypeBuilder.new)
 
       # ========================================================================
       # Token Operators (return nil - used as separators)

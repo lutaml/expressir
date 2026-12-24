@@ -14,8 +14,13 @@ module Expressir
       PRODUCTION_STATUSES = %w[aligned decomposed].freeze
 
       class << self
+        DATA_SLOT = :__expressir_grammar_crosswalk_data__
+
         def data
-          @data ||= YAML.load_file(DATA_PATH)
+          Expressir::Context.local(DATA_SLOT) do
+            require "yaml" unless defined?(YAML)
+            YAML.load_file(DATA_PATH)
+          end
         end
 
         def grammar_path

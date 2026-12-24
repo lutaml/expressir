@@ -78,6 +78,14 @@ formatter.format_preamble_remark(remark)
 
 ### Added
 
+- Ractor support: `Expressir::Context` separates per-Ractor runtime state from
+  published global read-only content; `Expressir.warm_for_ractors!` resolves
+  every Expressir and Parsanol autoload in the main Ractor and publishes the
+  registries workers read. The `expressir_core` extension is marked
+  Ractor-safe, parser/config/registry caches are per-Ractor, and
+  `ParallelFiles` degrades to sequential parsing in worker Ractors. Worker
+  coverage lives in `spec/expressir/ractor_spec.rb`; see
+  `docs/_pages/ractor.adoc`.
 - `Expressir::Model::ExpFile` class for representing EXPRESS files
 - `Expressir::Model::Concerns` module with marker modules for O(1) type checking:
   - `HasRemarkItems` - types that can have remark_items children
@@ -89,6 +97,10 @@ formatter.format_preamble_remark(remark)
 - `Package::Builder#normalize_repository` ensures proper serialization format
 
 ### Changed
+
+- Dependency floors raised to `lutaml ~> 0.12.44` and `parsanol ~> 1.8.21`,
+  the first Ractor-safe lines (`Lutaml.warm_for_ractors!` and Parsanol's
+  per-Ractor Context).
 
 #### Remark Surface (2.4.84-2.4.90 wave, now pinned)
 

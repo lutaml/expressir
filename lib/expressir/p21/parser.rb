@@ -23,9 +23,11 @@ module Expressir
         artifact.parse("exchange_structure", source)
       end
 
+      ARTIFACT_SLOT = :__expressir_p21_parser_artifact__
+
       def artifact
-        @artifact ||= begin
-          require "parsanol"
+        Expressir::Context.local(ARTIFACT_SLOT) do
+          require "parsanol" unless defined?(Parsanol)
           Parsanol::PARG::Artifact.load(
             Expressir.root_path.join("lib/expressir/p21/iso-10303-21.artifact.json").to_s,
           )

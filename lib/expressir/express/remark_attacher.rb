@@ -19,21 +19,27 @@ module Expressir
     # 2. Proximity-based matching for simple tags
     # 3. NOT creating spurious schema-level items for ambiguous tags
     class RemarkAttacher
-      # Type-driven registry: maps each model class to its collection attributes.
-      # Shared with {NodePositionIndex} via that class's own copy of the table.
-      # Two declarations rather than a cross-reference so each module is loadable
-      # on its own without forcing the other to load.
-      COLLECTION_REGISTRY = NodePositionIndex::COLLECTION_REGISTRY
+      # Type-driven registries: maps each model class to its collection or
+      # child attributes, resolved dynamically through ModelElement's
+      # per-Ractor registry (never captured as a constant value, which
+      # would be unshareable across Ractors); the COLLECTION_REGISTRY and
+      # EXPRESSION_CHILDREN constants remain available via const_missing.
+      def self.const_missing(name)
+        case name
+        when :COLLECTION_REGISTRY
+          Model::ModelElement.collection_registry
+        when :EXPRESSION_CHILDREN
+          Model::ModelElement.child_attributes_registry
+        else
+          super
+        end
+      end
 
       # Collections holding executable statements — the regions a body
       # comment can belong to.
       STATEMENT_REGIONS = %i[
         statements else_statements action_statements otherwise_statements
       ].freeze
-
-      # Expression and statement child attributes are declared on the model
-      # via `child_attributes :foo, :bar, ...`. See TODO.bugs/15.
-      EXPRESSION_CHILDREN = Model::ModelElement.child_attributes_registry
 
       # `WHERE <label> :` clause headers; the captured label maps to the
       # 1-based line number(s) it appears on.
@@ -1572,7 +1578,7 @@ module Expressir
 
         return node if node.is_a?(Model::Expressions::QueryExpression) && node.id == tag
 
-        attrs = EXPRESSION_CHILDREN[node.class]
+        attrs = Model::ModelElement.child_attributes_registry[node.class]
         return nil unless attrs
 
         attrs.each do |attr|
@@ -1978,7 +1984,7 @@ module Expressir
 
       # Type-driven collection access — returns all collections for a node's type.
       def collections_on(node)
-        attrs = COLLECTION_REGISTRY[node.class]
+        attrs = Model::ModelElement.collection_registry[node.class]
         return [] unless attrs
 
         attrs.filter_map do |attr|
@@ -1989,7 +1995,7 @@ module Expressir
 
       # Type-driven single collection access — returns one named collection if the type has it.
       def get_collection(node, attr_name)
-        return nil unless COLLECTION_REGISTRY[node.class]&.include?(attr_name)
+        return nil unless Model::ModelElement.collection_registry[node.class]&.include?(attr_name)
 
         collection = node.public_send(attr_name)
         collection if collection.is_a?(Array)

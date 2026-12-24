@@ -1,11 +1,16 @@
 module Expressir
   module Express
     class Formatter
-      # Registry infrastructure — must precede includes so modules can register handlers
-      @format_registry = {}
+      # Registry infrastructure — must precede includes so modules can register handlers.
+      # The mutable registry lives in Expressir::Context (per Ractor, seeded
+      # from the main Ractor's published snapshot); never a class ivar.
+      FORMAT_REGISTRY_SLOT = :__expressir_formatter_format_registry__
+      FORMAT_REGISTRY_SNAPSHOT_SLOT = :__expressir_formatter_format_registry_snapshot__
 
       def self.format_registry
-        @format_registry || superclass&.format_registry
+        Expressir::Context.local_seeded(
+          FORMAT_REGISTRY_SLOT, FORMAT_REGISTRY_SNAPSHOT_SLOT, {}
+        )
       end
 
       def self.register_formatter(model_class, method_name)
@@ -18,7 +23,11 @@ module Expressir
                 "is not defined for #{model_class}"
         end
 
-        @format_registry[model_class] = method_name
+        format_registry[model_class] = method_name
+        Expressir::Context.publish_global(
+          FORMAT_REGISTRY_SNAPSHOT_SLOT, format_registry
+        )
+        method_name
       end
 
       # Include formatter modules — each registers its handlers via self.included

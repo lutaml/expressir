@@ -26,6 +26,7 @@ end
 module Expressir
   # Namespace modules - autoload loads the namespace file which contains
   # autoload definitions for classes within that namespace
+  autoload :Context, "#{__dir__}/expressir/context"
   autoload :Config, "#{__dir__}/expressir/config"
   extend Config
 
@@ -100,6 +101,68 @@ module Expressir
   end
 
   def self.root_path
-    @root_path ||= Pathname.new(Expressir.root)
+    Expressir::Context.local(:root_path) { Pathname.new(Expressir.root) }
+  end
+
+  # Resolve every lazy autoload under Expressir in the main Ractor and
+  # publish the registries workers read, so a worker Ractor never triggers
+  # an autoload or writes class/module state.
+  #
+  # Call once in the main Ractor before spawning workers. No-op outside the
+  # main Ractor; safe to repeat.
+  #
+  # @return [nil]
+  def self.warm_for_ractors!
+    return nil unless Expressir::Context.main?
+
+    Expressir::Context.warm_autoloads(self)
+    Expressir::Context.make_constants_shareable!(self)
+
+    Lutaml.warm_for_ractors!
+    Expressir::Context.warm_autoloads(Parsanol) if defined?(Parsanol)
+
+    begin
+      require "parsanol/native"
+    rescue LoadError
+      nil
+    end
+    begin
+      require "parsanol/parg/artifact"
+    rescue LoadError
+      nil
+    end
+    begin
+      require "digest"
+      Digest::MD5
+      Digest::SHA256
+    rescue LoadError, StandardError
+      nil
+    end
+
+    begin
+      Expressir::Express::Grammar::Parser.native_available?
+      Expressir::Express::Grammar::Parser.artifact_available?
+    rescue StandardError, LoadError
+      nil
+    end
+
+    # Force the registries' load-time population in the main Ractor.
+    begin
+      Expressir::Express::Formatter.format_registry
+    rescue StandardError, LoadError
+      nil
+    end
+    begin
+      Expressir::Express::BuilderRegistry
+    rescue StandardError, LoadError
+      nil
+    end
+    begin
+      Expressir::Config.refresh_shared_state!
+    rescue StandardError, LoadError
+      nil
+    end
+
+    nil
   end
 end

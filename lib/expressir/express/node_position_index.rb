@@ -18,9 +18,15 @@ module Expressir
 
       # Single source of truth for "what collections does this node have"
       # lives on the model — each class declares its own via the
-      # `collection_attributes` macro. Referenced by both RemarkAttacher
-      # and NodePositionIndex via this alias for backward compatibility.
-      COLLECTION_REGISTRY = Model::ModelElement.collection_registry
+      # `collection_attributes` macro. Resolved dynamically through
+      # ModelElement's per-Ractor registry (never captured as a constant
+      # value, which would be unshareable across Ractors); the
+      # COLLECTION_REGISTRY constant remains available via const_missing.
+      def self.const_missing(name)
+        return Model::ModelElement.collection_registry if name == :COLLECTION_REGISTRY
+
+        super
+      end
 
       # The collection name the items of a SELECT list are indexed under.
       SELECT_ITEMS = :select_items
@@ -421,7 +427,7 @@ module Expressir
       # COLLECTION_REGISTRY. Returns nothing for nodes whose class is not
       # registered.
       def each_collection_on(node)
-        attrs = COLLECTION_REGISTRY[node.class]
+        attrs = Model::ModelElement.collection_registry[node.class]
         return unless attrs
 
         attrs.each do |attr|

@@ -45,8 +45,10 @@ module Expressir
         # A configuration with no directives: the derivation must be
         # byte-identical to the unconfigured default binding (clause 8:
         # configuration absent ⇒ default binding).
+        EMPTY_SLOT = :__expressir_p28_empty_configuration__
+
         def empty
-          @empty ||= new
+          Expressir::Context.local(EMPTY_SLOT) { new }
         end
 
         # Parses the clause 8 configuration document.

@@ -11,9 +11,25 @@ module Expressir
       # auto-register into the global registry, eliminating the need for
       # a hand-maintained hash in NodePositionIndex.
 
-      # Returns the global registry: class → array of attr symbols.
+      # Per-Ractor registry storage, seeded on workers from the latest
+      # shareable snapshot published by the main Ractor.
+      COLLECTION_REGISTRY_SLOT = :__expressir_model_collection_registry__
+      COLLECTION_SNAPSHOT_SLOT = :__expressir_model_collection_registry_snapshot__
+      CHILD_ATTRIBUTES_REGISTRY_SLOT = :__expressir_model_child_attributes_registry__
+      CHILD_ATTRIBUTES_SNAPSHOT_SLOT = :__expressir_model_child_attributes_registry_snapshot__
+
+      # Returns the registry: class → array of attr symbols.
       def self.collection_registry
-        @collection_registry ||= {}
+        Expressir::Context.local_seeded(
+          COLLECTION_REGISTRY_SLOT, COLLECTION_SNAPSHOT_SLOT, {}
+        )
+      end
+
+      # Publish the collection registry as global read-only content.
+      def self.publish_collection_registry!
+        Expressir::Context.publish_global(
+          COLLECTION_SNAPSHOT_SLOT, collection_registry
+        )
       end
 
       # Returns the collection attributes declared on this class (empty
@@ -28,8 +44,11 @@ module Expressir
       # global collection registry so NodePositionIndex can derive its
       # COLLECTION_REGISTRY from the model instead of duplicating it.
       def self.collection_attributes(*attrs)
-        @collection_attributes = attrs.freeze
-        ModelElement.collection_registry[self] = attrs
+        attrs = Expressir::Context.shareable_value(attrs.freeze)
+        @collection_attributes = attrs
+        collection_registry[self] = attrs
+        publish_collection_registry!
+        attrs
       end
 
       # ---- End collection-attributes macro ----
@@ -41,9 +60,18 @@ module Expressir
       # BinaryExpression#operand1). Used by RemarkAttacher for query
       # traversal so the EXPRESSION_CHILDREN hash lives on the model.
 
-      # Returns the global registry: class → array of attr symbols.
+      # Returns the registry: class → array of attr symbols.
       def self.child_attributes_registry
-        @child_attributes_registry ||= {}
+        Expressir::Context.local_seeded(
+          CHILD_ATTRIBUTES_REGISTRY_SLOT, CHILD_ATTRIBUTES_SNAPSHOT_SLOT, {}
+        )
+      end
+
+      # Publish the child-attributes registry as global read-only content.
+      def self.publish_child_attributes_registry!
+        Expressir::Context.publish_global(
+          CHILD_ATTRIBUTES_SNAPSHOT_SLOT, child_attributes_registry
+        )
       end
 
       # Returns the child attributes declared on this class (empty if none).
@@ -55,8 +83,11 @@ module Expressir
       # ModelElement children that should be traversed by the remark
       # attacher's query-search.
       def self.child_attributes(*attrs)
-        @child_attributes = attrs.freeze
-        ModelElement.child_attributes_registry[self] = attrs
+        attrs = Expressir::Context.shareable_value(attrs.freeze)
+        @child_attributes = attrs
+        child_attributes_registry[self] = attrs
+        publish_child_attributes_registry!
+        attrs
       end
 
       # ---- End child-attributes macro ----

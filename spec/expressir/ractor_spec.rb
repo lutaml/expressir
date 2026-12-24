@@ -205,7 +205,12 @@ RSpec.describe "Expressir Ractor support" do
   it "keeps root_path, P21, the crosswalk and the P28 default in a worker" do
     skip_without_ractor_workers
 
-    expect(ractor_run(:config)).to match([:ok, false, "default", String])
+    expected_config = [
+      Expressir.configuration.benchmark_enabled?,
+      Expressir.configuration.benchmark_format,
+      Expressir.root_path.to_s,
+    ]
+    expect(ractor_run(:config)).to eq([:ok, *expected_config])
     expect(ractor_run(:p21)).to eq([:ok, 5])
     expect(ractor_run(:misc)).to match([:ok, a_value > 0, "Expressir::P28::Configuration"])
   end

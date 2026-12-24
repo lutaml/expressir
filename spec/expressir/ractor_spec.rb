@@ -35,12 +35,12 @@ module RactorSpecProbe
       model = Expressir::Express::Parser.from_exp(SOURCE, use_streaming: true)
       [:ok, model.schemas.size]
     when :format
-      model = Expressir::Express::Parser.from_exp(SOURCE, use_native: false)
+      model = Expressir::Express::Parser.from_exp(SOURCE)
       [:ok, Expressir::Express::Formatter.new.format(model)]
     when :remarks
       [:ok, Expressir::Express::RemarkScanner.new(SOURCE).scan.map(&:text)]
     when :check
-      model = Expressir::Express::Parser.from_exp(SOURCE, use_native: false)
+      model = Expressir::Express::Parser.from_exp(SOURCE)
       repository = Expressir::Model::Repository.new(files: [model])
       notes = Expressir::Express::Checker.new(repository).check.notes
       [:ok, notes.map(&:id)]
@@ -57,7 +57,7 @@ module RactorSpecProbe
        Expressir::Model::Declarations::Schema.collection_attributes_list.include?(:entities),
        Expressir::Model::Statements::If.child_attributes_list.include?(:expression)]
     when :coverage
-      model = Expressir::Express::Parser.from_exp(SOURCE, use_native: false)
+      model = Expressir::Express::Parser.from_exp(SOURCE)
       report = Expressir::Coverage::Report.new(
         Expressir::Model::Repository.new(files: [model]),
       )
@@ -154,7 +154,7 @@ RSpec.describe "Expressir Ractor support" do
     expect(result).to eq(answer: 42)
   end
 
-  it "parses on the Ruby lane in a worker" do
+  it "parses on the Ruby lane in a worker", :ruby_lane do
     skip_without_ractor_workers
 
     expect(ractor_run(:parse_ruby)).to eq([:ok, 1, "demo_schema"])
@@ -176,7 +176,7 @@ RSpec.describe "Expressir Ractor support" do
   it "formats identically in a worker" do
     skip_without_ractor_workers
 
-    model = Expressir::Express::Parser.from_exp(RactorSpecProbe::SOURCE, use_native: false)
+    model = Expressir::Express::Parser.from_exp(RactorSpecProbe::SOURCE)
     expected = Expressir::Express::Formatter.new.format(model)
     expect(ractor_run(:format)).to eq([:ok, expected])
   end

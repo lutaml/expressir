@@ -135,7 +135,8 @@ module Expressir
 
         snapshot = publish(value)
         current = @global_content
-        @global_content = (current ? current.merge(slot => snapshot) : { slot => snapshot }).freeze
+        merged = current ? current.merge(slot => snapshot) : { slot => snapshot }
+        @global_content = ::Ractor.make_shareable(merged)
         snapshot
       end
 

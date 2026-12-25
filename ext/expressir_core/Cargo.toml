@@ -10,6 +10,15 @@ crate-type = ["cdylib"]
 
 [dependencies]
 magnus = { version = "0.9" }
+# magnus 0.9.4 declares rb-sys with `default-features = false` and only
+# the `stable-api` feature, which drops rb-sys's own default,
+# `stable-api-compiled-fallback`. rb-sys 0.9.130 ships Rust stable API
+# implementations for Ruby 2.7 through 4.0 only (there is no
+# `ruby_4_1.rs`), so a Ruby 4.1 build aborts at setup with "Stable API
+# is needed but could not find a candidate" without the compiled
+# fallback. Ruby 2.7-4.0 keep their Rust implementations; only 4.1
+# takes the fallback (the same fix as lutaml/lutaml#1815).
+rb-sys = { version = "0.9.130", default-features = false, features = ["bindgen-rbimpls", "bindgen-deprecated-types", "stable-api", "stable-api-compiled-fallback"] }
 # Pinned core release (M1, TODO.parity-ee/19): the ext never floats
 # main — bump the tag per expressir release, alongside the validation
 # run that pins it.

@@ -55,7 +55,7 @@ RSpec.describe Expressir::Express::Parser do
       end
 
       it "provides LRU cache management" do
-        skip "Native parser not available" unless Expressir::Express::Grammar::Parser.native_available?
+        skip "Native parser extension not available" unless Expressir::Express::Grammar::Parser.native_extension_available?
 
         require "parsanol/native"
         expect(Parsanol::Native).to respond_to(:grammar_cache_size)

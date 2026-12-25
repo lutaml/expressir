@@ -93,6 +93,19 @@ module Expressir
           end
         end
 
+        # Whether the extension-only lanes can run. available? is also
+        # true on parsanol's ffi-gem cdylib tier, where
+        # parse_with_builder and the grammar-cache entry points do not
+        # exist (a Ruby whose prebuilt parsanol extension cannot load,
+        # e.g. a preview ABI gate).
+        def self.native_extension_available?
+          return false unless native_available?
+
+          Parsanol::Native::Parser.extension_loaded?
+        rescue LoadError, StandardError
+          false
+        end
+
         # Get cached grammar JSON for native parsing
         def self.cached_grammar_json
           current = state
@@ -161,11 +174,13 @@ module Expressir
         #   model elements
         # @param annotations [Boolean] recognize EXPRESSdoc annotations
         # @return [Model::ExpFile] the built model
-        # @raise [LoadError] If native parser is not available
+        # @raise [LoadError] If the parsanol native extension is not loaded
         def self.parse_streaming(source, include_source: nil,
                                  annotations: false)
-          unless native_available?
-            raise LoadError, "Native parser not available"
+          unless native_extension_available?
+            raise LoadError,
+                  "Streaming parser not available: requires the parsanol " \
+                  "native extension"
           end
 
           builder = Expressir::Express::StreamingBuilder.new(

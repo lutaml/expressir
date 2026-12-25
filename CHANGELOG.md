@@ -86,6 +86,9 @@ formatter.format_preamble_remark(remark)
   `ParallelFiles` degrades to sequential parsing in worker Ractors. Worker
   coverage lives in `spec/expressir/ractor_spec.rb`; see
   `docs/_pages/ractor.adoc`.
+- Prebuilt platform gems cross-built against Ruby 4.1 (the Linux, macOS,
+  mingw-ucrt and musl platforms): a Ruby 4.1 install resolves a prebuilt
+  gem instead of compiling `expressir_core` from source (#926).
 - `Expressir::Model::ExpFile` class for representing EXPRESS files
 - `Expressir::Model::Concerns` module with marker modules for O(1) type checking:
   - `HasRemarkItems` - types that can have remark_items children
@@ -137,6 +140,17 @@ surface change is one golden diff plus a changelog entry naming it
 - `InvalidSchemaManifestError` alias (use `ManifestValidationError`)
 - Legacy `@schemas` attribute migration in Repository
 - Array-based type checking in `remark_attacher.rb` (replaced with module markers)
+
+### Fixed
+
+- The streaming lane (`from_exp(use_streaming: true)`) and the parsanol
+  grammar-cache entry points exist only in parsanol's MRI extension, but
+  were guarded by `Parsanol::Native.available?`, which is also true on the
+  ffi-gem cdylib tier. On a Ruby whose prebuilt parsanol extension cannot
+  load (the Ruby 4.1 preview ABI gate) they raised `NoMethodError` /
+  `NameError`; `Grammar::Parser.native_extension_available?` now gates them,
+  so `from_exp(use_streaming: true)` raises `StreamingUnsupportedError` and
+  the specs that need the extension skip instead of failing.
 
 ### Migration Guide
 

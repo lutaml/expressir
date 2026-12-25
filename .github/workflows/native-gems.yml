@@ -47,14 +47,16 @@ jobs:
           ruby-version: "3.4"
 
       # The dock's `bundle install` resolves the runtime dependencies in
-      # expressir.gemspec. parsanol publishes no Ruby 4.1 platform build
-      # (its gems cap at < 4.1.dev), so on the image's host Ruby bundler
-      # takes the source gem and compiles it for the target, which dies on
-      # the mingw targets at `sys/select.h`. The cross build itself needs
-      # only rake, rake-compiler, rb_sys and the Rakefile's load-time
-      # gems (rspec, through lib/tasks/scoreboard.rake), none of which
-      # compile a native extension. Drop this when parsanol ships a Ruby
-      # 4.1 platform build.
+      # expressir.gemspec inside the container (host Ruby 4.1). When the
+      # 4.1 leg was first added, parsanol published no Ruby 4.1 platform
+      # build, so bundler took the source gem and compiled it for the
+      # target, dying on the mingw targets at `sys/select.h`. parsanol
+      # 1.8.21.5 now ships a 4.1 native library in its platform gems, but
+      # this stays until a cross-gem run proves the full bundle resolves
+      # inside the dock: the cross build itself needs only rake,
+      # rake-compiler, rb_sys and the Rakefile's load-time gems (rspec,
+      # through lib/tasks/scoreboard.rake), none of which compile a native
+      # extension. Drop it in the final-4.1 re-cut (expressir#930).
       - name: Use the build-only Gemfile for the cross-gem bundle
         run: |
           cat > Gemfile <<'GEMFILE'
@@ -73,17 +75,18 @@ jobs:
       #
       # Ruby 4.1 platform gems: rb_sys 0.9.130 pins rake-compiler-dock
       # 1.12.0, whose cross-rubies map and image have no Ruby 4.1. The
-      # rc2 dock image is published in the rbsys/* repositories as
-      # `docker-rake-compiler-dock-1.13` and carries 4.1.0-preview1. Pass
-      # its ruby set through RUBY_CC_VERSION, which rb-sys-dock reads
-      # directly when the ruby-versions input is omitted: the
-      # --ruby-versions resolver would read the pinned 1.12.0 map and
-      # reject 4.1. That preview is ABI 5 where preview2 and the release
-      # declare 8, so the 4.1 leg ships against a superseded ABI by owner
-      # decision (lutaml/support#6); re-cut these gems from an image
-      # built on a final Ruby 4.1 as soon as one is published, and drop
-      # the tag and the env pair once a stable rb_sys ships a
-      # 4.1-capable dock.
+      # pre-release 1.13 dock image is mirrored in the rbsys/* repositories
+      # as `docker-rake-compiler-dock-1.13` (built 2026-12-07) and carries
+      # 4.1.0-preview1. Pass its ruby set through RUBY_CC_VERSION, which
+      # rb-sys-dock reads directly when the ruby-versions input is omitted:
+      # the --ruby-versions resolver would read the pinned 1.12.0 map and
+      # reject 4.1. That preview is ABI 5 where the release declares 8, so
+      # the 4.1 leg ships against a superseded ABI by owner decision
+      # (lutaml/support#6). Upstream tracks the final-4.1 image in
+      # rake-compiler/rake-compiler-dock#222 (PR #226, release v1.13.0):
+      # once it is out, re-cut these gems per expressir#930 — switch the
+      # tag to the stable image, drop RUBY_CC_VERSION and the build-only
+      # Gemfile above.
       - uses: oxidize-rb/actions/cross-gem@v1.5.0
         id: cross-gem
         env:
@@ -121,17 +124,21 @@ jobs:
           gem install pkg/expressir-*.gem --no-document
           ruby .github/scripts/test_installed_gem.rb
 
-  # Informational, never a gate: setup-ruby resolves "4.1" to
-  # 4.1.0-preview2, and a preview development build compiles in the ABI
-  # gate, which rejects the 4.1 leg cross-built against the image's
-  # 4.1.0-preview1 (ABI 5, see the note on the cross-gem step; the same
-  # rejection as parsanol/parsanol#701). The leg turns green on its own
-  # once the 4.1 leg is built from a Ruby that matches the released one.
+  # A gate: this installs the prebuilt Linux x86_64 gem on the released Ruby
+  # 4.1.0 and runs the installed-gem suite, so a gem that is merely
+  # *labelled* 4.1-compatible cannot publish. Required since
+  # ruby/setup-ruby v1.350.0, which serves Ruby 4.1.0 final; before that,
+  # setup-ruby's "4.1" was a preview build whose ABI gate rejected the 4.1
+  # leg cross-built from rake-compiler-dock's 1.13 pre-release image
+  # (4.1.0-preview1, ABI 5 — see the note on the cross-gem step;
+  # rake-compiler/rake-compiler-dock#222 tracks the final-4.1 image,
+  # expressir#930 the re-cut). A release Ruby has no ABI gate, so the
+  # preview1-built extension loads on 4.1.0 — the owner-accepted exposure
+  # (lutaml/support#6), which this leg now gates the publish on.
   smoke-linux-ruby41:
     name: Smoke test Linux x86_64 (Ruby 4.1)
     needs: native
     runs-on: ubuntu-22.04
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1

@@ -376,10 +376,14 @@ newest x64-mingw32 Ruby is 3.0, below the gem's Ruby >= 3.2 floor) and the
 4.1, so each of them declares `required_ruby_version` as `>= 3.2, < 4.2.dev`
 (`>= 3.4, < 4.2.dev` for `aarch64-mingw-ucrt`), and a Ruby 4.1 install
 resolves the prebuilt gem instead of compiling the extension. Their Ruby 4.1
-leg is cross-built against Ruby 4.1.0-preview1 (ABI 5), the newest Ruby the
-current rake-compiler-dock image carries, so it is accepted exposure rather
-than a verified match for the released Ruby (lutaml/support#6); it is re-cut
-from an image built on a final Ruby 4.1 as soon as one exists. The
+leg is cross-built from rake-compiler-dock's pre-release 1.13 image, whose
+cross ruby is Ruby 4.1.0-preview1 (ABI 5) rather than the released 4.1.0
+(ABI 8), so it is accepted exposure rather than a verified match for the
+released Ruby (lutaml/support#6); the Ruby 4.1 smoke leg installs the
+prebuilt Linux x86_64 gem on the released Ruby 4.1.0 and is a required
+check. The final-4.1 image is tracked upstream in
+rake-compiler/rake-compiler-dock#222 (release v1.13.0); once it ships, the
+gems are re-cut from it (expressir#930). The
 `native-gems` workflow follows the parsanol full
 cross-gem convention: `oxidize-rb/actions/fetch-ci-data` for the platform
 matrix, `oxidize-rb/actions/cross-gem` for the builds, smoke installs on

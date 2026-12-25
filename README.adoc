@@ -372,7 +372,15 @@ The release ships ten cross-compiled gems — `aarch64-linux`,
 `arm64-darwin`, `x64-mingw-ucrt`, `x86_64-darwin`, `x86_64-linux` and
 `x86_64-linux-musl` — plus a lib-only `x64-mingw32` platform stub (the
 newest x64-mingw32 Ruby is 3.0, below the gem's Ruby >= 3.2 floor) and the
-`ruby` source gem. The `native-gems` workflow follows the parsanol full
+`ruby` source gem. The cross-compiled gems are built against Ruby 3.2 through
+4.1, so each of them declares `required_ruby_version` as `>= 3.2, < 4.2.dev`
+(`>= 3.4, < 4.2.dev` for `aarch64-mingw-ucrt`), and a Ruby 4.1 install
+resolves the prebuilt gem instead of compiling the extension. Their Ruby 4.1
+leg is cross-built against Ruby 4.1.0-preview1 (ABI 5), the newest Ruby the
+current rake-compiler-dock image carries, so it is accepted exposure rather
+than a verified match for the released Ruby (lutaml/support#6); it is re-cut
+from an image built on a final Ruby 4.1 as soon as one exists. The
+`native-gems` workflow follows the parsanol full
 cross-gem convention: `oxidize-rb/actions/fetch-ci-data` for the platform
 matrix, `oxidize-rb/actions/cross-gem` for the builds, smoke installs on
 real Linux, macOS and Windows runners, a SHA-256 `CHECKSUMS` manifest and an

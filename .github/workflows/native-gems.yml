@@ -14,6 +14,25 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The cross-build image (expressir#930): the published
+# rbsys/*:docker-rake-compiler-dock-1.13 images date from 2026-12-07 and carry
+# the 4.1.0-preview1 cross rubies (ABI 5), which Ruby 4.1.0 final (ABI 8, the
+# ABI preview2 declares too) would load silently against a superseded ABI; rake-compiler-dock 1.13.0.rc2 carries the preview2 cross
+# rubies, and every 1.13.0.rc2-mri-<platform> base exists on ghcr.io. Each
+# build job builds oxidize-rb/rb-sys's image recipe at the pinned commit on
+# that base (actions/rb-sys-dock-image). Switch RB_SYS_DOCK_BASE to the stable
+# 1.13.0 once rake-compiler/rake-compiler-dock#222 ships it.
+#
+# The recipe installs the floating `stable` toolchain; pin the compiler the
+# shipped binaries are built with instead. Rust 1.101.0 (2026-12-22) segfaults
+# a magnus extension on x64-mingw-ucrt on Ruby 3.4 and 4.0 alike — the same
+# source built with 1.100.1 passes (parsanol/parsanol#750) — and a new stable
+# otherwise moves every platform's binary at once.
+env:
+  RB_SYS_DOCK_BASE: "1.13.0.rc2"
+  RB_SYS_DOCK_RECIPE_REV: "89f7dd964034567155c3dbf9a296402058659a1e"
+  RB_SYS_DOCK_RUST_TOOLCHAIN: "1.100.1"
+
 permissions:
   contents: read
 
@@ -67,36 +86,49 @@ jobs:
           GEMFILE
           rm -f Gemfile.lock
 
-      # Pinned to the exact release: the floating major tag moves its
-      # rake-compiler-dock image, and one runner/toolchain drift re-breaks
-      # every windows leg at once. Bump deliberately, not passively.
-      #
-      # Ruby 4.1 platform gems: rb_sys 0.9.130 pins rake-compiler-dock
-      # 1.12.0, whose cross-rubies map and image have no Ruby 4.1. The
-      # rc2 dock image is published in the rbsys/* repositories as
-      # `docker-rake-compiler-dock-1.13` and carries 4.1.0-preview1. Pass
-      # its ruby set through RUBY_CC_VERSION, which rb-sys-dock reads
-      # directly when the ruby-versions input is omitted: the
-      # --ruby-versions resolver would read the pinned 1.12.0 map and
-      # reject 4.1. That preview is ABI 5 where preview2 and the release
-      # declare 8, so the 4.1 leg ships against a superseded ABI by owner
-      # decision (lutaml/support#6); re-cut these gems from an image
-      # built on a final Ruby 4.1 as soon as one is published, and drop
-      # the tag and the env pair once a stable rb_sys ships a
-      # 4.1-capable dock.
+      # Build the Ruby 4.1-capable dock image for this platform (the
+      # workflow-level RB_SYS_DOCK_* comment) and point rb-sys-dock at it
+      # through RCD_IMAGE.
+      - uses: ./.github/actions/rb-sys-dock-image
+        with:
+          platform: ${{ matrix.ruby-platform }}
+          base: ${{ env.RB_SYS_DOCK_BASE }}
+          recipe-rev: ${{ env.RB_SYS_DOCK_RECIPE_REV }}
+          rust-toolchain: ${{ env.RB_SYS_DOCK_RUST_TOOLCHAIN }}
+
+      # The cross ruby set (expressir#930): 4.1.0 on every platform except
+      # mingw-ucrt. Ruby 4.1 makes rb_len_t 64-bit on 64-bit Windows (NEWS
+      # Feature #22400), so the rc2 dock builds the mingw cross rubies with
+      # SIZEOF_RB_LEN_T=8; magnus (0.9.4 and main alike) passes c_long
+      # (32-bit there) for every length argument and does not compile against
+      # that ABI. The Windows platform gems keep the 3.2-4.0 binaries (their
+      # required_ruby_version caps below 4.1) and Ruby 4.1 on Windows runs
+      # the source gem. Restore 4.1.0 for mingw once magnus carries rb_len_t.
+      - name: Name the cross ruby set for this platform
+        id: rubies
+        env:
+          PLATFORM: ${{ matrix.ruby-platform }}
+        run: |
+          if [[ "$PLATFORM" == *mingw* ]]; then
+            echo "ruby_cc_version=4.0.7:3.4.11:3.3.12:3.2.11" >> "$GITHUB_OUTPUT"
+          else
+            echo "ruby_cc_version=4.1.0:4.0.7:3.4.11:3.3.12:3.2.11" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The image and the cross ruby set are the ones the tag push publishes
+      # with (expressir#930). rb_sys 0.9.130 pins rake-compiler-dock 1.12.0,
+      # whose cross-rubies map and image have no Ruby 4.1: pass the ruby set
+      # via RUBY_CC_VERSION, which rb-sys-dock reads directly when the
+      # ruby-versions input is omitted (its resolver would read the pinned
+      # 1.12.0 map and reject 4.1). Drop RUBY_CC_VERSION once a stable rb-sys
+      # ships a 4.1-capable dock.
       - uses: oxidize-rb/actions/cross-gem@v1.5.0
         id: cross-gem
         env:
           EXPRESSIR_CORE_FORCE: "1"
-          # The list must include the dock image's HOST ruby (4.1): when
-          # the running ruby is absent from it, rake-compiler adds an
-          # extra leg built from the host toolchain's RbConfig, and
-          # rb-sys correctly refuses to generate bindings against a
-          # different target_os.
-          RUBY_CC_VERSION: "4.1.0:4.0.7:3.4.11:3.3.12:3.2.11"
+          RUBY_CC_VERSION: ${{ steps.rubies.outputs.ruby_cc_version }}
         with:
           platform: ${{ matrix.ruby-platform }}
-          tag: "docker-rake-compiler-dock-1.13"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -121,17 +153,15 @@ jobs:
           gem install pkg/expressir-*.gem --no-document
           ruby .github/scripts/test_installed_gem.rb
 
-  # Informational, never a gate: setup-ruby resolves "4.1" to
-  # 4.1.0-preview2, and a preview development build compiles in the ABI
-  # gate, which rejects the 4.1 leg cross-built against the image's
-  # 4.1.0-preview1 (ABI 5, see the note on the cross-gem step; the same
-  # rejection as parsanol/parsanol#701). The leg turns green on its own
-  # once the 4.1 leg is built from a Ruby that matches the released one.
+  # Required since the re-cut (expressir#930): the 4.1 leg is cross-built on
+  # the rake-compiler-dock 1.13.0.rc2 base, whose 4.1 cross ruby is
+  # 4.1.0-preview2 — the ABI (8) Ruby 4.1.0 final declares — and
+  # ruby/setup-ruby resolves "4.1" to Ruby 4.1.0 final, whose ABI gate admits
+  # that binary. A failure here is a real failure.
   smoke-linux-ruby41:
     name: Smoke test Linux x86_64 (Ruby 4.1)
     needs: native
     runs-on: ubuntu-22.04
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1

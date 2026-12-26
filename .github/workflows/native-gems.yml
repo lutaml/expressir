@@ -17,11 +17,12 @@ concurrency:
 # The cross-build image (expressir#930): the published
 # rbsys/*:docker-rake-compiler-dock-1.13 images date from 2026-12-07 and carry
 # the 4.1.0-preview1 cross rubies (ABI 5), which Ruby 4.1.0 final (ABI 8, the
-# ABI preview2 declares too) would load silently against a superseded ABI; rake-compiler-dock 1.13.0.rc2 carries the preview2 cross
-# rubies, and every 1.13.0.rc2-mri-<platform> base exists on ghcr.io. Each
-# build job builds oxidize-rb/rb-sys's image recipe at the pinned commit on
-# that base (actions/rb-sys-dock-image). Switch RB_SYS_DOCK_BASE to the stable
-# 1.13.0 once rake-compiler/rake-compiler-dock#222 ships it.
+# ABI preview2 declares too) would load silently against a superseded ABI;
+# rake-compiler-dock 1.13.0.rc2 carries the preview2 cross rubies, and every
+# 1.13.0.rc2-mri-<platform> base exists on ghcr.io. Each build job builds
+# oxidize-rb/rb-sys's image recipe at the pinned commit on that base
+# (actions/rb-sys-dock-image). Switch RB_SYS_DOCK_BASE to the stable 1.13.0
+# once rake-compiler/rake-compiler-dock#222 ships it.
 #
 # The recipe installs the floating `stable` toolchain; pin the compiler the
 # shipped binaries are built with instead. Rust 1.101.0 (2026-12-22) segfaults

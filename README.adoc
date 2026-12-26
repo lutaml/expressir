@@ -376,8 +376,8 @@ newest x64-mingw32 Ruby is 3.0, below the gem's Ruby >= 3.2 floor) and the
 through 4.1, so each of them declares `required_ruby_version` as
 `>= 3.2, < 4.2.dev`, and a Ruby 4.1 install resolves the prebuilt gem instead
 of compiling the extension. Their Ruby 4.1 leg is cross-built on the
-rake-compiler-dock 1.13.0.rc2 base, whose 4.1 cross ruby is 4.1.0-preview2 —
-the ABI (8) Ruby 4.1.0 final declares (expressir#930). The Windows gems stop
+rake-compiler-dock 1.13.0 base, whose 4.1 cross ruby is Ruby 4.1.0 final
+(expressir#930). The Windows gems stop
 at Ruby 4.0 (`>= 3.2, < 4.1.dev`; `>= 3.4, < 4.1.dev` for
 `aarch64-mingw-ucrt`): Ruby 4.1 makes `rb_len_t` 64-bit on 64-bit Windows and
 magnus 0.9 does not compile against it, so a Ruby 4.1 install on Windows

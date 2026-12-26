@@ -17,7 +17,7 @@ RSpec.describe Expressir::Express::Parser do
   end
 
   it "parses through the streaming builder when use_streaming is set" do
-    skip "Native parser not available" unless Expressir::Express::Grammar::Parser.native_available?
+    skip "Native parser extension not available" unless Expressir::Express::Grammar::Parser.native_extension_available?
 
     exp_file = described_class.from_exp(source, skip_references: true,
                                                 use_streaming: true)
@@ -25,7 +25,7 @@ RSpec.describe Expressir::Express::Parser do
   end
 
   it "produces the same model as the default lane" do
-    skip "Native parser not available" unless Expressir::Express::Grammar::Parser.native_available?
+    skip "Native parser extension not available" unless Expressir::Express::Grammar::Parser.native_extension_available?
 
     streamed = described_class.from_exp(source, skip_references: true,
                                                 use_streaming: true)
@@ -34,7 +34,7 @@ RSpec.describe Expressir::Express::Parser do
   end
 
   it "matches the default lane on the syntax fixture (remarks included)" do
-    skip "Native parser not available" unless Expressir::Express::Grammar::Parser.native_available?
+    skip "Native parser extension not available" unless Expressir::Express::Grammar::Parser.native_extension_available?
 
     src = File.read(Expressir.root_path.join("spec/syntax/syntax.exp"))
     streamed = described_class.from_exp(src, skip_references: true,

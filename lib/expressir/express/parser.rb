@@ -626,7 +626,7 @@ include_source: nil, root_path: nil, use_native: nil, &block)
                          annotations: false)
         Dialect.normalize(dialect)
         content = strip_bom(content)
-        if use_streaming && !Grammar::Parser.native_available?
+        if use_streaming && !Grammar::Parser.native_extension_available?
           raise Error::StreamingUnsupportedError,
                 "streaming parse requires the parsanol native extension"
         end

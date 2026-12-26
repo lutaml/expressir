@@ -74,7 +74,7 @@ RSpec.describe "EXPRESSdoc annotations" do # rubocop:disable RSpec/DescribeClass
   end
 
   it "recognizes annotations through the streaming from_exp lane" do
-    skip "Native parser not available" unless Expressir::Express::Grammar::Parser.native_available?
+    skip "Native parser extension not available" unless Expressir::Express::Grammar::Parser.native_extension_available?
 
     model = Expressir::Express::Parser.from_exp(
       source, annotations: true, use_streaming: true

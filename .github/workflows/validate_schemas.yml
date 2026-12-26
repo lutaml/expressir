@@ -36,7 +36,7 @@ jobs:
           token: ${{ secrets.LUTAML_CI_PAT_TOKEN }}
 
       - name: Install Ruby
-        uses: ruby/setup-ruby@master
+        uses: ruby/setup-ruby@v1
         with:
           ruby-version: 3.2
           bundler-cache: true

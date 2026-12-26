@@ -385,8 +385,8 @@ resolves the source gem. The
 `native-gems` workflow follows the parsanol full
 cross-gem convention: `oxidize-rb/actions/fetch-ci-data` for the platform
 matrix, `oxidize-rb/actions/cross-gem` for the builds, smoke installs on
-real Linux, macOS and Windows runners, a SHA-256 `CHECKSUMS` manifest and an
-idempotent RubyGems push.
+real Linux, macOS and Windows runners (Ruby 4.1 on Linux x86_64 and macOS
+ARM64), a SHA-256 `CHECKSUMS` manifest and an idempotent RubyGems push.
 
 
 == Testing

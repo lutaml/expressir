@@ -68,26 +68,14 @@ jobs:
         with:
           ruby-version: "3.4"
 
-      # The dock's `bundle install` resolves the runtime dependencies in
-      # expressir.gemspec. parsanol publishes no Ruby 4.1 platform build
-      # (its gems cap at < 4.1.dev), so on the image's host Ruby bundler
-      # takes the source gem and compiles it for the target, which dies on
-      # the mingw targets at `sys/select.h`. The cross build itself needs
-      # only rake, rake-compiler, rb_sys and the Rakefile's load-time
-      # gems (rspec, through lib/tasks/scoreboard.rake), none of which
-      # compile a native extension. Drop this when parsanol ships a Ruby
-      # 4.1 platform build.
-      - name: Use the build-only Gemfile for the cross-gem bundle
-        run: |
-          cat > Gemfile <<'GEMFILE'
-          source "https://rubygems.org"
-
-          gem "rake"
-          gem "rake-compiler"
-          gem "rb_sys"
-          gem "rspec"
-          GEMFILE
-          rm -f Gemfile.lock
+      # The dock's `bundle install` resolves the real Gemfile (expressir#947).
+      # Until 2026-12-26 a build-only Gemfile stood in because parsanol
+      # published no Ruby 4.1 platform build and bundler compiled its source
+      # gem for the cross target (dying on the mingw targets at
+      # `sys/select.h`). Every native runtime dependency now resolves a
+      # prebuilt Ruby 4.1 gem for the dock host — parsanol 1.8.23.0, lutaml
+      # 0.12.49+, leptris 1.10.16.1, yeptris 0.6.119.5 — so the workaround
+      # is gone.
 
       # Build the Ruby 4.1-capable dock image for this platform (the
       # workflow-level RB_SYS_DOCK_* comment) and point rb-sys-dock at it

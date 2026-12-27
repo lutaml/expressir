@@ -23,6 +23,11 @@ rb-sys = { version = "0.9.130", default-features = false, features = ["bindgen-r
 # main — bump the tag per expressir release, alongside the validation
 # run that pins it.
 expressir = { git = "https://github.com/lutaml/expressir-rs", tag = "v0.1.86" }
+# The same parsanol the expressir crate pins (=1.8.18, patched through
+# [patch.crates-io] in the workspace Cargo.toml, parsanol-rs#1106): the
+# Ruby end proc registered in init calls parsanol::shutdown_parser_worker()
+# to join the reusable parser worker before process teardown.
+parsanol = "=1.8.18"
 serde_json = "1.0"
 
 

@@ -1,7 +1,14 @@
 [workspace]
 resolver = "2"
 members = ["ext/expressir_core"]
+exclude = ["ext/vendor"]
 
 [workspace.package]
 edition = "2021"
 license = "MIT"
+
+# magnus 0.9.4 patched for Ruby 4.1's rb_len_t on 64-bit Windows
+# (expressir#945): ext/vendor/magnus/Cargo.toml has the detail. Drop both
+# once magnus ships the fix.
+[patch.crates-io]
+magnus = { path = "ext/vendor/magnus" }

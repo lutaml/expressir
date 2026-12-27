@@ -26,6 +26,16 @@ use serde_json::Value as Wire;
 
 extern "C" {
     fn rb_ext_ractor_safe(flag: bool);
+    fn rb_set_end_proc(func: Option<unsafe extern "C" fn(arg: usize)>, arg: usize);
+}
+
+/// Join the parsanol parser worker at a safe point before Ruby hands the
+/// process to Windows DLL teardown (parsanol-rs#1106): the worker's TLS
+/// destructor runs under the loader lock and can only detach the woken
+/// worker, which then races the unload — an intermittent access violation
+/// at exit on Ruby 4.1 Windows. Registered with rb_set_end_proc in init.
+unsafe extern "C" fn shutdown_parsanol_worker(_arg: usize) {
+    parsanol::shutdown_parser_worker();
 }
 
 fn parse_error(ruby: &Ruby, e: expressir::model_json::ModelJsonError) -> Error {
@@ -997,6 +1007,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     // the extension.
     unsafe {
         rb_ext_ractor_safe(true);
+        rb_set_end_proc(Some(shutdown_parsanol_worker), 0);
     }
     let module = ruby.define_module("Expressir")?.define_module("Core")?;
     module.define_singleton_method("parse_to_model_hash", function!(model_json, 2))?;

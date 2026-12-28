@@ -111,6 +111,22 @@ jobs:
           }
           Write-Host "cdb: $cdb"
           "path=$cdb" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - name: Collect the Application Error events and WER queues
+        if: always()
+        shell: pwsh
+        run: |
+          $events = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2; StartTime = (Get-Date).AddMinutes(-90) } -MaxEvents 30 -ErrorAction SilentlyContinue
+          foreach ($ev in $events) {
+            Write-Host "EVENT $($ev.TimeCreated) id=$($ev.Id) $($ev.ProviderName)"
+            $ev.Message -split "`n" | ForEach-Object { Write-Host "  $_" }
+          }
+          foreach ($dir in @('C:\ProgramData\Microsoft\Windows\WER\ReportQueue', 'C:\ProgramData\Microsoft\Windows\WER\ReportArchive')) {
+            Write-Host "=== $dir"
+            Get-ChildItem $dir -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 5 | ForEach-Object {
+              Write-Host "  $($_.Name) $($_.LastWriteTime)"
+              Get-ChildItem $_.FullName -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $($_.Name) $($_.Length)" }
+            }
+          }
       - name: Analyse the dumps
         shell: pwsh
         env:

@@ -5,6 +5,8 @@
 # #956 (every crash printed M6 done first). Run by
 # .github/workflows/diag-windows-41-shutdown.yml in a loop with WER
 # LocalDumps enabled; `EXPRESSIR_DISABLE_NATIVE=1` is the control.
+$stdout.sync = true
+$stderr.sync = true
 require "expressir"
 
 puts "M1 require"

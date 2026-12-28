@@ -1,0 +1,147 @@
+name: Diag Windows 4.1 shutdown crash
+
+# Post-mortem capture for expressir#957: the Ruby 4.1 Windows shutdown
+# access violation that survives the parsanol worker join (#956) in ~3%
+# of runs, after the smoke script printed SMOKE OK. The loop runs with NO
+# debugger attached (the crash does not reproduce under one), with WER
+# LocalDumps enabled for ruby.exe so the fault leaves a full dump; any
+# dump is then analysed with cdb and the output printed to the job log.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published expressir version to install (x64-mingw-ucrt platform gem)
+        required: false
+        default: "2.5.38"
+      runs:
+        description: Smoke runs per job
+        required: false
+        default: "150"
+      script:
+        description: Smoke script inside the repository
+        required: false
+        default: ".github/scripts/test_installed_gem.rb"
+      env:
+        description: Extra environment for every run (KEY=VALUE, comma separated)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    name: Capture the shutdown fault (windows-2025, Ruby 4.1)
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.1"
+      - name: Install the published gem
+        shell: bash
+        run: |
+          gem install expressir -v "${{ inputs.version }}" --no-document
+          ruby -v
+          gem list expressir parsanol leptris yeptris ffi 2>/dev/null || true
+      - name: Enable WER LocalDumps for ruby.exe
+        shell: pwsh
+        run: |
+          $wer = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'
+          $ld = "$wer\LocalDumps"
+          New-Item -Path $ld -Force | Out-Null
+          New-Item -Path "$ld\ruby.exe" -Force | Out-Null
+          foreach ($key in @($ld, "$ld\ruby.exe")) {
+            New-ItemProperty -Path $key -Name DumpFolder -PropertyType ExpandString -Value 'D:\wer' -Force | Out-Null
+            New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 50 -Force | Out-Null
+            New-ItemProperty -Path $key -Name DumpType -PropertyType DWord -Value 2 -Force | Out-Null
+          }
+          New-ItemProperty -Path $wer -Name Disabled -PropertyType DWord -Value 0 -Force | Out-Null
+          Set-Service WerSvc -StartupType Manual -ErrorAction SilentlyContinue
+          Start-Service WerSvc -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force D:\wer | Out-Null
+          Get-Service WerSvc | Format-Table Name, Status
+      - name: Run the smoke script until it faults at shutdown
+        shell: pwsh
+        env:
+          EXTRA_ENV: ${{ inputs.env }}
+        run: |
+          $runs = [int]'${{ inputs.runs }}'
+          $script = '${{ inputs.script }}'
+          $extra = @{}
+          foreach ($pair in ($env:EXTRA_ENV -split ',')) {
+            if ($pair -match '^\s*([^=]+)=(.*)$') { $extra[$Matches[1].Trim()] = $Matches[2] }
+          }
+          $codes = @()
+          $faults = 0
+          for ($i = 1; $i -le $runs; $i++) {
+            $log = "D:\wer\run-$i.log"
+            $psi = @{ FilePath = 'ruby'; ArgumentList = @($script); RedirectStandardOutput = $log; RedirectStandardError = "$log.err"; Wait = $true; PassThru = $true }
+            if ($extra.Count -gt 0) { $psi.Environment = $extra }
+            $p = Start-Process @psi
+            $code = $p.ExitCode
+            $codes += $code
+            if ($code -ne 0) {
+              $faults++
+              $hex = '{0:X8}' -f ($code -band 0xFFFFFFFF)
+              $tail = (Get-Content $log -Tail 3 -ErrorAction SilentlyContinue) -join ' | '
+              $err = (Get-Content "$log.err" -Tail 3 -ErrorAction SilentlyContinue) -join ' | '
+              Write-Host "run $i exit=$code (0x$hex) last-out: $tail err: $err"
+              Remove-Item $log, "$log.err" -ErrorAction SilentlyContinue
+              Start-Sleep -Seconds 5
+              if ($faults -ge 5) { break }
+            } else {
+              Remove-Item $log, "$log.err" -ErrorAction SilentlyContinue
+            }
+          }
+          $distinct = ($codes | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ' '
+          Write-Host "runs=$($codes.Count) faults=$faults exit-codes: $distinct"
+          Write-Host "dumps:"
+          Get-ChildItem D:\wer -Filter *.dmp -ErrorAction SilentlyContinue | Format-Table Name, Length, LastWriteTime
+          "RUNS=$($codes.Count) FAULTS=$faults" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - name: Locate cdb
+        id: cdb
+        shell: pwsh
+        run: |
+          $candidates = @()
+          $candidates += Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue
+          $candidates += Get-ChildItem 'C:\Program Files\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue
+          $candidates += Get-ChildItem 'C:\Program Files\WindowsApps' -Recurse -Filter cdb.exe -ErrorAction SilentlyContinue
+          $cdb = $candidates | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $cdb) {
+            Write-Host "cdb not present; installing WinDbg (winget)"
+            winget install --id Microsoft.WinDbg -e --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
+            $candidates = Get-ChildItem 'C:\Program Files\WindowsApps' -Recurse -Filter cdb.exe -ErrorAction SilentlyContinue
+            $cdb = $candidates | Select-Object -First 1 -ExpandProperty FullName
+          }
+          Write-Host "cdb: $cdb"
+          "path=$cdb" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - name: Analyse the dumps
+        shell: pwsh
+        env:
+          CDB: ${{ steps.cdb.outputs.path }}
+          _NT_SYMBOL_PATH: srv*C:\symbols*https://msdl.microsoft.com/download/symbols
+        run: |
+          $dumps = Get-ChildItem D:\wer -Filter *.dmp -ErrorAction SilentlyContinue
+          if (-not $dumps) { Write-Host "no dump captured"; exit 0 }
+          if (-not $env:CDB) { Write-Host "no cdb; dumps are uploaded for offline analysis"; exit 0 }
+          New-Item -ItemType Directory -Force D:\analysis | Out-Null
+          foreach ($dump in $dumps) {
+            $out = "D:\analysis\$($dump.BaseName).txt"
+            Write-Host "=== $($dump.Name)"
+            & $env:CDB -z $dump.FullName -c '.symopt+ 0x40; .reload; !analyze -v; .ecxr; kp 50; ~*kp 25; lm; q' 2>&1 |
+              Out-File -FilePath $out -Encoding utf8
+            Get-Content $out | Select-Object -First 300
+          }
+      - name: Upload dumps and analyses
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-41-shutdown-dumps
+          path: |
+            D:\wer\*.dmp
+            D:\analysis\*.txt
+          if-no-files-found: ignore
+          retention-days: 14

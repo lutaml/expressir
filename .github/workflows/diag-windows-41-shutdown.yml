@@ -23,7 +23,7 @@ on:
         required: false
         default: ""
       pins:
-        description: Dependency gems to pin before installing (name:version, comma separated; kept with --conservative)
+        description: Dependency gems to pin before installing (name:version, comma separated, oldest dependency first; installed with --conservative so newer versions are not pulled)
         required: false
         default: ""
 
@@ -47,7 +47,7 @@ jobs:
         run: |
           for pin in $(echo "$PINS" | tr ',' ' '); do
             if [ -n "$pin" ]; then
-              gem install "${pin%%:*}" -v "${pin#*:}" --no-document
+              gem install "${pin%%:*}" -v "${pin#*:}" --no-document --conservative
             fi
           done
           gem install expressir -v "${{ inputs.version }}" --no-document --conservative

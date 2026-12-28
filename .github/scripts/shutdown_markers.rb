@@ -27,4 +27,8 @@ deep = Expressir::Express::Parser.from_file(
   File.expand_path("../../spec/fixtures/stack_depth_gate.exp", __dir__),
 )
 puts "M5 deep=#{deep.schemas.first.id}"
+%w[expressir moxml lutaml parsanol leptris yeptris ffi].each do |gem_name|
+  spec = Gem.loaded_specs[gem_name]
+  puts "M5 #{gem_name}=#{spec&.version}"
+end
 puts "M6 done"

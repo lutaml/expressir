@@ -10,13 +10,5 @@ license = "MIT"
 # magnus 0.9.4 patched for Ruby 4.1's rb_len_t on 64-bit Windows
 # (expressir#945): ext/vendor/magnus/Cargo.toml has the detail. Drop both
 # once magnus ships the fix.
-#
-# parsanol 1.8.18 (the pin expressir-rs v0.1.86 carries) patched with
-# shutdown_parser_worker() (parsanol-rs#1106): on Ruby 4.1 Windows the
-# reusable parser worker's TLS destructor raced process teardown
-# (intermittent 0xC0000005 at exit). ext/expressir_core calls it from a
-# Ruby end proc. Drop this entry once expressir-rs rides a parsanol crate
-# with the fix.
 [patch.crates-io]
 magnus = { path = "ext/vendor/magnus" }
-parsanol = { path = "ext/vendor/parsanol" }

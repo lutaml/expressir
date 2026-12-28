@@ -22,6 +22,10 @@ on:
         description: Extra environment for every run (KEY=VALUE, comma separated)
         required: false
         default: ""
+      pins:
+        description: Dependency gems to pin before installing (name:version, comma separated; kept with --conservative)
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -38,8 +42,15 @@ jobs:
           ruby-version: "4.1"
       - name: Install the published gem
         shell: bash
+        env:
+          PINS: ${{ inputs.pins }}
         run: |
-          gem install expressir -v "${{ inputs.version }}" --no-document
+          for pin in $(echo "$PINS" | tr ',' ' '); do
+            if [ -n "$pin" ]; then
+              gem install "${pin%%:*}" -v "${pin#*:}" --no-document
+            fi
+          done
+          gem install expressir -v "${{ inputs.version }}" --no-document --conservative
           ruby -v
           gem list expressir parsanol leptris yeptris ffi 2>/dev/null || true
       - name: Enable WER LocalDumps for ruby.exe

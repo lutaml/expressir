@@ -18,10 +18,6 @@ on:
         description: Smoke runs per job
         required: false
         default: "150"
-      script:
-        description: Smoke script inside the repository
-        required: false
-        default: ".github/scripts/test_installed_gem.rb"
       env:
         description: Extra environment for every run (KEY=VALUE, comma separated)
         required: false
@@ -64,43 +60,29 @@ jobs:
           New-Item -ItemType Directory -Force D:\wer | Out-Null
           Get-Service WerSvc | Format-Table Name, Status
       - name: Run the smoke script until it faults at shutdown
-        shell: pwsh
+        shell: bash
         env:
           EXTRA_ENV: ${{ inputs.env }}
         run: |
-          $runs = [int]'${{ inputs.runs }}'
-          $script = '${{ inputs.script }}'
-          $extra = @{}
-          foreach ($pair in ($env:EXTRA_ENV -split ',')) {
-            if ($pair -match '^\s*([^=]+)=(.*)$') { $extra[$Matches[1].Trim()] = $Matches[2] }
-          }
-          $codes = @()
-          $faults = 0
-          for ($i = 1; $i -le $runs; $i++) {
-            $log = "D:\wer\run-$i.log"
-            $psi = @{ FilePath = 'ruby'; ArgumentList = @($script); RedirectStandardOutput = $log; RedirectStandardError = "$log.err"; Wait = $true; PassThru = $true }
-            if ($extra.Count -gt 0) { $psi.Environment = $extra }
-            $p = Start-Process @psi
-            $code = $p.ExitCode
-            $codes += $code
-            if ($code -ne 0) {
-              $faults++
-              $hex = '{0:X8}' -f ($code -band 0xFFFFFFFF)
-              $tail = (Get-Content $log -Tail 3 -ErrorAction SilentlyContinue) -join ' | '
-              $err = (Get-Content "$log.err" -Tail 3 -ErrorAction SilentlyContinue) -join ' | '
-              Write-Host "run $i exit=$code (0x$hex) last-out: $tail err: $err"
-              Remove-Item $log, "$log.err" -ErrorAction SilentlyContinue
-              Start-Sleep -Seconds 5
-              if ($faults -ge 5) { break }
-            } else {
-              Remove-Item $log, "$log.err" -ErrorAction SilentlyContinue
-            }
-          }
-          $distinct = ($codes | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ' '
-          Write-Host "runs=$($codes.Count) faults=$faults exit-codes: $distinct"
-          Write-Host "dumps:"
-          Get-ChildItem D:\wer -Filter *.dmp -ErrorAction SilentlyContinue | Format-Table Name, Length, LastWriteTime
-          "RUNS=$($codes.Count) FAULTS=$faults" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          set +e
+          n="${{ inputs.runs }}"
+          bad=0
+          for i in $(seq 1 "$n"); do
+            if [ -n "$EXTRA_ENV" ]; then
+              out=$(env "$EXTRA_ENV" ruby .github/scripts/shutdown_markers.rb 2>&1); c=$?
+            else
+              out=$(ruby .github/scripts/shutdown_markers.rb 2>&1); c=$?
+            fi
+            if [ "$c" != "0" ]; then
+              bad=$((bad+1))
+              echo "FAULT run=$i exit=$c last=$(echo "$out" | grep '^M' | tail -1)"
+              sleep 5
+              if [ "$bad" -ge 5 ]; then break; fi
+            fi
+          done
+          echo "runs=$i faults=$bad"
+          echo "dumps:"
+          ls -la "D:/wer" 2>/dev/null | grep -i '\.dmp' || true
       - name: Locate cdb
         id: cdb
         shell: pwsh

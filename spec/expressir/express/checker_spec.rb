@@ -367,6 +367,44 @@ RSpec.describe Expressir::Express::Checker do
     end
   end
 
+  describe "check-string-no-schema" do
+    it "flags 'SCHEMA.ITEM' strings whose schema prefix is unknown" do
+      result = check(
+        "a" => <<~EXP,
+          SCHEMA a;
+          ENTITY e;
+            x : STRING;
+          WHERE
+            wr1 : TYPEOF(x) <> 'UNKNOWN_SCHEMA.SOME_ENTITY';
+          END_ENTITY;
+          END_SCHEMA;
+        EXP
+      )
+      expect(result.warnings.map(&:id)).to include(:check_string_no_schema)
+    end
+
+    it "accepts 'SCHEMA.ITEM' strings whose schema prefix is known" do
+      result = check(
+        "a" => <<~EXP,
+          SCHEMA a;
+          USE FROM b (thing);
+          ENTITY e;
+            x : STRING;
+          WHERE
+            wr1 : TYPEOF(x) <> 'B.THING';
+          END_ENTITY;
+          END_SCHEMA;
+        EXP
+        "b" => <<~EXP,
+          SCHEMA b;
+          ENTITY thing; y : STRING; END_ENTITY;
+          END_SCHEMA;
+        EXP
+      )
+      expect(result.warnings.map(&:id)).not_to include(:check_string_no_schema)
+    end
+  end
+
   describe "check-string-no-entity" do
     it "flags 'SCHEMA.ITEM' strings whose item is not declared" do
       result = check(

@@ -45,6 +45,7 @@ cite their clause in the note message.
 | `check_self_schema_reference` | 2
 | `check_string_no_attribute` | 1
 | `check_string_no_entity` | 2
+| `check_string_no_schema` | 1
 | `check_string_reference` | 1
 | `check_subtype_cycle` | 1
 | `check_subtype_ref` | 1
@@ -58,4 +59,4 @@ cite their clause in the note message.
 | `qualified_attrib_group_not_found` | 1
 |===
 
-The catalog covers 41 note ids.
+The catalog covers 42 note ids.

@@ -35,7 +35,12 @@ bundle exec expressir-lsp
 
 == Incremental behaviour
 
-Changes reparse the document through the native/core parser path;
-identical text is a no-op and checker results are memoized per document
-set. Content-incremental parsing awaits an incremental API in the
-expressir-rs core.
+Changes reparse the document through the native/core parser path:
+when the extension exposes `Expressir::Core::IncrementalSession`
+(expressir#972; expressir-rs v2.5.25 with parsanol 1.8.34),
+`Expressir::Lsp::Document` diffs each edit to a byte span, applies it
+to the session, and hydrates the model from the returned wire
+(`Model::ExpFile.from_hash`); without the session API the full
+`from_exp` parse is the fallback. Identical text is a no-op and
+checker results are memoized per document set. End-to-end cold-open
+and edit-latency receipts are tracked in expressir#981.

@@ -7,7 +7,7 @@ require "json"
 # a P21 population with parity to the native path on the P21
 # conformance corpus (annexes E/H/I/J).
 #
-# The package is built from lutaml/expressir-rs (wasm-pack build
+# The package is built from expressir/expressir-rs (wasm-pack build
 # --target nodejs --release --out-dir <dir>); point EXPRESSIR_WASM_DIR
 # at it. Skipped when the build or a node runtime is absent — the
 # parity contract itself is asserted whenever the package is present.

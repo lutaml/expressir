@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "json"
+
 module Expressir
   module Lsp
     # An open document: source text, last good AST, and the LSP position
@@ -35,6 +37,8 @@ module Expressir
         @path = path || uri_path(uri)
         @text = text.to_s
         @parse_error = nil
+        @session = nil
+        @session_text = nil
         parse!
       end
 
@@ -184,13 +188,99 @@ module Expressir
       private
 
       def parse!
+        if Express::Core.incremental_session_available?
+          parse_incremental!
+        else
+          parse_fully!
+        end
+      end
+
+      def parse_fully!
         @file = Expressir::Express::Parser.from_exp(@text,
                                                     include_source: true)
+        parsed!
+      rescue StandardError => e
+        @parse_error = e
+      end
+
+      def parsed!
         @collector = nil
         @line_starts = nil
         @parse_error = nil
+      end
+
+      # The incremental lane (expressir-rs#254): the core session keeps
+      # the engine's memo cache across edits and returns the same
+      # attached + resolved wire a full core parse emits, which the
+      # model is hydrated from. Each update passes the engine the byte
+      # span in which the text changed since the session's source.
+      def parse_incremental!
+        wire =
+          if @session.nil?
+            @session = ::Expressir::Core::IncrementalSession.new(
+              @text, @path, false
+            )
+            @session.wire
+          else
+            offset, old_length, new_length = edit_span(@session_text, @text)
+            @session.apply_edit(offset, old_length, new_length, @text)
+          end
+        @session_text = @text
+        file = Model::ExpFile.from_hash(JSON.parse(wire))
+        if Array(file&.schemas).empty?
+          raise Expressir::SchemaNotFoundError,
+                "no schema found in (from string) (remark-only or empty input)"
+        end
+
+        file.wire_parents
+        Expressir::Express::Parser.finalize_wire_model(file, @text)
+        @file = file
+        parsed!
       rescue StandardError => e
+        @session_text = @text
         @parse_error = e
+      end
+
+      # The byte span one text becomes the other through: the common
+      # prefix and suffix are kept and the differing middle is the edit
+      # `[offset, old_length, new_length]` the session applies. Both ends
+      # sit on UTF-8 character boundaries of both texts; offsets are
+      # byte offsets into their binary copies.
+      def edit_span(old_text, new_text)
+        old_bytes = old_text.b
+        new_bytes = new_text.b
+        limit = [old_bytes.bytesize, new_bytes.bytesize].min
+        prefix = 0
+        prefix += 1 while prefix < limit &&
+            old_bytes.getbyte(prefix) == new_bytes.getbyte(prefix)
+        prefix = trim_prefix(old_text, new_text, prefix)
+
+        suffix_limit = limit - prefix
+        suffix = 0
+        suffix += 1 while suffix < suffix_limit &&
+            old_bytes.getbyte(old_bytes.bytesize - 1 - suffix) ==
+                new_bytes.getbyte(new_bytes.bytesize - 1 - suffix)
+        suffix = trim_suffix(old_text, new_text, suffix)
+
+        [prefix,
+         old_bytes.bytesize - prefix - suffix,
+         new_bytes.bytesize - prefix - suffix]
+      end
+
+      def trim_prefix(old_text, new_text, prefix)
+        prefix -= 1 while prefix.positive? &&
+            !(old_text.byteslice(0, prefix).valid_encoding? &&
+              new_text.byteslice(0, prefix).valid_encoding?)
+        prefix
+      end
+
+      def trim_suffix(old_text, new_text, suffix)
+        suffix -= 1 while suffix.positive? &&
+            !(old_text.byteslice(old_text.bytesize - suffix, suffix)
+                .valid_encoding? &&
+              new_text.byteslice(new_text.bytesize - suffix, suffix)
+                .valid_encoding?)
+        suffix
       end
 
       def position_index

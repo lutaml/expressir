@@ -85,4 +85,19 @@ RSpec.describe Expressir::Express::Core do
       expect(note.message).to be_a(String)
     end
   end
+
+  it "re-parses edits through the incremental session with the full-parse wire" do
+    skip "incremental session API unavailable" unless described_class.incremental_session_available?
+
+    source = "SCHEMA demo;\nENTITY point;\n  x : REAL;\nEND_ENTITY;\nEND_SCHEMA;\n"
+    session = Expressir::Core::IncrementalSession.new(source, "demo.exp", false)
+    expect(session.wire)
+      .to eq(Expressir::Core.parse_to_model_resolved_hash(source, "demo.exp", false))
+
+    edited = source.sub("x : REAL;", "x : INTEGER;")
+    wire = session.apply_edit(source.index("x : REAL;"), "x : REAL;".bytesize,
+                              "x : INTEGER;".bytesize, edited)
+    expect(wire)
+      .to eq(Expressir::Core.parse_to_model_resolved_hash(edited, "demo.exp", false))
+  end
 end

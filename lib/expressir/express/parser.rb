@@ -682,6 +682,16 @@ include_source: nil, root_path: nil, use_native: nil, &block)
         exp_file
       end
 
+      # The Ruby-side post-parse pass a wire-hydrated model still needs
+      # (the core wire carries remarks attached and references resolved —
+      # the same passes the core lanes run): the pre-SCHEMA remark header
+      # transfer from_exp performs. Used by the LSP incremental session
+      # (expressir-rs#254).
+      def self.finalize_wire_model(exp_file, source)
+        transfer_header_to_schema(exp_file, source)
+        exp_file
+      end
+
       # Transfer file-level untagged remarks that appear before the first
       # SCHEMA keyword to the first schema's +header+ attribute so they are
       # accessible via +schema.header+ and through Liquid drops.

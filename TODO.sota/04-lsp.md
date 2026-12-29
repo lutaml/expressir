@@ -66,10 +66,85 @@ hard part and it exists; this task wires it to a language server.
   the session API the `from_exp` full parse stays the fallback.
   Identical text is a no-op and checker results are memoized across
   requests for the same document set. End-to-end cold-open and edit
-  latency receipts on the Ruby Document/LSP path are tracked in
-  expressir#981.
+  latency receipts on the Ruby Document/LSP path are recorded below
+  (expressir#981).
 - Specs: `spec/expressir/lsp/document_spec.rb` (positions, UTF-16,
   tokens, symbols, parse-failure retention) and
   `spec/expressir/lsp/server_spec.rb` (capabilities, diagnostics,
   symbols, USE/alias definition, references, hover, cross-schema
   rename verified by SchemaCompare and Formatter) — 14 examples.
+
+### Latency receipts (expressir#981)
+
+`benchmark/lsp_latency.rb` measures the end-to-end Ruby Document/LSP
+path: `Document.new` cold open for one schema and for an SRL-scale
+schema set opened through `Workspace#open`, and `Document#update` for a
+small local edit (the byte-diff span the incremental session applies)
+and a full-replace update (whole-document text, as full-sync clients
+send). Samples record process CPU time (`CLOCK_PROCESS_CPUTIME_ID`)
+and wall time, best and median over N iterations after warmup; the
+receipt prints the active lane
+(`Expressir::Express::Core::NATIVE_AVAILABLE`,
+`Expressir::Express::Core.incremental_session_available?`) and the
+load average.
+
+Measured 2026-12-30 under `ruby -Ilib` (expressir 2.5.40 platform gem
+native extension + worktree `lib`; Ruby 4.0.7, arm64-darwin, 10 CPUs),
+native incremental-session lane (`NATIVE_AVAILABLE` true,
+`incremental_session_available?` true):
+
+[options="header"]
+|===
+| Benchmark | Files | Bytes | Best CPU | Median CPU | Best wall | Median wall
+
+| `Document.new` cold open, 186 KiB schema
+| 1 | 190,363 | 1.252 s | 1.281 s | 2.252 s | 2.437 s
+
+| `Workspace#open` cold open, SRL set
+| 140 | 2,475,524 | 25.709 s | 26.224 s | 30.263 s | 30.971 s
+
+| `Document#update` small byte-diff edit
+| 1 | 190,363 | 1.533 s | 1.540 s | 1.599 s | 1.670 s
+
+| `Document#update` full-replace edit
+| 1 | 190,363 | 1.534 s | 1.556 s | 1.784 s | 2.145 s
+|===
+
+- Schema:
+  `data/resources/geometric_model_schema/geometric_model_schema_annotated.exp`
+  — the 186 KiB `geometric_model_schema.exp` of the issue (the stepmod
+  tree keeps the annotated source at 190,363 bytes; the plain
+  `geometric_model_schema.exp` beside it is 28,319 bytes).
+- SRL set: all 141 `data/resources/<schema>/<schema>.exp` files
+  (2,480,263 bytes); 140 open cleanly, `quantities_and_units_schema.exp`
+  fails to parse and is skipped (timed set 2,475,524 bytes, 0.18 s CPU
+  per file).
+- Fallback lane (`EXPRESSIR_DISABLE_NATIVE=1`, `Document.new` and
+  `Document#update` through `Parser.from_exp`; same benchmark with
+  `ITERATIONS=2 SRL_ITERATIONS=2 EDIT_ITERATIONS=2`, load average 40.0
+  at start): cold open 0.926 s best / 0.940 s median CPU (1.73 s /
+  2.04 s wall); SRL set 35.596 s / 37.083 s (41.4 s / 47.4 s wall);
+  small byte-diff edit 0.864 s / 0.879 s; full-replace edit 0.877 s /
+  0.881 s. The pure-Ruby `from_exp` fallback is faster than the native
+  incremental-session lane on the single-document cold open and edits
+  (0.86–0.93 s vs 1.25–1.56 s CPU) and 1.4× slower on the SRL set
+  (35.6 s vs 25.7 s): the native lane's wire →
+  `Model::ExpFile.from_hash` hydration costs more than it saves on
+  one document, which is the first thing to attack before incremental
+  edits pay off.
+- Load: shared box, 1-minute load average 48.6 at process start, 125.1
+  when the benchmark loop began (the row printed in the receipt), 224.6
+  at process exit (other sessions); best-of-N process CPU time is the
+  load-immune comparison, wall time is inflated by that contention.
+
+Targets (process CPU seconds, this box):
+- Single 186 KiB cold open ≤ 1.5 s: met (1.25 s; ~7.5× faster than the
+  issue's ~9.4 s Ruby-path baseline).
+- SRL-scale set (140 files, 2.5 MB) workspace open ≤ 30 s (≤ 0.2 s per
+  file): met (25.7 s; 0.18 s per file).
+- Interactive edit ≤ 1.0 s: not met on the native incremental-session
+  lane (1.53–1.56 s); met on the Ruby `from_exp` fallback (0.86–0.88 s).
+  The session's `apply_edit` costs about a cold parse on EXPRESS today
+  (small and full-replace edits measure the same), so the byte-diff
+  path is not yet cheaper than a full parse; incremental edit speed-up
+  remains the expressir-rs core follow-up.

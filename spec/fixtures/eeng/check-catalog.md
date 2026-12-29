@@ -17,8 +17,8 @@ land here with a coverage decision before its release ships.
 | check-unresolved-ref | interface resource / reference not found | ✅ `check_unresolved_ref` (aggregate) |
 | check-select-extended-type | select extending non-select | ✅ `check_select_extended_type` |
 | check-enumeration-extended-type | enum extending non-enum | ✅ `check_enumeration_extended_type` |
-| check-self-schema-reference | self-qualified string literals (#125) | ✅ superset of check-string-no-schema |
-| check-string-no-schema | string references unknown SCHEMA | ◐ covered for self-qualified literals by `check_self_schema_reference`; a foreign-unknown prefix is not flagged |
+| check-self-schema-reference | self-qualified string literals (#125) | ✅ `check_self_schema_reference` |
+| check-string-no-schema | string references unknown SCHEMA | ✅ `check_string_no_schema` |
 | check-subtypeof-invalid | SUBTYPE OF target invalid as supertype | ✅ `check_subtypeof_invalid` |
 | check-supertype-ref | SUPERTYPE OF expression references invalid entity | ✅ `check_supertype_ref` |
 | check-select-named-type | select references a non-named (constructed) type | ✅ `check_select_named_type` |

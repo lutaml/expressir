@@ -1563,12 +1563,12 @@ module Expressir
         end
       end
 
-      # eeng check-string-reference / check-string-no-entity /
-      # check-string-no-attribute: string literals in the reference
-      # shape 'SCHEMA.ITEM[.ATTRIBUTE]' must name a schema known in
-      # the repository and an item (and attribute) declared in it; any
-      # other literal must use only the reference character set
-      # (A-Z, 0-9, '_' and '.').
+      # eeng check-string-reference / check-string-no-schema /
+      # check-string-no-entity / check-string-no-attribute: string
+      # literals in the reference shape 'SCHEMA.ITEM[.ATTRIBUTE]' must
+      # name a schema known in the repository and an item (and
+      # attribute) declared in it; any other literal must use only the
+      # reference character set (A-Z, 0-9, '_' and '.').
       def check_string_references(schema)
         known = @by_name
         each_string(schema) do |literal, value|
@@ -1583,7 +1583,12 @@ module Expressir
 
           schema_id = parts[0].safe_downcase
           target = known[schema_id]&.find { |s| s.id.safe_downcase == schema_id }
-          next unless target
+          unless target
+            note!(:check_string_no_schema, :warning, schema,
+                  "string '#{value}' references schema '#{parts[0]}' " \
+                  "which is not declared in the repository", literal)
+            next
+          end
 
           if parts.length == 2
             item_id = parts[1].safe_downcase

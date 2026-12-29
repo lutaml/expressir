@@ -707,7 +707,7 @@ link:../guides/cli/benchmark-performance.html[Benchmark and optimize]
 
 === Bibliography
 
-* https://github.com/parsanon/parsanon-ruby[Parsanol] - High-performance PEG parser for Ruby
+* https://github.com/parsanol/parsanol-ruby[Parsanol] - High-performance PEG parser for Ruby
 * https://en.wikipedia.org/wiki/Parsing_expression_grammar[PEG on Wikipedia] - Understanding PEG parsers
 * link:express-language.html[EXPRESS Language] - Understanding what is being parsed
 * link:data-model.html[Data Model] - Understanding the parsing result

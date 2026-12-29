@@ -55,14 +55,19 @@ hard part and it exists; this task wires it to a language server.
   item and usages written with the original name change.
 - Part 4 (hover): `Express::PrettyFormatter` excerpt in a markdown
   `express` code fence (remarks included by the formatter).
-- Part 5 (incremental): changes reparse through the native/core parser
-  path; identical text is a no-op and checker results are memoized
-  across requests for the same document set. There is no incremental
-  parse API in the expressir-rs core to call, so true content-
-  incremental reparse remains a measured gap: cold open of the 186 KB
-  geometric_model_schema on this loaded box takes ~9.4 s (document
-  parse) and ~0.03 s for the symbol index. Recorded for an
-  expressir-rs incremental API when it exists; semantics stay Ruby.
+- Part 5 (incremental): document-open and edits parse through the
+  core incremental session when the extension exposes it
+  (`Expressir::Core::IncrementalSession`, wired in expressir#972;
+  ext pinned to expressir-rs v2.5.25, carrying parsanol 1.8.34):
+  the session wraps the expressir-rs `IncrementalSession`, each
+  update passes the changed byte span via `apply_edit`, and the
+  returned wire hydrates the model through
+  `Model::ExpFile.from_hash` + `Parser.finalize_wire_model`. Without
+  the session API the `from_exp` full parse stays the fallback.
+  Identical text is a no-op and checker results are memoized across
+  requests for the same document set. End-to-end cold-open and edit
+  latency receipts on the Ruby Document/LSP path are tracked in
+  expressir#981.
 - Specs: `spec/expressir/lsp/document_spec.rb` (positions, UTF-16,
   tokens, symbols, parse-failure retention) and
   `spec/expressir/lsp/server_spec.rb` (capabilities, diagnostics,

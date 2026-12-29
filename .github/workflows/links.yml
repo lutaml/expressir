@@ -51,11 +51,23 @@ jobs:
         env:
           JEKYLL_ENV: production
 
+      # The built pages carry root-relative links with the Jekyll baseurl
+      # (`/expressir/...`, docs/_config.yml) while the files live at
+      # docs/_site/<path>. lychee resolves a root-relative link by prefixing
+      # --root-dir to it, so expose the baseurl as an `expressir` entry in a
+      # small root directory pointing at the built site (a symlink inside
+      # docs/_site itself would make the input glob recurse through it).
+      - name: Map the Jekyll baseurl for lychee's root-dir
+        run: |
+          mkdir -p "$RUNNER_TEMP/site-root"
+          ln -s "$GITHUB_WORKSPACE/docs/_site" "$RUNNER_TEMP/site-root/expressir"
+
       - name: Check links with lychee
         uses: lycheeverse/lychee-action@v2
         with:
           args: |
             --config docs/lychee.toml
+            --root-dir ${{ runner.temp }}/site-root
             --verbose
             --no-progress
             --format markdown

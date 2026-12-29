@@ -22,9 +22,14 @@ uncovered rule. Audited outcome:
 - G.1.10 — was absent; **implemented** (`add_provenance_remark!`):
   all-or-none provenance remark on the longform schema with
   schema + schema_version_id lines.
-- Still open (recorded in annex-g-rules.md): G.1.6
-  dependently-instantiable RULE/FUNCTION synthesis (eeng ✖; annex is
-  the contract) and the G.1.9 prune-depth notes.
+- G.1.6 — **implemented**: `Shtolo` synthesizes the Annex G
+  `RULE validate_dependently_instantiable_entity_data_types` +
+  `FUNCTION dependently_instantiated` pair for REFERENCE entities
+  (`dependently_instantiated`, `lib/expressir/express/shtolo.rb`),
+  asserted in `shtolo_annex_g_rule_audit_spec.rb` and recorded as
+  pass in `annex-g-rules.md` (eeng ✖; the annex is the contract).
+- Remaining notes (recorded in annex-g-rules.md): the G.1.9
+  prune-depth notes.
 
 Fixture note: `EXTENSIBLE_ENUMERATION` as a single composite keyword
 is not in the grammar and not in the corpus — the corpus writes

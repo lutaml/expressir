@@ -30,6 +30,16 @@ module Expressir
         Model::Declarations::Variable => 13,  # Variable
       }.freeze
 
+      # Declaration node classes that open a lexical scope.
+      SCOPE_CLASSES = [
+        Model::Declarations::Schema,
+        Model::Declarations::Entity,
+        Model::Declarations::Type,
+        Model::Declarations::Function,
+        Model::Declarations::Procedure,
+        Model::Declarations::Rule,
+      ].freeze
+
       attr_reader :uri, :path, :text, :file, :parse_error
 
       def initialize(uri:, text:, path: nil)
@@ -48,6 +58,29 @@ module Expressir
 
         @text = text
         parse!
+      end
+
+      # Apply a sequence of LSP contentChanges to the document text and
+      # return the resulting text. A change with a range splices its text
+      # over the UTF-16 range of the evolving text, so later changes see
+      # the result of earlier ones; a change without a range replaces the
+      # whole document (full-sync clients).
+      def apply_content_changes(changes)
+        Array(changes).reduce(@text) do |current, change|
+          replacement = change["text"].to_s
+          range = change["range"]
+          next replacement unless range
+
+          start_byte = byte_offset_in(current, range.dig("start", "line"),
+                                      range.dig("start", "character"))
+          end_byte = byte_offset_in(current, range.dig("end", "line"),
+                                    range.dig("end", "character"))
+          next current unless start_byte && end_byte
+
+          start_byte, end_byte = end_byte, start_byte if start_byte > end_byte
+          current.byteslice(0, start_byte).to_s + replacement +
+            current.byteslice(end_byte, current.bytesize - end_byte).to_s
+        end
       end
 
       def schemas
@@ -113,6 +146,11 @@ module Expressir
         end
       end
 
+      # Every model node in the parsed tree, in visit order.
+      def all_nodes
+        collector.nodes
+      end
+
       def token_at(position)
         byte = byte_offset(position["line"], position["character"])
         return nil unless byte
@@ -159,7 +197,7 @@ module Expressir
         if node.respond_to?(:id) && node.id
           window = text.byteslice(offset, NAME_WINDOW).to_s
           match = /\b#{Regexp.escape(node.id.to_s)}\b/i.match(window)
-          return offset + match.begin(0) if match
+          return offset + match.pre_match.bytesize if match
         end
         offset
       end
@@ -170,13 +208,51 @@ module Expressir
         { "start" => position(start_byte), "end" => position(end_byte) }
       end
 
+      # Line-keyed node index over the parsed model, shared by LSP
+      # features that need enclosing scopes or spans.
+      def position_index
+        Express::NodePositionIndex.new(@file, Express::LineMap.new(@text.b))
+      end
+
+      # Scope-capable declaration nodes enclosing the byte offset,
+      # innermost first. `entries` optionally supplies a precomputed
+      # position-index node list to avoid rebuilding the index per query.
+      def enclosing_scopes(byte, entries: nil)
+        return [] unless @file
+
+        line = position(byte)["line"] + 1
+        source = entries || position_index.nodes
+        scopes = source.filter_map do |entry|
+          node = entry[:node]
+          next unless SCOPE_CLASSES.any? { |klass| node.is_a?(klass) }
+          next unless entry[:line] && entry[:end_line]
+          next unless line.between?(entry[:line], entry[:end_line])
+          next if entry[:position] && entry[:position] > byte
+
+          node
+        end
+        scopes.uniq.sort_by { |node| -depth(node) }
+      end
+
       def byte_offset(line, character)
-        start = line_starts[line]
-        return nil unless start
+        byte_offset_in(@text, line, character)
+      end
+
+      private
+
+      def byte_offset_in(source, line, character)
+        return nil if line.nil? || character.nil?
+
+        starts = line_starts_for(source)
+        line = starts.length - 1 if line >= starts.length
+        line = 0 if line.negative?
+        character = 0 if character.negative?
+        start = starts[line]
 
         byte = start
         units = 0
-        text.byteslice(start, line_end_byte(line) - start).to_s.each_char do |char|
+        source.byteslice(start, line_end_byte_for(source, starts, line) - start)
+          .to_s.each_char do |char|
           break if units >= character
 
           units += utf16_code_units(char)
@@ -184,8 +260,6 @@ module Expressir
         end
         byte
       end
-
-      private
 
       def parse!
         if Express::Core.incremental_session_available?
@@ -283,12 +357,18 @@ module Expressir
         suffix
       end
 
-      def position_index
-        Express::NodePositionIndex.new(@file, Express::LineMap.new(@text.b))
-      end
-
       def nodes_of_type(type)
         collector.nodes.grep(type)
+      end
+
+      def depth(node)
+        count = 0
+        current = node
+        while current
+          count += 1
+          current = current.parent
+        end
+        count
       end
 
       def collector
@@ -310,21 +390,27 @@ module Expressir
       end
 
       def line_starts
-        @line_starts ||= begin
-          bytes = @text.b
-          starts = [0]
-          index = 0
-          while (index = bytes.index("\n", index))
-            starts << (index + 1)
-            index += 1
-          end
-          starts
+        @line_starts ||= line_starts_for(@text)
+      end
+
+      def line_starts_for(source)
+        bytes = source.b
+        starts = [0]
+        index = 0
+        while (index = bytes.index("\n", index))
+          starts << (index + 1)
+          index += 1
         end
+        starts
       end
 
       def line_end_byte(line)
-        following = line_starts[line + 1]
-        following ? following - 1 : @text.bytesize
+        line_end_byte_for(@text, line_starts, line)
+      end
+
+      def line_end_byte_for(source, starts, line)
+        following = starts[line + 1]
+        following ? following - 1 : source.bytesize
       end
 
       def utf16_length(string)

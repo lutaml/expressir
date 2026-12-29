@@ -7,6 +7,7 @@ module Expressir
     # and rename computation.
     class Workspace
       SEVERITIES = { error: 1, warning: 2, info: 3, hint: 4 }.freeze
+      COMMENT_KINDS = %i[line_comment block_comment].freeze
 
       attr_reader :documents
 
@@ -78,6 +79,32 @@ module Expressir
         nil
       end
 
+      # Whole-document formatting through PrettyFormatter, as the single
+      # TextEdit replacing the full document range. The CLI provenance
+      # header is omitted so editor formatting owns the source text.
+      # Returns nil for an unknown or unparseable document.
+      def formatting(uri, options = {})
+        document = @documents[uri]
+        return nil unless document
+        return nil if document.parse_error
+
+        indent = formatting_indent(options)
+        text = Express::PrettyFormatter.new(indent: indent, provenance: false)
+          .format(document.file)
+        return nil if text.nil? || text.empty?
+
+        text = indent_with_tabs(text, indent) if options["insertSpaces"] == false
+        [{
+          "range" => {
+            "start" => { "line" => 0, "character" => 0 },
+            "end" => document.position(document.text.bytesize),
+          },
+          "newText" => text,
+        }]
+      rescue StandardError
+        nil
+      end
+
       def prepare_rename(uri, position)
         target = target_at(uri, position)
         return nil unless target
@@ -99,7 +126,226 @@ module Expressir
         { "changes" => edits }
       end
 
+      # Scope-aware completion candidates at an LSP position.
+      def completions(uri, position)
+        document = @documents[uri]
+        return [] unless document
+
+        Completion.new(self, document).at(position)
+      end
+
+      # Semantic token data for a document, from its model and text.
+      def semantic_tokens(uri)
+        document = @documents[uri]
+        return nil unless document
+
+        SemanticTokens.new(self, document).result
+      end
+
+      # Occurrences of the symbol at the position within the document:
+      # the declaration (kind 3) and its references (kind 2).
+      def document_highlights(uri, position)
+        document = @documents[uri]
+        return [] unless document
+
+        target = target_at(uri, position)
+        return [] unless target
+
+        declaration = target[:node]
+        name = declaration.id.to_s
+        highlights = document.declaration_nodes.filter_map do |node|
+          next unless node.id.to_s.casecmp?(name)
+          next unless same_declaration?(node, declaration)
+
+          { "range" => document.range_for(node), "kind" => 3 }
+        end
+        document.reference_nodes.each do |reference|
+          next unless reference.id.to_s.casecmp?(name)
+
+          resolved = resolve_reference(document, reference)
+          next unless resolved &&
+            same_declaration?(resolved[:node], declaration)
+
+          highlights << { "range" => document.range_for(reference),
+                          "kind" => 2 }
+        end
+        highlights.uniq do |highlight|
+          start = highlight["range"]["start"]
+          [start["line"], start["character"], highlight["kind"]]
+        end
+      end
+
+      # Folding ranges for schema/declaration scopes and remark blocks.
+      def folding_ranges(uri)
+        document = @documents[uri]
+        return [] unless document
+
+        ranges = scope_folding_ranges(document) +
+          comment_folding_ranges(document)
+        ranges
+          .uniq { |range| [range["startLine"], range["endLine"], range["kind"]] }
+          .sort_by { |range| [range["startLine"], range["endLine"]] }
+      end
+
+      # Symbols across the open documents, optionally filtered by a
+      # case-insensitive name substring.
+      def workspace_symbols(query = "")
+        needle = query.to_s.downcase
+        @documents.each_value.flat_map do |document|
+          document.symbols.filter_map do |symbol|
+            name = symbol["name"].to_s
+            next if !needle.empty? && !name.downcase.include?(needle)
+
+            {
+              "name" => name,
+              "kind" => symbol["kind"],
+              "location" => {
+                "uri" => document.uri,
+                "range" => symbol["selectionRange"],
+              },
+            }
+          end
+        end
+      end
+
+      # Resolves a reference node to its declaration, either within its own
+      # document or through the open documents' interface ladders. Shared
+      # with the LSP feature helpers (completion, semantic tokens).
+      def resolve_reference(document, node)
+        schema = schema_of(node)
+        return nil unless schema
+
+        local = node.find(node.id)
+        if local
+          target_doc = document_for_node(local) || document
+          return { doc: target_doc, node: local }
+        end
+
+        resolve_interface(schema, node.id)
+      rescue StandardError
+        nil
+      end
+
+      # Finds a declaration visible through the schema's USE/REFERENCE
+      # interfaces in the open documents. Shared with the LSP feature
+      # helpers (semantic tokens).
+      def resolve_interface(schema, name)
+        Array(schema.interfaces).each do |interface|
+          interface_schema = schema_by_id(interface.schema&.id)
+          next unless interface_schema
+
+          items = Array(interface.items)
+          if items.empty?
+            node = interface_schema[:schema].find(name)
+            return { doc: interface_schema[:doc], node: node } if node
+          else
+            items.each do |item|
+              local_name = item.id || item.ref&.id
+              next unless local_name.to_s.casecmp?(name.to_s)
+
+              node = interface_schema[:schema].find(item.ref&.id)
+              return { doc: interface_schema[:doc], node: node } if node
+            end
+          end
+        end
+        nil
+      end
+
+      # Finds an open document that defines the schema named `id`.
+      # Shared with the LSP feature helpers (completion).
+      def schema_by_id(id)
+        return nil unless id
+
+        @documents.each_value do |document|
+          document.schemas.each do |schema|
+            next unless schema.id.to_s.casecmp?(id.to_s)
+
+            return { doc: document, schema: schema }
+          end
+        end
+        nil
+      end
+
       private
+
+      def formatting_indent(options)
+        size = options.is_a?(Hash) ? options["tabSize"] : nil
+        size.is_a?(Integer) && size.positive? ? size : 4
+      end
+
+      def indent_with_tabs(text, width)
+        text.lines.map do |line|
+          leading = line[/\A */]
+          next line if leading.empty?
+
+          tabs, spaces = leading.length.divmod(width)
+          "#{"\t" * tabs}#{' ' * spaces}#{line[leading.length..]}"
+        end.join
+      end
+
+      def scope_folding_ranges(document)
+        document.position_index.nodes.filter_map do |entry|
+          node = entry[:node]
+          next unless Document::SCOPE_CLASSES.any? { |klass| node.is_a?(klass) }
+
+          start_line = entry[:line]
+          end_line = entry[:end_line]
+          next unless start_line && end_line && end_line > start_line
+
+          { "startLine" => start_line - 1, "endLine" => end_line - 1,
+            "kind" => "region" }
+        end
+      end
+
+      def comment_folding_ranges(document)
+        ranges = []
+        standalone = {}
+        SourceScanner.new(document.text).spans.each do |span|
+          next unless COMMENT_KINDS.include?(span.kind)
+
+          start_line = document.position(span.start_byte)["line"]
+          end_line = document.position(span.end_byte)["line"]
+          if end_line > start_line
+            ranges << { "startLine" => start_line, "endLine" => end_line,
+                        "kind" => "comment" }
+          elsif span.kind == :line_comment &&
+              standalone_comment?(document, span, start_line)
+            standalone[start_line] = true
+          end
+        end
+        ranges.concat(line_comment_runs(standalone))
+      end
+
+      def standalone_comment?(document, span, line)
+        line_start = document.byte_offset(line, 0)
+        return false unless line_start
+
+        document.text.byteslice(line_start, span.start_byte - line_start)
+          .to_s.strip.empty?
+      end
+
+      def line_comment_runs(standalone)
+        ranges = []
+        start_line = nil
+        previous = nil
+        standalone.keys.sort.each do |line|
+          if previous && line != previous + 1
+            ranges << comment_run_range(start_line, previous)
+            start_line = line
+          end
+          start_line ||= line
+          previous = line
+        end
+        ranges << comment_run_range(start_line, previous)
+        ranges.compact
+      end
+
+      def comment_run_range(start_line, end_line)
+        return nil unless start_line && end_line && end_line > start_line
+
+        { "startLine" => start_line, "endLine" => end_line,
+          "kind" => "comment" }
+      end
 
       def checker_notes
         key = @documents.each_value.map { |doc| doc.text.hash }
@@ -191,56 +437,6 @@ module Expressir
 
         resolved = resolve_reference(document, reference)
         resolved && { doc: resolved[:doc], node: resolved[:node], token: token }
-      end
-
-      def resolve_reference(document, node)
-        schema = schema_of(node)
-        return nil unless schema
-
-        local = node.find(node.id)
-        if local
-          target_doc = document_for_node(local) || document
-          return { doc: target_doc, node: local }
-        end
-
-        resolve_interface(schema, node.id)
-      rescue StandardError
-        nil
-      end
-
-      def resolve_interface(schema, name)
-        Array(schema.interfaces).each do |interface|
-          interface_schema = schema_by_id(interface.schema&.id)
-          next unless interface_schema
-
-          items = Array(interface.items)
-          if items.empty?
-            node = interface_schema[:schema].find(name)
-            return { doc: interface_schema[:doc], node: node } if node
-          else
-            items.each do |item|
-              local_name = item.id || item.ref&.id
-              next unless local_name.to_s.casecmp?(name.to_s)
-
-              node = interface_schema[:schema].find(item.ref&.id)
-              return { doc: interface_schema[:doc], node: node } if node
-            end
-          end
-        end
-        nil
-      end
-
-      def schema_by_id(id)
-        return nil unless id
-
-        @documents.each_value do |document|
-          document.schemas.each do |schema|
-            next unless schema.id.to_s.casecmp?(id.to_s)
-
-            return { doc: document, schema: schema }
-          end
-        end
-        nil
       end
 
       def document_for_node(node)

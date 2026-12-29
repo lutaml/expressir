@@ -54,6 +54,26 @@ module Expressir
                            ))
         when "textDocument/hover"
           respond(message, @workspace.hover(uri_of(message), position_of(message)))
+        when "textDocument/formatting"
+          respond(message, @workspace.formatting(
+                             uri_of(message),
+                             message.dig("params", "options") || {},
+                           ))
+        when "textDocument/completion"
+          respond(message, @workspace.completions(uri_of(message),
+                                                  position_of(message)))
+        when "textDocument/semanticTokens/full"
+          respond(message, @workspace.semantic_tokens(uri_of(message)))
+        when "textDocument/documentHighlight"
+          respond(message, @workspace.document_highlights(
+                             uri_of(message), position_of(message)
+                           ))
+        when "textDocument/foldingRange"
+          respond(message, @workspace.folding_ranges(uri_of(message)))
+        when "workspace/symbol"
+          respond(message, @workspace.workspace_symbols(
+                             message.dig("params", "query").to_s,
+                           ))
         when "textDocument/prepareRename"
           respond(message, @workspace.prepare_rename(uri_of(message), position_of(message)))
         when "textDocument/rename"
@@ -74,13 +94,28 @@ module Expressir
             "positionEncoding" => SUPPORTED_CHARACTERS,
             "textDocumentSync" => {
               "openClose" => true,
-              "change" => 1,
+              "change" => 2,
               "save" => { "includeText" => false },
             },
             "documentSymbolProvider" => true,
             "definitionProvider" => true,
             "referencesProvider" => true,
             "hoverProvider" => true,
+            "documentFormattingProvider" => true,
+            "completionProvider" => {
+              "triggerCharacters" => [".", "\\"],
+              "resolveProvider" => false,
+            },
+            "semanticTokensProvider" => {
+              "legend" => {
+                "tokenTypes" => SemanticTokens::TOKEN_TYPES,
+                "tokenModifiers" => SemanticTokens::TOKEN_MODIFIERS,
+              },
+              "full" => true,
+            },
+            "documentHighlightProvider" => true,
+            "foldingRangeProvider" => true,
+            "workspaceSymbolProvider" => true,
             "renameProvider" => { "prepareProvider" => true },
           },
           "serverInfo" => {
@@ -99,9 +134,22 @@ module Expressir
 
       def did_change(params)
         uri = params.dig("textDocument", "uri")
-        change = Array(params["contentChanges"]).last || {}
-        @workspace.change(uri: uri, text: change.fetch("text", ""))
+        changes = Array(params["contentChanges"])
+        document = @workspace.document(uri)
+        text = if document
+                 document.apply_content_changes(changes)
+               else
+                 full_change_text(changes)
+               end
+        @workspace.change(uri: uri, text: text)
         publish_diagnostics(uri)
+      end
+
+      # A ranged change for an unopened document has no base text to
+      # splice into; the last full-text change is the only usable payload.
+      def full_change_text(changes)
+        change = changes.reverse.find { |item| !item.key?("range") }
+        change ? change.fetch("text", "").to_s : ""
       end
 
       def did_save(params)

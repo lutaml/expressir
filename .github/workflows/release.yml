@@ -137,9 +137,8 @@ jobs:
 
       # The cross ruby set (expressir#930, expressir#945): every platform
       # builds the 4.1.0 binary. Ruby 4.1 makes rb_len_t 64-bit on 64-bit
-      # Windows (NEWS Feature #22400), where long stays 32-bit; the vendored
-      # magnus carries the rb_len_t fix (ext/vendor/magnus, applied through
-      # [patch.crates-io] in Cargo.toml), so mingw-ucrt builds 4.1.0 too and
+      # Windows (NEWS Feature #22400), where long stays 32-bit; magnus 0.9.5
+      # carries the rb_len_t fix, so mingw-ucrt builds 4.1.0 too and
       # the Windows platform gems admit Ruby 4.1 (their required_ruby_version
       # moves to `< 4.2.dev`) instead of falling back to the source gem.
       - name: Name the cross ruby set

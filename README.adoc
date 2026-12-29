@@ -378,10 +378,9 @@ newest x64-mingw32 Ruby is 3.0, below the gem's Ruby >= 3.2 floor) and the
 resolves the prebuilt gem instead of compiling the extension. The Ruby 4.1
 binaries are cross-built on the rake-compiler-dock 1.13.0 base, whose 4.1
 cross ruby is Ruby 4.1.0 final (expressir#930). Ruby 4.1 makes `rb_len_t`
-64-bit on 64-bit Windows, where `long` stays 32-bit, and magnus 0.9 does not
-compile against that ABI — the gem vendors magnus 0.9.4 with the `rb_len_t`
-fix (`ext/vendor/magnus`, applied through a `[patch.crates-io]` entry in
-`Cargo.toml`) until magnus ships it (expressir#945). The
+64-bit on 64-bit Windows, where `long` stays 32-bit; magnus 0.9.5 carries the
+`rb_len_t` fix (expressir#945), so the extension builds against magnus 0.9.5
+from crates.io with no vendored patch. The
 `release` workflow follows the parsanol full
 cross-gem convention: `oxidize-rb/actions/fetch-ci-data` for the platform
 matrix, `oxidize-rb/actions/cross-gem` for the builds, smoke installs on

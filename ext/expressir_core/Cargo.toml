@@ -21,14 +21,15 @@ magnus = { version = "0.9.5" }
 rb-sys = { version = "0.9.130", default-features = false, features = ["bindgen-rbimpls", "bindgen-deprecated-types", "stable-api", "stable-api-compiled-fallback"] }
 # Pinned core release (M1, TODO.parity-ee/19): the ext never floats
 # main — bump the tag per expressir release, alongside the validation
-# run that pins it. v2.5.24 is the first release carrying
-# IncrementalSession (expressir-rs#254).
-expressir = { git = "https://github.com/expressir/expressir-rs", tag = "v2.5.24" }
-# The same parsanol the expressir crate pins (=1.8.27, parsanol-rs#1108):
+# run that pins it. v2.5.25 carries IncrementalSession (expressir-rs#254)
+# and parsanol 1.8.34 (parsanol-rs#1150: session parsers keep the
+# parse_fresh failure rollback off).
+expressir = { git = "https://github.com/expressir/expressir-rs", tag = "v2.5.25" }
+# The same parsanol the expressir crate pins (=1.8.34, parsanol-rs#1108):
 # the Ruby end proc registered in init calls
 # parsanol::shutdown_parser_worker() to join the reusable parser worker
 # before process teardown (parsanol-rs#1106).
-parsanol = "=1.8.27"
+parsanol = "=1.8.34"
 serde_json = "1.0"
 
 

@@ -3,6 +3,8 @@ module Expressir
     # Pretty formatter for EXPRESS schemas following ELF specification
     # @see https://www.express-language-foundation.org/pretty-print-spec/
     class PrettyFormatter < Formatter
+      autoload :LineWrapper, "#{__dir__}/pretty_formatter/line_wrapper"
+
       # Configuration class for MECE parameter management
       # Follows the hierarchy: Options > ENV > Defaults
       class Configuration
@@ -62,7 +64,9 @@ module Expressir
       # Initialize PrettyFormatter with options
       # @param options [Hash] Formatting options
       # @option options [Integer] :indent Number of spaces per indentation level (default: 4)
-      # @option options [Integer, nil] :line_length Maximum line length (default: nil)
+      # @option options [Integer, nil] :line_length Maximum line length
+      #   (default: nil). When set, long lines are wrapped at whitespace
+      #   between tokens; string literals are never split.
       # @option options [Boolean] :insert_newline Insert newlines for readability (default: true)
       # @option options [Boolean] :insert_space Insert spaces for readability (default: true)
       # @option options [Boolean] :provenance Include provenance information (default: true)
@@ -74,6 +78,7 @@ module Expressir
       #   form of the pretty face (#734)
       def initialize(options = {})
         @config = Configuration.new(options)
+        @format_depth = 0
         super(no_remarks: options.fetch(:no_remarks, false),
               keep_untagged_remarks: options.fetch(:keep_untagged_remarks,
                                                    false))
@@ -88,6 +93,29 @@ module Expressir
         indent_str = " " * @config.indent
         str.split("\n").map { |x| "#{indent_str}#{x}" }.join("\n")
       end
+
+      # Format a node, wrapping the top-level output to the configured
+      # line length when one is set. Nested calls build fragments that the
+      # parent lays out, so only the outermost call wraps.
+      # @param node [Model::ModelElement] Node to format
+      # @return [String] Formatted output
+      def format(node)
+        outermost = @format_depth.zero?
+        @format_depth += 1
+        result = super
+        outermost ? wrap_line_length(result) : result
+      ensure
+        @format_depth -= 1
+      end
+
+      def wrap_line_length(text)
+        length = @config.line_length
+        return text unless text.is_a?(String) && length.is_a?(Integer) &&
+          length.positive?
+
+        LineWrapper.new(line_length: length, indent: @config.indent).wrap(text)
+      end
+      private :wrap_line_length
 
       # Format inline tail remark
       # @param node [Model::ModelElement] Node with potential tail remark

@@ -474,7 +474,7 @@ The PrettyFormatter supports several configuration options to customize the outp
 ----
 formatter = Expressir::Express::PrettyFormatter.new(
   indent: 4,                    # Spaces per indentation level (default: 4)
-  line_length: 80,              # Maximum line length (default: nil)
+  line_length: 80,              # Wrap long lines at this length (default: nil)
   provenance: true,             # Include provenance info (default: true)
   provenance_name: "MyTool",    # Tool name (default: "Expressir")
   provenance_version: "1.0.0",  # Tool version (default: Expressir::VERSION)
@@ -494,7 +494,7 @@ formatter = Expressir::Express::PrettyFormatter.new(
 | `line_length`
 | Integer or nil
 | `nil`
-| Maximum line length (not yet enforced)
+| Maximum line length; wraps long lines at whitespace between tokens when set (off when `nil`)
 
 | `provenance`
 | Boolean
@@ -597,6 +597,15 @@ to match project coding standards.
 Preamble support:: Preserves and formats source-level remarks that appear before
 the first SCHEMA declaration.
 
+Line length enforcement:: When `line_length` is set, lines longer than the limit
+are wrapped at whitespace between tokens (declarations and statements are never
+re-tokenized, and string literals are never split). Continuation lines are
+indented one further level. Standalone block remarks at the left margin are also
+wrapped; `--` line comments, indented remarks, and lines carrying a trailing
+remark are left intact so that remarks keep their placement, and single tokens
+longer than the limit are not broken. The output remains parseable and
+idempotent; the default `nil` leaves the formatting unchanged.
+
 ==== Comparison with standard Formatter
 
 [options="header"]
@@ -621,7 +630,7 @@ the first SCHEMA declaration.
 
 | Line length enforcement
 | No
-| Planned (not yet implemented)
+| Yes (when `line_length` is set)
 
 | ELF compliant
 | No

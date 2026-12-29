@@ -22,3 +22,30 @@
   publishes the JSON for committing.
 - Specs: `spec/expressir/scoreboard_spec.rb` (harness rows, table
   rendering, gate logic).
+
+## Baseline refresh (2026-12-30, expressir#983)
+
+`scoreboard-baseline.json` re-measured on current main (`702339ce`) —
+Ruby 4.0.7, arm64-darwin shared host (load average ~130 at measure
+time), CPU-time medians (`Expressir::Scoreboard.run`, 9 reps, 1
+warmup) through `rake scoreboard:update`:
+
+| Row | Previous (2026-10-24) | Refreshed |
+| --- | --- | --- |
+| parse (native) | 0.001792 | 0.001021 |
+| parse (ruby) | 0.021723 | 0.004137 |
+| compare | 0.010566 | 0.011283 |
+| validate | 0.003906 | 0.004005 |
+| flatten | 0.002585 | 0.002418 |
+
+The native extension was not rebuilt in the worktree: the installed
+expressir 2.5.40 source-gem bundle was loaded against the worktree
+`lib` via `-I` (the ext pin `v2.5.25`, parsanol 1.8.34 + VM-first;
+main's `v2.5.27` pin adds only the checker's `check_string_no_schema`,
+which is not on any scoreboard row), and the rake tasks ran with the
+`:compile` prerequisite cleared. The Ruby-lane parse row is ~5x faster
+than the original baseline (the parsanol-ruby 1.8 line landed since);
+the other rows are within noise.
+
+Gate: `rake scoreboard:gate` (fail on >2x regression) passes against
+the previous baseline and against the refreshed one.

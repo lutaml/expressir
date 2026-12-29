@@ -75,7 +75,7 @@ Expressir uses a multi-stage parsing pipeline:
 
 Expressir uses the **Parsanol** parser backend, with a native Rust core
 (`Expressir::Express::Core`, built from
-link:https://github.com/lutaml/expressir-rs[expressir-rs]) for the default
+link:https://github.com/expressir/expressir-rs[expressir-rs]) for the default
 `from_file` / `from_files` lane:
 
 **Parsanol**::

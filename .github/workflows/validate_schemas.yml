@@ -33,7 +33,7 @@ jobs:
         with:
           repository: 'metanorma/iso-10303'
           path: iso-10303
-          token: ${{ secrets.LUTAML_CI_PAT_TOKEN }}
+          token: ${{ secrets.EXPRESSIR_CI_PAT_TOKEN }}
 
       - name: Install Ruby
         uses: ruby/setup-ruby@v1

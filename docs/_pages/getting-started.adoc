@@ -277,7 +277,7 @@ Run Expressir's test suite to ensure everything works:
 [source,sh]
 ----
 # Clone the repository (if you want to contribute)
-git clone https://github.com/lutaml/expressir.git
+git clone https://github.com/expressir/expressir.git
 cd expressir
 
 # Install dependencies
@@ -398,17 +398,17 @@ If you encounter issues:
 Browse the complete link:../[documentation site]
 
 **GitHub Issues**::
-https://github.com/lutaml/expressir/issues[Report bugs or request features]
+https://github.com/expressir/expressir/issues[Report bugs or request features]
 
 **Community**::
 Join discussions and ask questions in GitHub Discussions
 
 **Source Code**::
-https://github.com/lutaml/expressir[Explore the code on GitHub]
+https://github.com/expressir/expressir[Explore the code on GitHub]
 
 === Bibliography
 
 * https://www.ruby-lang.org/en/documentation/installation/[Ruby Installation Guide] - Installing Ruby on various platforms
 * https://bundler.io/[Bundler Documentation] - Ruby dependency management
 * https://guides.rubygems.org/[RubyGems Guides] - Working with Ruby gems
-* https://github.com/lutaml/expressir[Expressir on GitHub] - Source code and issue tracker
+* https://github.com/expressir/expressir[Expressir on GitHub] - Source code and issue tracker

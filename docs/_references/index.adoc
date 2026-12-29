@@ -215,7 +215,7 @@ Help improve these references:
 * Clarify confusing descriptions
 * Add missing API methods
 
-See the https://github.com/lutaml/expressir/blob/main/CONTRIBUTING.md[Contributing Guide] for details.
+See the https://github.com/expressir/expressir/blob/main/CONTRIBUTING.md[Contributing Guide] for details.
 
 == Versioning
 
@@ -225,4 +225,4 @@ For version-specific documentation:
 
 * Check the gem version: `gem list expressir`
 * Visit https://rubygems.org/gems/expressir[RubyGems] for older versions
-* See the https://github.com/lutaml/expressir/blob/main/CHANGELOG.md[CHANGELOG] for version differences
+* See the https://github.com/expressir/expressir/blob/main/CHANGELOG.md[CHANGELOG] for version differences

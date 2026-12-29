@@ -125,6 +125,47 @@ module Expressir
         { "changes" => edits }
       end
 
+      # Scope-aware completion candidates at an LSP position.
+      def completions(uri, position)
+        document = @documents[uri]
+        return [] unless document
+
+        Completion.new(self, document).at(position)
+      end
+
+      # Resolves a reference node to its declaration, either within its own
+      # document or through the open documents' interface ladders. Shared
+      # with the LSP feature helpers (completion).
+      def resolve_reference(document, node)
+        schema = schema_of(node)
+        return nil unless schema
+
+        local = node.find(node.id)
+        if local
+          target_doc = document_for_node(local) || document
+          return { doc: target_doc, node: local }
+        end
+
+        resolve_interface(schema, node.id)
+      rescue StandardError
+        nil
+      end
+
+      # Finds an open document that defines the schema named `id`.
+      # Shared with the LSP feature helpers (completion).
+      def schema_by_id(id)
+        return nil unless id
+
+        @documents.each_value do |document|
+          document.schemas.each do |schema|
+            next unless schema.id.to_s.casecmp?(id.to_s)
+
+            return { doc: document, schema: schema }
+          end
+        end
+        nil
+      end
+
       private
 
       def formatting_indent(options)
@@ -234,21 +275,6 @@ module Expressir
         resolved && { doc: resolved[:doc], node: resolved[:node], token: token }
       end
 
-      def resolve_reference(document, node)
-        schema = schema_of(node)
-        return nil unless schema
-
-        local = node.find(node.id)
-        if local
-          target_doc = document_for_node(local) || document
-          return { doc: target_doc, node: local }
-        end
-
-        resolve_interface(schema, node.id)
-      rescue StandardError
-        nil
-      end
-
       def resolve_interface(schema, name)
         Array(schema.interfaces).each do |interface|
           interface_schema = schema_by_id(interface.schema&.id)
@@ -266,19 +292,6 @@ module Expressir
               node = interface_schema[:schema].find(item.ref&.id)
               return { doc: interface_schema[:doc], node: node } if node
             end
-          end
-        end
-        nil
-      end
-
-      def schema_by_id(id)
-        return nil unless id
-
-        @documents.each_value do |document|
-          document.schemas.each do |schema|
-            next unless schema.id.to_s.casecmp?(id.to_s)
-
-            return { doc: document, schema: schema }
           end
         end
         nil

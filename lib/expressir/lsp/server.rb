@@ -59,6 +59,9 @@ module Expressir
                              uri_of(message),
                              message.dig("params", "options") || {},
                            ))
+        when "textDocument/completion"
+          respond(message, @workspace.completions(uri_of(message),
+                                                  position_of(message)))
         when "textDocument/prepareRename"
           respond(message, @workspace.prepare_rename(uri_of(message), position_of(message)))
         when "textDocument/rename"
@@ -87,6 +90,10 @@ module Expressir
             "referencesProvider" => true,
             "hoverProvider" => true,
             "documentFormattingProvider" => true,
+            "completionProvider" => {
+              "triggerCharacters" => [".", "\\"],
+              "resolveProvider" => false,
+            },
             "renameProvider" => { "prepareProvider" => true },
           },
           "serverInfo" => {

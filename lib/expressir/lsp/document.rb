@@ -193,6 +193,12 @@ module Expressir
         { "start" => position(start_byte), "end" => position(end_byte) }
       end
 
+      # Line-keyed node index over the parsed model, shared by LSP
+      # features that need enclosing scopes or spans.
+      def position_index
+        Express::NodePositionIndex.new(@file, Express::LineMap.new(@text.b))
+      end
+
       def byte_offset(line, character)
         byte_offset_in(@text, line, character)
       end
@@ -314,10 +320,6 @@ module Expressir
               new_text.byteslice(new_text.bytesize - suffix, suffix)
                 .valid_encoding?)
         suffix
-      end
-
-      def position_index
-        Express::NodePositionIndex.new(@file, Express::LineMap.new(@text.b))
       end
 
       def nodes_of_type(type)

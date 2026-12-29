@@ -86,6 +86,12 @@ RSpec.describe Expressir::Lsp::Server do
             { "textDocument" => { "uri" => uri }, "options" => options })
   end
 
+  def cursor_after(text, token, offset: 0, occurrence: 0)
+    position = position_of(text, token, occurrence: occurrence)
+    { "line" => position["line"],
+      "character" => position["character"] + token.length + offset }
+  end
+
   def position_of(text, token, occurrence: 0)
     index = -1
     (occurrence + 1).times { index = text.index(token, index + 1) }
@@ -126,6 +132,8 @@ RSpec.describe Expressir::Lsp::Server do
       "hoverProvider" => true,
       "documentSymbolProvider" => true,
       "documentFormattingProvider" => true,
+      "completionProvider" => { "triggerCharacters" => [".", "\\"],
+                                "resolveProvider" => false },
       "textDocumentSync" => include("change" => 2),
     )
     expect(initialize_result["serverInfo"]["name"]).to eq("expressir-lsp")
@@ -394,6 +402,126 @@ RSpec.describe Expressir::Lsp::Server do
                                       ])
       result = messages.find { |message| message["id"] == 2 }["result"]
       expect(result).to be_nil
+    end
+  end
+
+  describe "textDocument/completion" do
+    let(:geo) do
+      <<~EXPRESS
+        SCHEMA geo;
+        ENTITY point;
+          x : REAL;
+          y : REAL;
+        END_ENTITY;
+        ENTITY base;
+          b : REAL;
+        END_ENTITY;
+        ENTITY shape SUBTYPE OF (base);
+          origin : point;
+        WHERE
+          WR1: origin.x > 0;
+          WR2: SELF\\shape.origin.x > 0;
+          WR3: SELF\\base.b > 0;
+        END_ENTITY;
+        FUNCTION ffn(p : REAL) : REAL;
+        LOCAL
+          v : REAL;
+        END_LOCAL;
+          v := p + ABS(p);
+          RETURN (v);
+        END_FUNCTION;
+        END_SCHEMA;
+      EXPRESS
+    end
+
+    it "offers in-scope declarations and builtins inside an expression" do
+      _status, messages = run_session([
+                                        open("file:///geo.exp", geo),
+                                        request(2, "textDocument/completion",
+                                                { "textDocument" => { "uri" => "file:///geo.exp" },
+                                                  "position" => cursor_after(geo, "v := p + ") }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      items = messages.find { |message| message["id"] == 2 }["result"]
+      labels = items.map { |item| item["label"] }
+      expect(labels).to include("v", "p", "point", "ABS", "SIZEOF")
+      expect(items.find { |item| item["label"] == "ABS" })
+        .to include("kind" => 3, "detail" => "builtin function")
+      expect(items.find { |item| item["label"] == "point" })
+        .to include("kind" => 7, "detail" => "entity")
+      variable = items.find { |item| item["label"] == "v" }
+      expect(variable).to include("kind" => 6, "detail" => "variable")
+      expect(variable["textEdit"]["newText"]).to eq("v")
+    end
+
+    it "offers schema-level keywords at schema top level" do
+      _status, messages = run_session([
+                                        open("file:///alpha.exp", ALPHA),
+                                        request(2, "textDocument/completion",
+                                                { "textDocument" => { "uri" => "file:///alpha.exp" },
+                                                  "position" => cursor_after(ALPHA, "SCHEMA alpha;") }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      items = messages.find { |message| message["id"] == 2 }["result"]
+      labels = items.map { |item| item["label"] }
+      expect(labels).to include("ENTITY", "TYPE", "FUNCTION", "USE",
+                                "REFERENCE")
+      expect(items.find { |item| item["label"] == "ENTITY" })
+        .to include("kind" => 14, "detail" => "keyword")
+    end
+
+    it "resolves a dotted qualifier to the entity's attributes" do
+      _status, messages = run_session([
+                                        open("file:///geo.exp", geo),
+                                        request(2, "textDocument/completion",
+                                                { "textDocument" => { "uri" => "file:///geo.exp" },
+                                                  "position" => cursor_after(geo, "origin.") }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      labels = messages.find { |message| message["id"] == 2 }["result"]
+        .map { |item| item["label"] }
+      expect(labels).to include("x", "y")
+      expect(labels).not_to include("b")
+    end
+
+    it "resolves SELF\\ supertype names and their attributes" do
+      _status, messages = run_session([
+                                        open("file:///geo.exp", geo),
+                                        request(2, "textDocument/completion",
+                                                { "textDocument" => { "uri" => "file:///geo.exp" },
+                                                  "position" => cursor_after(geo, "SELF\\") }),
+                                        request(3, "textDocument/completion",
+                                                { "textDocument" => { "uri" => "file:///geo.exp" },
+                                                  "position" => cursor_after(geo, "SELF\\shape.") }),
+                                        request(4, "textDocument/completion",
+                                                { "textDocument" => { "uri" => "file:///geo.exp" },
+                                                  "position" => cursor_after(geo, "SELF\\base.") }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      supertypes = messages.find { |message| message["id"] == 2 }["result"]
+        .map { |item| item["label"] }
+      expect(supertypes).to include("shape", "base")
+      shape_attributes = messages.find { |message| message["id"] == 3 }["result"]
+        .map { |item| item["label"] }
+      expect(shape_attributes).to include("origin")
+      base_attributes = messages.find { |message| message["id"] == 4 }["result"]
+        .map { |item| item["label"] }
+      expect(base_attributes).to include("b")
+    end
+
+    it "offers interface-visible declarations across open documents" do
+      _status, messages = run_session([
+                                        open("file:///alpha.exp", ALPHA),
+                                        open("file:///beta.exp", BETA),
+                                        request(2, "textDocument/completion",
+                                                { "textDocument" => { "uri" => "file:///beta.exp" },
+                                                  "position" => position_of(BETA, "tint : hue")
+                                                    .merge("character" => 2) }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      labels = messages.find { |message| message["id"] == 2 }["result"]
+        .map { |item| item["label"] }
+      expect(labels).to include("point", "hue", "origin", "tint")
     end
   end
 

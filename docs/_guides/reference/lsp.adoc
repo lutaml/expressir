@@ -42,5 +42,52 @@ when the extension exposes `Expressir::Core::IncrementalSession`
 to the session, and hydrates the model from the returned wire
 (`Model::ExpFile.from_hash`); without the session API the full
 `from_exp` parse is the fallback. Identical text is a no-op and
-checker results are memoized per document set. End-to-end cold-open
-and edit-latency receipts are tracked in expressir#981.
+checker results are memoized per document set.
+
+== Latency receipts
+
+Measured 2026-12-30 with `benchmark/lsp_latency.rb` on the native
+incremental-session lane
+(`Expressir::Express::Core::NATIVE_AVAILABLE` and
+`Expressir::Express::Core.incremental_session_available?` true,
+expressir 2.5.40 platform gem, Ruby 4.0.7, arm64-darwin, 10 CPUs).
+Process CPU seconds, best / median after warmup; wall time is inflated
+by other load on the shared box (1-minute load average 48.6 at start,
+up to 224.6 at exit).
+
+[options="header"]
+|===
+| Benchmark | Input | Best CPU | Median CPU | Best wall | Median wall
+
+| `Document.new` cold open
+| 186 KiB `geometric_model_schema_annotated.exp` (190,363 bytes)
+| 1.252 s | 1.281 s | 2.252 s | 2.437 s
+
+| `Workspace#open` cold open, SRL set
+| 140 schema files (2,475,524 bytes)
+| 25.709 s | 26.224 s | 30.263 s | 30.971 s
+
+| `Document#update` small byte-diff edit
+| 190,363 bytes
+| 1.533 s | 1.540 s | 1.599 s | 1.670 s
+
+| `Document#update` full-replace edit
+| 190,363 bytes
+| 1.534 s | 1.556 s | 1.784 s | 2.145 s
+|===
+
+The pre-incremental Ruby-path cold open of the same 186 KiB schema was
+~9.4 s; the incremental-session lane opens it in 1.25 s CPU. Fallback
+lane (`EXPRESSIR_DISABLE_NATIVE=1`, full `from_exp` reparse on every
+open and update; load average 40.0 at start): cold open 0.926 s best /
+0.940 s median CPU, SRL set 35.596 s / 37.083 s, small byte-diff edit
+0.864 s / 0.879 s, full-replace edit 0.877 s / 0.881 s. On a single
+document the Ruby fallback is faster than the native incremental-session
+lane (its wire → `Model::ExpFile.from_hash` hydration costs more than
+the native parse saves); on the SRL set the native lane is 1.4× faster.
+
+[source,shell]
+----
+ruby -Ilib benchmark/lsp_latency.rb
+EXPRESSIR_DISABLE_NATIVE=1 ruby -Ilib benchmark/lsp_latency.rb --skip-srl
+----

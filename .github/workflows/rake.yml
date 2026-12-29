@@ -15,5 +15,9 @@ on:
 jobs:
   rake:
     uses: metanorma/ci/.github/workflows/generic-rake.yml@main
+    with:
+      # parsanol 1.8.31.0 native build fails on Ruby 4.1 mswin: rb-sys's
+      # bindgen stops on Clang 22 AVX-512 headers (metanorma/ci#623)
+      excluded-rubies: '["mswin-4.1"]'
     secrets:
       pat_token: ${{ secrets.EXPRESSIR_CI_PAT_TOKEN }}

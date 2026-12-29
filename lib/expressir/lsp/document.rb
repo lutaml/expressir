@@ -50,6 +50,29 @@ module Expressir
         parse!
       end
 
+      # Apply a sequence of LSP contentChanges to the document text and
+      # return the resulting text. A change with a range splices its text
+      # over the UTF-16 range of the evolving text, so later changes see
+      # the result of earlier ones; a change without a range replaces the
+      # whole document (full-sync clients).
+      def apply_content_changes(changes)
+        Array(changes).reduce(@text) do |current, change|
+          replacement = change["text"].to_s
+          range = change["range"]
+          next replacement unless range
+
+          start_byte = byte_offset_in(current, range.dig("start", "line"),
+                                      range.dig("start", "character"))
+          end_byte = byte_offset_in(current, range.dig("end", "line"),
+                                    range.dig("end", "character"))
+          next current unless start_byte && end_byte
+
+          start_byte, end_byte = end_byte, start_byte if start_byte > end_byte
+          current.byteslice(0, start_byte).to_s + replacement +
+            current.byteslice(end_byte, current.bytesize - end_byte).to_s
+        end
+      end
+
       def schemas
         Array(@file&.schemas)
       end
@@ -171,12 +194,24 @@ module Expressir
       end
 
       def byte_offset(line, character)
-        start = line_starts[line]
-        return nil unless start
+        byte_offset_in(@text, line, character)
+      end
+
+      private
+
+      def byte_offset_in(source, line, character)
+        return nil if line.nil? || character.nil?
+
+        starts = line_starts_for(source)
+        line = starts.length - 1 if line >= starts.length
+        line = 0 if line.negative?
+        character = 0 if character.negative?
+        start = starts[line]
 
         byte = start
         units = 0
-        text.byteslice(start, line_end_byte(line) - start).to_s.each_char do |char|
+        source.byteslice(start, line_end_byte_for(source, starts, line) - start)
+          .to_s.each_char do |char|
           break if units >= character
 
           units += utf16_code_units(char)
@@ -184,8 +219,6 @@ module Expressir
         end
         byte
       end
-
-      private
 
       def parse!
         if Express::Core.incremental_session_available?
@@ -310,21 +343,27 @@ module Expressir
       end
 
       def line_starts
-        @line_starts ||= begin
-          bytes = @text.b
-          starts = [0]
-          index = 0
-          while (index = bytes.index("\n", index))
-            starts << (index + 1)
-            index += 1
-          end
-          starts
+        @line_starts ||= line_starts_for(@text)
+      end
+
+      def line_starts_for(source)
+        bytes = source.b
+        starts = [0]
+        index = 0
+        while (index = bytes.index("\n", index))
+          starts << (index + 1)
+          index += 1
         end
+        starts
       end
 
       def line_end_byte(line)
-        following = line_starts[line + 1]
-        following ? following - 1 : @text.bytesize
+        line_end_byte_for(@text, line_starts, line)
+      end
+
+      def line_end_byte_for(source, starts, line)
+        following = starts[line + 1]
+        following ? following - 1 : source.bytesize
       end
 
       def utf16_length(string)

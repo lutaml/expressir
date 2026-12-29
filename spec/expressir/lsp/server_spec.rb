@@ -62,6 +62,25 @@ RSpec.describe Expressir::Lsp::Server do
     { "jsonrpc" => "2.0", "id" => id, "method" => method, "params" => params }
   end
 
+  def did_change(uri, changes)
+    { "jsonrpc" => "2.0", "method" => "textDocument/didChange",
+      "params" => { "textDocument" => { "uri" => uri, "version" => 2 },
+                    "contentChanges" => changes } }
+  end
+
+  def ranged_change(start_line, start_character, end_line, end_character, text)
+    { "range" => { "start" => { "line" => start_line,
+                                "character" => start_character },
+                   "end" => { "line" => end_line,
+                              "character" => end_character } },
+      "text" => text }
+  end
+
+  def symbol_names(messages, id)
+    messages.find { |message| message["id"] == id }["result"]
+      .map { |symbol| symbol["name"] }
+  end
+
   def position_of(text, token, occurrence: 0)
     index = -1
     (occurrence + 1).times { index = text.index(token, index + 1) }
@@ -101,8 +120,110 @@ RSpec.describe Expressir::Lsp::Server do
       "referencesProvider" => true,
       "hoverProvider" => true,
       "documentSymbolProvider" => true,
+      "textDocumentSync" => include("change" => 2),
     )
     expect(initialize_result["serverInfo"]["name"]).to eq("expressir-lsp")
+  end
+
+  describe "incremental text sync" do
+    it "advertises incremental change sync" do
+      _status, messages = run_session([
+                                        request(1, "initialize", {}),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      sync = messages.find { |message| message["id"] == 1 }
+        .dig("result", "capabilities", "textDocumentSync")
+      expect(sync["change"]).to eq(2)
+    end
+
+    it "applies a single ranged change" do
+      _status, messages = run_session([
+                                        open("file:///alpha.exp", ALPHA),
+                                        did_change("file:///alpha.exp", [
+                                                     ranged_change(1, 7, 1, 12,
+                                                                   "location"),
+                                                   ]),
+                                        request(2, "textDocument/documentSymbol",
+                                                { "textDocument" => { "uri" => "file:///alpha.exp" } }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      names = symbol_names(messages, 2)
+      expect(names).to include("location")
+      expect(names).not_to include("point")
+    end
+
+    it "applies multiple changes in one notification sequentially" do
+      changes = [
+        ranged_change(2, 0, 2, 0, "  z : INTEGER;\n"),
+        ranged_change(4, 2, 4, 3, "w"),
+      ]
+      _status, messages = run_session([
+                                        open("file:///alpha.exp", ALPHA),
+                                        did_change("file:///alpha.exp", changes),
+                                        request(2, "textDocument/documentSymbol",
+                                                { "textDocument" => { "uri" => "file:///alpha.exp" } }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      names = symbol_names(messages, 2)
+      expect(names).to include("x", "z", "w")
+      expect(names).not_to include("y")
+      diagnostics = messages.select do |message|
+        message["method"] == "textDocument/publishDiagnostics"
+      end
+      expect(diagnostics.last["params"]["diagnostics"]).to eq([])
+    end
+
+    it "applies ranged changes with UTF-16 offsets after astral characters" do
+      text = "SCHEMA emo;\n(* \u{1F600} *) ENTITY point;\nEND_ENTITY;\nEND_SCHEMA;\n"
+      _status, messages = run_session([
+                                        open("file:///emoji.exp", text),
+                                        did_change("file:///emoji.exp", [
+                                                     ranged_change(1, 16, 1, 21,
+                                                                   "spot"),
+                                                   ]),
+                                        request(2, "textDocument/documentSymbol",
+                                                { "textDocument" => { "uri" => "file:///emoji.exp" } }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      names = symbol_names(messages, 2)
+      expect(names).to include("spot")
+      expect(names).not_to include("point")
+    end
+
+    it "edits a range on the last line without a trailing newline" do
+      text = "SCHEMA tail;\nEND_SCHEMA;"
+      _status, messages = run_session([
+                                        open("file:///tail.exp", text),
+                                        did_change("file:///tail.exp", [
+                                                     ranged_change(1, 11, 1, 20,
+                                                                   " -- done"),
+                                                   ]),
+                                        request(2, "textDocument/documentSymbol",
+                                                { "textDocument" => { "uri" => "file:///tail.exp" } }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      expect(symbol_names(messages, 2)).to include("tail")
+      diagnostics = messages.select do |message|
+        message["method"] == "textDocument/publishDiagnostics"
+      end
+      expect(diagnostics.last["params"]["diagnostics"]).to eq([])
+    end
+
+    it "still accepts full-document changes" do
+      replacement = "SCHEMA gamma;\nENTITY shape;\n  w : REAL;\nEND_ENTITY;\nEND_SCHEMA;\n"
+      _status, messages = run_session([
+                                        open("file:///alpha.exp", ALPHA),
+                                        did_change("file:///alpha.exp", [
+                                                     { "text" => replacement },
+                                                   ]),
+                                        request(2, "textDocument/documentSymbol",
+                                                { "textDocument" => { "uri" => "file:///alpha.exp" } }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      names = symbol_names(messages, 2)
+      expect(names).to include("gamma", "shape", "w")
+      expect(names).not_to include("point")
+    end
   end
 
   it "publishes diagnostics on open and clears resolvable cross-document notes" do

@@ -70,6 +70,67 @@ RSpec.describe Expressir::Lsp::Document do
     end
   end
 
+  describe "#apply_content_changes" do
+    it "splices a single ranged change" do
+      text = document.apply_content_changes([
+                                              { "range" => { "start" => { "line" => 1, "character" => 7 },
+                                                             "end" => { "line" => 1, "character" => 12 } },
+                                                "text" => "spot" },
+                                            ])
+      expect(text).to eq(source.sub("point", "spot"))
+    end
+
+    it "applies multiple changes sequentially against the evolving text" do
+      changes = [
+        { "range" => { "start" => { "line" => 3, "character" => 0 },
+                       "end" => { "line" => 3, "character" => 0 } },
+          "text" => "  z : INTEGER;\n" },
+        { "range" => { "start" => { "line" => 4, "character" => 6 },
+                       "end" => { "line" => 4, "character" => 10 } },
+          "text" => "INTEGER" },
+      ]
+      expect(document.apply_content_changes(changes)).to eq(<<~EXPRESS)
+        SCHEMA demo;
+        ENTITY point;
+          x : REAL;
+          z : INTEGER;
+          y : INTEGER;
+
+        END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+    end
+
+    it "measures ranged offsets in UTF-16 code units" do
+      text = "SCHEMA demo;\n(* \u{1F600} *) ENTITY point;\nEND_ENTITY;\nEND_SCHEMA;\n"
+      emoji_document = described_class.new(uri: "file:///emoji.exp",
+                                           text: text)
+      edited = emoji_document.apply_content_changes([
+                                                      { "range" => { "start" => { "line" => 1, "character" => 16 },
+                                                                     "end" => { "line" => 1, "character" => 21 } },
+                                                        "text" => "spot" },
+                                                    ])
+      expect(edited).to eq(text.sub("point", "spot"))
+    end
+
+    it "clamps ranges on the last line and past the line end" do
+      tail = described_class.new(uri: "file:///tail.exp",
+                                 text: "SCHEMA tail;\nEND_SCHEMA;")
+      edited = tail.apply_content_changes([
+                                            { "range" => { "start" => { "line" => 1, "character" => 11 },
+                                                           "end" => { "line" => 1, "character" => 20 } },
+                                              "text" => " -- done" },
+                                          ])
+      expect(edited).to eq("SCHEMA tail;\nEND_SCHEMA; -- done")
+    end
+
+    it "replaces the whole text when a change carries no range" do
+      replacement = "SCHEMA demo;\nEND_SCHEMA;\n"
+      expect(document.apply_content_changes([{ "text" => replacement }]))
+        .to eq(replacement)
+    end
+  end
+
   describe "incremental updates" do
     it "replaces the tree on a successful edit and recovers after a syntax error" do
       document.update("SCHEMA demo;\nENTITY point;\n  x : INTEGER;\nEND_ENTITY;\nEND_SCHEMA;\n")

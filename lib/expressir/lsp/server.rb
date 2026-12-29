@@ -74,7 +74,7 @@ module Expressir
             "positionEncoding" => SUPPORTED_CHARACTERS,
             "textDocumentSync" => {
               "openClose" => true,
-              "change" => 1,
+              "change" => 2,
               "save" => { "includeText" => false },
             },
             "documentSymbolProvider" => true,
@@ -99,9 +99,22 @@ module Expressir
 
       def did_change(params)
         uri = params.dig("textDocument", "uri")
-        change = Array(params["contentChanges"]).last || {}
-        @workspace.change(uri: uri, text: change.fetch("text", ""))
+        changes = Array(params["contentChanges"])
+        document = @workspace.document(uri)
+        text = if document
+                 document.apply_content_changes(changes)
+               else
+                 full_change_text(changes)
+               end
+        @workspace.change(uri: uri, text: text)
         publish_diagnostics(uri)
+      end
+
+      # A ranged change for an unopened document has no base text to
+      # splice into; the last full-text change is the only usable payload.
+      def full_change_text(changes)
+        change = changes.reverse.find { |item| !item.key?("range") }
+        change ? change.fetch("text", "").to_s : ""
       end
 
       def did_save(params)

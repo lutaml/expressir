@@ -92,6 +92,18 @@ RSpec.describe Expressir::Lsp::Server do
       "character" => position["character"] + token.length + offset }
   end
 
+  def decode_semantic_tokens(data, types)
+    line = 0
+    character = 0
+    data.each_slice(5).with_object([]) do |slice, tokens|
+      delta_line, delta_character, length, type_index, modifiers = slice
+      line += delta_line
+      character = delta_line.zero? ? character + delta_character : delta_character
+      tokens << { "line" => line, "character" => character, "length" => length,
+                  "type" => types[type_index], "modifiers" => modifiers }
+    end
+  end
+
   def position_of(text, token, occurrence: 0)
     index = -1
     (occurrence + 1).times { index = text.index(token, index + 1) }
@@ -134,6 +146,16 @@ RSpec.describe Expressir::Lsp::Server do
       "documentFormattingProvider" => true,
       "completionProvider" => { "triggerCharacters" => [".", "\\"],
                                 "resolveProvider" => false },
+      "semanticTokensProvider" => include(
+        "legend" => include(
+          "tokenTypes" => include("keyword", "type", "class", "function",
+                                  "variable", "enumMember", "comment", "string"),
+        ),
+        "full" => true,
+      ),
+      "documentHighlightProvider" => true,
+      "foldingRangeProvider" => true,
+      "workspaceSymbolProvider" => true,
       "textDocumentSync" => include("change" => 2),
     )
     expect(initialize_result["serverInfo"]["name"]).to eq("expressir-lsp")
@@ -522,6 +544,152 @@ RSpec.describe Expressir::Lsp::Server do
       labels = messages.find { |message| message["id"] == 2 }["result"]
         .map { |item| item["label"] }
       expect(labels).to include("point", "hue", "origin", "tint")
+    end
+  end
+
+  describe "navigation capabilities" do
+    let(:semantic_schema) do
+      <<~EXPRESS
+        SCHEMA sem;
+        -- note \u{1F600}
+        (* \u{1F600} *) ENTITY point;
+          x : REAL;
+        WHERE
+          WR1: x > 0;
+        END_ENTITY;
+        TYPE colour = ENUMERATION OF (red, green);
+        END_TYPE;
+        CONSTANT c : STRING := 'hello';
+        END_CONSTANT;
+        FUNCTION ffn(p : REAL) : REAL;
+          RETURN (p);
+        END_FUNCTION;
+        END_SCHEMA;
+      EXPRESS
+    end
+
+    it "encodes semantic tokens with UTF-16 positions" do
+      _status, messages = run_session([
+                                        open("file:///sem.exp", semantic_schema),
+                                        request(2, "textDocument/semanticTokens/full",
+                                                { "textDocument" => { "uri" => "file:///sem.exp" } }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      result = messages.find { |message| message["id"] == 2 }["result"]
+      tokens = decode_semantic_tokens(
+        result["data"],
+        Expressir::Lsp::SemanticTokens::TOKEN_TYPES,
+      )
+      expect(tokens.map { |token| token["type"] }.uniq)
+        .to include("keyword", "type", "class", "function", "variable",
+                    "enumMember", "comment", "string")
+      comment = tokens.find do |token|
+        token["line"] == 1 && token["character"].zero?
+      end
+      expect(comment).to include("length" => 10, "type" => "comment")
+      entity = tokens.find do |token|
+        token["line"] == 2 && token["character"] == 16
+      end
+      expect(entity).to include("length" => 5, "type" => "class",
+                                "modifiers" => 1)
+      expect(tokens.find { |token| token["type"] == "string" })
+        .to include("length" => 7)
+      parameter = tokens.find do |token|
+        token["line"] == 11 && token["character"] == 13
+      end
+      expect(parameter).to include("type" => "variable", "modifiers" => 1)
+      reference = tokens.find do |token|
+        token["line"] == 5 && token["character"] == 7
+      end
+      expect(reference).to include("type" => "variable", "modifiers" => 0)
+    end
+
+    it "highlights a declaration and its references within the document" do
+      text = <<~EXPRESS
+        SCHEMA hl;
+        ENTITY point;
+          x : REAL;
+        END_ENTITY;
+        ENTITY line;
+          a : point;
+          b : point;
+        END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+      _status, messages = run_session([
+                                        open("file:///hl.exp", text),
+                                        request(2, "textDocument/documentHighlight",
+                                                { "textDocument" => { "uri" => "file:///hl.exp" },
+                                                  "position" => { "line" => 1, "character" => 7 } }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      highlights = messages.find { |message| message["id"] == 2 }["result"]
+      expect(highlights).to contain_exactly(
+        { "range" => { "start" => { "line" => 1, "character" => 7 },
+                       "end" => { "line" => 1, "character" => 12 } },
+          "kind" => 3 },
+        { "range" => { "start" => { "line" => 5, "character" => 6 },
+                       "end" => { "line" => 5, "character" => 11 } },
+          "kind" => 2 },
+        { "range" => { "start" => { "line" => 6, "character" => 6 },
+                       "end" => { "line" => 6, "character" => 11 } },
+          "kind" => 2 },
+      )
+    end
+
+    it "returns folding ranges for scopes and remark blocks" do
+      text = <<~EXPRESS
+        SCHEMA fold;
+        -- header one
+        -- header two
+        ENTITY point;
+          x : REAL;
+        END_ENTITY;
+        (* block
+           comment *)
+        TYPE colour = ENUMERATION OF (red, green);
+        END_TYPE;
+        END_SCHEMA;
+      EXPRESS
+      _status, messages = run_session([
+                                        open("file:///fold.exp", text),
+                                        request(2, "textDocument/foldingRange",
+                                                { "textDocument" => { "uri" => "file:///fold.exp" } }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      ranges = messages.find { |message| message["id"] == 2 }["result"]
+      expect(ranges).to include(
+        { "startLine" => 0, "endLine" => 10, "kind" => "region" },
+        { "startLine" => 1, "endLine" => 2, "kind" => "comment" },
+        { "startLine" => 3, "endLine" => 5, "kind" => "region" },
+        { "startLine" => 6, "endLine" => 7, "kind" => "comment" },
+        { "startLine" => 8, "endLine" => 9, "kind" => "region" },
+      )
+    end
+
+    it "lists workspace symbols across open documents with a query filter" do
+      _status, messages = run_session([
+                                        open("file:///alpha.exp", ALPHA),
+                                        open("file:///beta.exp", BETA),
+                                        request(2, "workspace/symbol", { "query" => "po" }),
+                                        request(3, "workspace/symbol", { "query" => "" }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      filtered = messages.find { |message| message["id"] == 2 }["result"]
+      expect(filtered.map { |symbol| symbol["name"] }).to eq(["point"])
+      expect(filtered.first).to include(
+        "kind" => 5,
+        "location" => {
+          "uri" => "file:///alpha.exp",
+          "range" => { "start" => { "line" => 1, "character" => 7 },
+                       "end" => { "line" => 1, "character" => 12 } },
+        },
+      )
+      all = messages.find { |message| message["id"] == 3 }["result"]
+      expect(all.map { |symbol| symbol["name"] })
+        .to include("alpha", "point", "colour", "beta", "shape")
+      expect(all.map { |symbol| symbol["location"]["uri"] }.uniq)
+        .to contain_exactly("file:///alpha.exp", "file:///beta.exp")
     end
   end
 

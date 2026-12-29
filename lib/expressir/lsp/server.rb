@@ -62,6 +62,18 @@ module Expressir
         when "textDocument/completion"
           respond(message, @workspace.completions(uri_of(message),
                                                   position_of(message)))
+        when "textDocument/semanticTokens/full"
+          respond(message, @workspace.semantic_tokens(uri_of(message)))
+        when "textDocument/documentHighlight"
+          respond(message, @workspace.document_highlights(
+                             uri_of(message), position_of(message)
+                           ))
+        when "textDocument/foldingRange"
+          respond(message, @workspace.folding_ranges(uri_of(message)))
+        when "workspace/symbol"
+          respond(message, @workspace.workspace_symbols(
+                             message.dig("params", "query").to_s,
+                           ))
         when "textDocument/prepareRename"
           respond(message, @workspace.prepare_rename(uri_of(message), position_of(message)))
         when "textDocument/rename"
@@ -94,6 +106,16 @@ module Expressir
               "triggerCharacters" => [".", "\\"],
               "resolveProvider" => false,
             },
+            "semanticTokensProvider" => {
+              "legend" => {
+                "tokenTypes" => SemanticTokens::TOKEN_TYPES,
+                "tokenModifiers" => SemanticTokens::TOKEN_MODIFIERS,
+              },
+              "full" => true,
+            },
+            "documentHighlightProvider" => true,
+            "foldingRangeProvider" => true,
+            "workspaceSymbolProvider" => true,
             "renameProvider" => { "prepareProvider" => true },
           },
           "serverInfo" => {

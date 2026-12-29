@@ -7,15 +7,6 @@ module Expressir
     # interfaces, ISO 10303-11 Annex B builtins, contextual keywords, and
     # entity attribute lists after `SELF\...` / dotted qualifiers.
     class Completion
-      SCOPE_CLASSES = [
-        Model::Declarations::Schema,
-        Model::Declarations::Entity,
-        Model::Declarations::Type,
-        Model::Declarations::Function,
-        Model::Declarations::Procedure,
-        Model::Declarations::Rule,
-      ].freeze
-
       SCHEMA_KEYWORDS = %w[
         CONSTANT ENTITY FUNCTION PROCEDURE REFERENCE RULE SUBTYPE_CONSTRAINT
         TYPE USE
@@ -91,7 +82,7 @@ module Expressir
       end
 
       def plain_items(cursor, byte)
-        scope = scope_chain(byte)
+        scope = @document.enclosing_scopes(byte)
         entries = if top_level?(scope)
                     keyword_entries(scope)
                   else
@@ -102,7 +93,7 @@ module Expressir
       end
 
       def self_prefix_items(cursor, byte)
-        scope = scope_chain(byte)
+        scope = @document.enclosing_scopes(byte)
         entity = enclosing_entity(scope)
         return [] unless entity
 
@@ -114,7 +105,7 @@ module Expressir
       end
 
       def qualified_items(cursor, byte)
-        scope = scope_chain(byte)
+        scope = @document.enclosing_scopes(byte)
         node = resolve_chain(cursor.segments, scope)
         return [] unless node
 
@@ -126,36 +117,6 @@ module Expressir
 
       def top_level?(scope)
         scope.empty? || scope.first.is_a?(Model::Declarations::Schema)
-      end
-
-      def scope_chain(byte)
-        return [] unless @document.file
-
-        line = @document.position(byte)["line"] + 1
-        scopes = @document.position_index.nodes.filter_map do |entry|
-          node = entry[:node]
-          next unless scope_node?(node)
-          next unless entry[:line] && entry[:end_line]
-          next unless line.between?(entry[:line], entry[:end_line])
-          next if entry[:position] && entry[:position] > byte
-
-          node
-        end
-        scopes.uniq.sort_by { |node| -depth(node) }
-      end
-
-      def scope_node?(node)
-        SCOPE_CLASSES.any? { |klass| node.is_a?(klass) }
-      end
-
-      def depth(node)
-        count = 0
-        current = node
-        while current
-          count += 1
-          current = current.parent
-        end
-        count
       end
 
       def enclosing_entity(scope)

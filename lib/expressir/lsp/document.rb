@@ -30,6 +30,16 @@ module Expressir
         Model::Declarations::Variable => 13,  # Variable
       }.freeze
 
+      # Declaration node classes that open a lexical scope.
+      SCOPE_CLASSES = [
+        Model::Declarations::Schema,
+        Model::Declarations::Entity,
+        Model::Declarations::Type,
+        Model::Declarations::Function,
+        Model::Declarations::Procedure,
+        Model::Declarations::Rule,
+      ].freeze
+
       attr_reader :uri, :path, :text, :file, :parse_error
 
       def initialize(uri:, text:, path: nil)
@@ -136,6 +146,11 @@ module Expressir
         end
       end
 
+      # Every model node in the parsed tree, in visit order.
+      def all_nodes
+        collector.nodes
+      end
+
       def token_at(position)
         byte = byte_offset(position["line"], position["character"])
         return nil unless byte
@@ -182,7 +197,7 @@ module Expressir
         if node.respond_to?(:id) && node.id
           window = text.byteslice(offset, NAME_WINDOW).to_s
           match = /\b#{Regexp.escape(node.id.to_s)}\b/i.match(window)
-          return offset + match.begin(0) if match
+          return offset + match.pre_match.bytesize if match
         end
         offset
       end
@@ -197,6 +212,26 @@ module Expressir
       # features that need enclosing scopes or spans.
       def position_index
         Express::NodePositionIndex.new(@file, Express::LineMap.new(@text.b))
+      end
+
+      # Scope-capable declaration nodes enclosing the byte offset,
+      # innermost first. `entries` optionally supplies a precomputed
+      # position-index node list to avoid rebuilding the index per query.
+      def enclosing_scopes(byte, entries: nil)
+        return [] unless @file
+
+        line = position(byte)["line"] + 1
+        source = entries || position_index.nodes
+        scopes = source.filter_map do |entry|
+          node = entry[:node]
+          next unless SCOPE_CLASSES.any? { |klass| node.is_a?(klass) }
+          next unless entry[:line] && entry[:end_line]
+          next unless line.between?(entry[:line], entry[:end_line])
+          next if entry[:position] && entry[:position] > byte
+
+          node
+        end
+        scopes.uniq.sort_by { |node| -depth(node) }
       end
 
       def byte_offset(line, character)
@@ -324,6 +359,16 @@ module Expressir
 
       def nodes_of_type(type)
         collector.nodes.grep(type)
+      end
+
+      def depth(node)
+        count = 0
+        current = node
+        while current
+          count += 1
+          current = current.parent
+        end
+        count
       end
 
       def collector

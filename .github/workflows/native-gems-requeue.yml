@@ -14,7 +14,7 @@ name: native-gems requeue
 
 on:
   workflow_run:
-    workflows: [native-gems]
+    workflows: [release]
     types: [completed]
 
 permissions:

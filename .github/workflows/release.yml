@@ -1,10 +1,14 @@
+# The single release workflow: one workflow carries both halves of a release,
+# and it is the only entry registered as the rubygems.org trusted publisher
+# (RubyGems Trusted Publishers: owner expressir, repo expressir, workflow
+# release.yml).
+#   * workflow_dispatch (next_version): metanorma/ci opens the bump PR, waits
+#     for it to merge, tags the merge commit and publishes the ruby source gem;
+#   * tag push (v*): builds the prebuilt platform gems (oxidize-rb cross-gem in
+#     rake-compiler-dock containers), smokes them on real runners and pushes the
+#     platform gems (idempotent);
+#   * push to main or a cross-gem/* branch: platform builds + smokes only.
 name: release
-
-permissions:
-  contents: write
-  packages: write
-  pull-requests: write
-  id-token: write
 
 on:
   workflow_dispatch:
@@ -23,10 +27,47 @@ on:
   pull_request:
     types:
       - closed
+  push:
+    branches: [main, "cross-gem/*", "pkg/*"]
+    tags: ["v*"]
+
+# Same-ref runs serialize (a push to main landing while the dispatch run waits
+# for its bump PR must not cancel it); other refs (the v* tag) run in parallel.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+# The cross-build image (expressir#930): the published
+# rbsys/*:docker-rake-compiler-dock-1.13 images date from 2026-12-07 and carry
+# the 4.1.0-preview1 cross rubies (ABI 5), which Ruby 4.1.0 final (ABI 8) would
+# load silently against a superseded ABI; rake-compiler-dock 1.13.0 (released
+# 2026-12-26, rake-compiler/rake-compiler-dock#222) carries the Ruby 4.1.0
+# final cross rubies, and every 1.13.0-mri-<platform> base exists on ghcr.io.
+# Each build job builds oxidize-rb/rb-sys's image recipe at the pinned commit
+# on that base (lutaml/.github/actions/rb-sys-dock-image) because the rb_sys we lock (0.9.130)
+# still pins rake-compiler-dock 1.12.0 and publishes no 1.13 image of its own.
+# Drop the local image and RUBY_CC_VERSION once a stable rb_sys ships a
+# 4.1-capable dock.
+#
+# The recipe installs the floating `stable` toolchain; pin the compiler the
+# shipped binaries are built with instead. Rust 1.101.0 (2026-12-22) segfaults
+# a magnus extension on x64-mingw-ucrt on Ruby 3.4 and 4.0 alike — the same
+# source built with 1.100.1 passes (parsanol/parsanol#750) — and a new stable
+# otherwise moves every platform's binary at once.
+env:
+  RB_SYS_DOCK_BASE: "1.13.0"
+  RB_SYS_DOCK_RECIPE_REV: "89f7dd964034567155c3dbf9a296402058659a1e"
+  RB_SYS_DOCK_RUST_TOOLCHAIN: "1.100.1"
+
+permissions:
+  contents: read
 
 jobs:
   release:
     uses: metanorma/ci/.github/workflows/rubygems-release.yml@main
+    # The reusable handles dispatch/bump, the release-PR merge publish leg and
+    # repository_dispatch only; the platform-gem triggers below pass it by.
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch' || (github.event_name == 'pull_request' && github.event.action == 'closed')
     permissions:
       id-token: write
       contents: write
@@ -43,6 +84,307 @@ jobs:
       bundler_cache: false
       post_install: bundle install
     secrets:
-      rubygems-api-key: ${{ secrets.LUTAML_CI_RUBYGEMS_API_KEY }}
-      pat_token: ${{ secrets.LUTAML_CI_PAT_TOKEN }}
+      rubygems-api-key: ${{ secrets.EXPRESSIR_CI_RUBYGEMS_API_KEY }}
+      pat_token: ${{ secrets.EXPRESSIR_CI_PAT_TOKEN }}
 
+  ci-data:
+    runs-on: ubuntu-22.04
+    outputs:
+      result: ${{ steps.fetch.outputs.result }}
+    steps:
+      - id: fetch
+        uses: oxidize-rb/actions/fetch-ci-data@v1
+        with:
+          supported-ruby-platforms: |
+            exclude: [x64-mingw32]
+          stable-ruby-versions: |
+            only: [3.2, 3.3, 3.4, 4.0, 4.1]
+
+  native:
+    name: Build native gems
+    needs: ci-data
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby-platform: ${{ fromJSON(needs.ci-data.outputs.result).supported-ruby-platforms }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+
+      # The dock's `bundle install` resolves the real Gemfile (expressir#947).
+      # Until 2026-12-26 a build-only Gemfile stood in because parsanol
+      # published no Ruby 4.1 platform build and bundler compiled its source
+      # gem for the cross target (dying on the mingw targets at
+      # `sys/select.h`). Every native runtime dependency now resolves a
+      # prebuilt Ruby 4.1 gem for the dock host — parsanol 1.8.23.0, lutaml
+      # 0.12.49+, leptris 1.10.16.1, yeptris 0.6.119.5 — so the workaround
+      # is gone.
+
+      # Build the Ruby 4.1-capable dock image for this platform (the
+      # workflow-level RB_SYS_DOCK_* comment) and point rb-sys-dock at it
+      # through RCD_IMAGE.
+      - uses: lutaml/.github/actions/rb-sys-dock-image@main
+        with:
+          platform: ${{ matrix.ruby-platform }}
+          base: ${{ env.RB_SYS_DOCK_BASE }}
+          recipe-rev: ${{ env.RB_SYS_DOCK_RECIPE_REV }}
+          rust-toolchain: ${{ env.RB_SYS_DOCK_RUST_TOOLCHAIN }}
+
+      # The cross ruby set (expressir#930, expressir#945): every platform
+      # builds the 4.1.0 binary. Ruby 4.1 makes rb_len_t 64-bit on 64-bit
+      # Windows (NEWS Feature #22400), where long stays 32-bit; the vendored
+      # magnus carries the rb_len_t fix (ext/vendor/magnus, applied through
+      # [patch.crates-io] in Cargo.toml), so mingw-ucrt builds 4.1.0 too and
+      # the Windows platform gems admit Ruby 4.1 (their required_ruby_version
+      # moves to `< 4.2.dev`) instead of falling back to the source gem.
+      - name: Name the cross ruby set
+        id: rubies
+        run: |
+          echo "ruby_cc_version=4.1.0:4.0.7:3.4.11:3.3.12:3.2.11" >> "$GITHUB_OUTPUT"
+
+      # The image and the cross ruby set are the ones the tag push publishes
+      # with (expressir#930). rb_sys 0.9.130 pins rake-compiler-dock 1.12.0,
+      # whose cross-rubies map and image have no Ruby 4.1: pass the ruby set
+      # via RUBY_CC_VERSION, which rb-sys-dock reads directly when the
+      # ruby-versions input is omitted (its resolver would read the pinned
+      # 1.12.0 map and reject 4.1). Drop RUBY_CC_VERSION once a stable rb-sys
+      # ships a 4.1-capable dock.
+      - uses: oxidize-rb/actions/cross-gem@v1.5.0
+        id: cross-gem
+        env:
+          EXPRESSIR_CORE_FORCE: "1"
+          RUBY_CC_VERSION: ${{ steps.rubies.outputs.ruby_cc_version }}
+        with:
+          platform: ${{ matrix.ruby-platform }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cross-gem-${{ matrix.ruby-platform }}
+          path: ${{ steps.cross-gem.outputs.gem-path }}
+          if-no-files-found: error
+
+  smoke-linux:
+    name: Smoke test Linux x86_64
+    needs: native
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-gem-x86_64-linux
+          path: pkg/
+      - run: |
+          gem install pkg/expressir-*.gem --no-document
+          ruby .github/scripts/test_installed_gem.rb
+
+  # Required since the re-cut (expressir#930): the 4.1 leg is cross-built on
+  # the rake-compiler-dock 1.13.0 base, whose 4.1 cross ruby is Ruby 4.1.0
+  # final, and ruby/setup-ruby resolves "4.1" to Ruby 4.1.0 final. A failure
+  # here is a real failure.
+  smoke-linux-ruby41:
+    name: Smoke test Linux x86_64 (Ruby 4.1)
+    needs: native
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.1"
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-gem-x86_64-linux
+          path: pkg/
+      - run: |
+          gem install pkg/expressir-*.gem --no-document
+          ruby .github/scripts/test_installed_gem.rb
+
+  smoke-linux-arm:
+    name: Smoke test Linux ARM64
+    needs: native
+    runs-on: ubuntu-22.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-gem-aarch64-linux
+          path: pkg/
+      - run: |
+          gem install pkg/expressir-*.gem --no-document
+          ruby .github/scripts/test_installed_gem.rb
+
+  # The macOS ARM64 leg runs on Ruby 4.1 (macOS x86_64 keeps 3.4): Ruby 4.1 on
+  # macOS was the one combination no installed-gem smoke covered, and it is
+  # where lutaml 0.12.47's 4.1 platform gem segfaulted on 4.1.0 final
+  # (lutaml/lutaml#1949). macOS runners are the scarce ones, so the existing
+  # leg moves to 4.1 rather than adding another.
+  smoke-macos-arm:
+    name: Smoke test macOS ARM64 (Ruby 4.1)
+    needs: native
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.1"
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-gem-arm64-darwin
+          path: pkg/
+      - run: |
+          gem install pkg/expressir-*.gem --no-document
+          ruby .github/scripts/test_installed_gem.rb
+
+  smoke-macos-intel:
+    name: Smoke test macOS x86_64
+    needs: native
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-gem-x86_64-darwin
+          path: pkg/
+      - run: |
+          gem install pkg/expressir-*.gem --no-document
+          ruby .github/scripts/test_installed_gem.rb
+
+  smoke-windows:
+    name: Smoke test Windows x64
+    needs: native
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-gem-x64-mingw-ucrt
+          path: pkg/
+      - run: |
+          gem install pkg/expressir-*.gem --no-document
+          ruby .github/scripts/test_installed_gem.rb
+
+  # Required since expressir#945: the mingw gems carry a Ruby 4.1 binary
+  # built against the 64-bit rb_len_t ABI, and this is the only leg that
+  # loads it — the leg above runs an older Ruby's binary from the same gem.
+  # A failure here is a real failure.
+  smoke-windows-ruby41:
+    name: Smoke test Windows x64 (Ruby 4.1)
+    needs: native
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.1"
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-gem-x64-mingw-ucrt
+          path: pkg/
+      - run: |
+          gem install pkg/expressir-*.gem --no-document
+          ruby .github/scripts/test_installed_gem.rb
+
+  smoke-windows-arm:
+    name: Smoke test Windows ARM64
+    needs: native
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-gem-aarch64-mingw-ucrt
+          path: pkg/
+      - run: |
+          gem install pkg/expressir-*.gem --no-document
+          ruby .github/scripts/test_installed_gem.rb
+
+  source:
+    name: Build source gem
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oxidize-rb/actions/setup-ruby-and-rust@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+          cargo-cache: true
+      - run: bundle exec rake build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source-gem
+          path: pkg/*.gem
+          if-no-files-found: error
+
+  # Ruby >= 3.2 (the gem's floor) never shipped a legacy-MinGW build: the
+  # newest x64-mingw32 Ruby is 3.0. A native x64-mingw32 gem is therefore
+  # unbuildable; publish a lib-only platform stub so the platform matrix on
+  # RubyGems is complete for resolvers (the parsanol-ruby protocol).
+  stub-x64-mingw32:
+    name: Build stub gem (x64-mingw32)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - name: Build lib-only platform stub
+        run: |
+          ruby build_mingw32_stub.rb
+          ls -l expressir-*-x64-mingw32.gem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cross-gem-x64-mingw32
+          path: expressir-*-x64-mingw32.gem
+          if-no-files-found: error
+
+  release-gems:
+    name: Release gems to rubygems
+    needs: [native, smoke-linux, smoke-linux-ruby41, smoke-linux-arm, smoke-macos-arm, smoke-macos-intel, smoke-windows, smoke-windows-ruby41, smoke-windows-arm, source, stub-x64-mingw32]
+    # workflow_dispatch lets a fix publish the already-tagged version when
+    # the tag's own run failed after the builds (reruns reuse the tag's
+    # workflow copy, so fixes cannot reach them any other way).
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-22.04
+    # No environment: the rubygems.org trusted publisher for release.yml is
+    # registered without one; an environment claim would fail the match.
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: pkg/
+          pattern: cross-gem-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          path: pkg/
+          name: source-gem
+      # OIDC trusted publishing - the repo has no rubygems API-key secret;
+      # release.yml publishes through the same exchange.
+      - uses: rubygems/configure-rubygems-credentials@v2.1.0
+      - name: Push to rubygems
+        run: |
+          for gem in pkg/expressir-*.gem; do
+            # Idempotent: a gem already on rubygems (e.g. the source gem
+            # shipped by release.yml ahead of the platform run) is a skip,
+            # not a failure.
+            gem push "$gem" || echo "::warning::$(basename "$gem") already published or rejected; continuing"
+          done

@@ -34,7 +34,7 @@ heading_anchors: true
 # Aux links for the upper right navigation
 aux_links:
   "GitHub":
-    - "https://github.com/lutaml/expressir"
+    - "https://github.com/expressir/expressir"
   "RubyGems":
     - "https://rubygems.org/gems/expressir"
 
@@ -48,7 +48,7 @@ back_to_top_text: "Back to top"
 # Footer content
 footer_content: >
   Copyright &copy; 2025 Ribose. Distributed under a
-  <a href="https://github.com/lutaml/expressir/blob/main/LICENSE">BSD-2-Clause license</a>.
+  <a href="https://github.com/expressir/expressir/blob/main/LICENSE">BSD-2-Clause license</a>.
 
 # Footer last edit timestamp
 last_edit_timestamp: true

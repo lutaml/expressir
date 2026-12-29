@@ -11,7 +11,7 @@ Gem::Specification.new do |spec|
   spec.summary = "EXPRESS parser and toolkit for Ruby"
   spec.description = 'Expressir ("EXPRESS in Ruby") is a Ruby parser for EXPRESS and a set of tools for accessing EXPRESS data models.'
 
-  spec.homepage = "https://github.com/lutaml/expressir"
+  spec.homepage = "https://github.com/expressir/expressir"
   spec.license = "BSD-2-Clause"
 
   spec.bindir = "exe"
@@ -20,7 +20,7 @@ Gem::Specification.new do |spec|
 
   spec.metadata["homepage_uri"] = spec.homepage
   spec.metadata["source_code_uri"] = spec.homepage
-  spec.metadata["changelog_uri"] = "https://github.com/lutaml/expressir/releases"
+  spec.metadata["changelog_uri"] = "https://github.com/expressir/expressir/releases"
   spec.metadata["rubygems_mfa_required"] = "true"
 
   spec.required_ruby_version = Gem::Requirement.new(">= 3.2.0")

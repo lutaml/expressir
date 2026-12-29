@@ -661,5 +661,5 @@ Create custom analyzers or converters using the model
 
 * link:../references/data-model/[Data Model Reference] - Complete API documentation
 * link:parsers.html[Parsers] - How the model is created
-* https://github.com/lutaml/expressir/tree/main/lib/expressir/model[Model Source Code] - Implementation details
+* https://github.com/expressir/expressir/tree/main/lib/expressir/model[Model Source Code] - Implementation details
 * link:../guides/ruby-api/[Ruby API Guides] - Working with the model programmatically

@@ -150,8 +150,8 @@ If a guide doesn't cover your specific use case:
 
 * Check the link:../tutorials/[Tutorials] for learning-focused content
 * Review the link:../references/[References] for detailed specifications
-* Search https://github.com/lutaml/expressir/issues[GitHub Issues] for similar questions
-* Ask in https://github.com/lutaml/expressir/discussions[GitHub Discussions]
+* Search https://github.com/expressir/expressir/issues[GitHub Issues] for similar questions
+* Ask in https://github.com/expressir/expressir/discussions[GitHub Discussions]
 
 == Contributing
 
@@ -162,4 +162,4 @@ Help improve these guides:
 * Share your own usage patterns
 * Submit pull requests with improvements
 
-See the https://github.com/lutaml/expressir/blob/main/CONTRIBUTING.md[Contributing Guide] for details.
+See the https://github.com/expressir/expressir/blob/main/CONTRIBUTING.md[Contributing Guide] for details.

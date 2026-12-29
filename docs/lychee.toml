@@ -17,7 +17,7 @@ max_retries = 2
 retry_wait_time = 2
 
 # User agent string
-user_agent = "Mozilla/5.0 (compatible; Lychee/1.0; +https://github.com/lutaml/expressir)"
+user_agent = "Mozilla/5.0 (compatible; Lychee/1.0; +https://github.com/expressir/expressir)"
 
 # Only check links with these schemes
 scheme = ["https", "http"]

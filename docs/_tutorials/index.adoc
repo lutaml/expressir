@@ -145,7 +145,7 @@ Where to go after completing the tutorial
 
 * link:../../guides/[Guides] - Detailed guides on specific topics
 * link:../../references/[References] - Complete API documentation
-* https://github.com/lutaml/expressir[GitHub Repository] - Source code and examples
+* https://github.com/expressir/expressir[GitHub Repository] - Source code and examples
 
 ==== After Completion
 
@@ -203,8 +203,8 @@ File paths are shown relative to your working directory:
 * Check Ruby and Expressir versions
 
 **Questions or Problems**::
-* link:https://github.com/lutaml/expressir/issues[GitHub Issues] - Report problems
-* link:https://github.com/lutaml/expressir/discussions[GitHub Discussions] - Ask questions
+* link:https://github.com/expressir/expressir/issues[GitHub Issues] - Report problems
+* link:https://github.com/expressir/expressir/discussions[GitHub Discussions] - Ask questions
 * link:../../getting-started.html#getting-help[Getting Help] - Support resources
 
 **Contributing**::

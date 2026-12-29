@@ -78,6 +78,32 @@ module Expressir
         nil
       end
 
+      # Whole-document formatting through PrettyFormatter, as the single
+      # TextEdit replacing the full document range. The CLI provenance
+      # header is omitted so editor formatting owns the source text.
+      # Returns nil for an unknown or unparseable document.
+      def formatting(uri, options = {})
+        document = @documents[uri]
+        return nil unless document
+        return nil if document.parse_error
+
+        indent = formatting_indent(options)
+        text = Express::PrettyFormatter.new(indent: indent, provenance: false)
+          .format(document.file)
+        return nil if text.nil? || text.empty?
+
+        text = indent_with_tabs(text, indent) if options["insertSpaces"] == false
+        [{
+          "range" => {
+            "start" => { "line" => 0, "character" => 0 },
+            "end" => document.position(document.text.bytesize),
+          },
+          "newText" => text,
+        }]
+      rescue StandardError
+        nil
+      end
+
       def prepare_rename(uri, position)
         target = target_at(uri, position)
         return nil unless target
@@ -100,6 +126,21 @@ module Expressir
       end
 
       private
+
+      def formatting_indent(options)
+        size = options.is_a?(Hash) ? options["tabSize"] : nil
+        size.is_a?(Integer) && size.positive? ? size : 4
+      end
+
+      def indent_with_tabs(text, width)
+        text.lines.map do |line|
+          leading = line[/\A */]
+          next line if leading.empty?
+
+          tabs, spaces = leading.length.divmod(width)
+          "#{"\t" * tabs}#{' ' * spaces}#{line[leading.length..]}"
+        end.join
+      end
 
       def checker_notes
         key = @documents.each_value.map { |doc| doc.text.hash }

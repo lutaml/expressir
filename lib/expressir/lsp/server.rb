@@ -54,6 +54,11 @@ module Expressir
                            ))
         when "textDocument/hover"
           respond(message, @workspace.hover(uri_of(message), position_of(message)))
+        when "textDocument/formatting"
+          respond(message, @workspace.formatting(
+                             uri_of(message),
+                             message.dig("params", "options") || {},
+                           ))
         when "textDocument/prepareRename"
           respond(message, @workspace.prepare_rename(uri_of(message), position_of(message)))
         when "textDocument/rename"
@@ -81,6 +86,7 @@ module Expressir
             "definitionProvider" => true,
             "referencesProvider" => true,
             "hoverProvider" => true,
+            "documentFormattingProvider" => true,
             "renameProvider" => { "prepareProvider" => true },
           },
           "serverInfo" => {

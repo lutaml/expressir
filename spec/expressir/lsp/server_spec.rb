@@ -81,6 +81,11 @@ RSpec.describe Expressir::Lsp::Server do
       .map { |symbol| symbol["name"] }
   end
 
+  def format_document(id, uri, options = {})
+    request(id, "textDocument/formatting",
+            { "textDocument" => { "uri" => uri }, "options" => options })
+  end
+
   def position_of(text, token, occurrence: 0)
     index = -1
     (occurrence + 1).times { index = text.index(token, index + 1) }
@@ -120,6 +125,7 @@ RSpec.describe Expressir::Lsp::Server do
       "referencesProvider" => true,
       "hoverProvider" => true,
       "documentSymbolProvider" => true,
+      "documentFormattingProvider" => true,
       "textDocumentSync" => include("change" => 2),
     )
     expect(initialize_result["serverInfo"]["name"]).to eq("expressir-lsp")
@@ -316,6 +322,79 @@ RSpec.describe Expressir::Lsp::Server do
     contents = messages.find { |message| message["id"] == 2 }["result"]["contents"]
     expect(contents["kind"]).to eq("markdown")
     expect(contents["value"]).to include("ENTITY point")
+  end
+
+  describe "textDocument/formatting" do
+    it "formats a schema into a full-document edit" do
+      _status, messages = run_session([
+                                        open("file:///alpha.exp", ALPHA),
+                                        format_document(2, "file:///alpha.exp"),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      edits = messages.find { |message| message["id"] == 2 }["result"]
+      expect(edits.size).to eq(1)
+      edit = edits.first
+      expect(edit["range"]["start"]).to eq("line" => 0, "character" => 0)
+      expected = Expressir::Express::PrettyFormatter
+        .new(indent: 4, provenance: false)
+        .format(Expressir::Express::Parser.from_exp(ALPHA, include_source: true))
+      expect(edit["newText"]).to eq(expected)
+      formatted = apply_changes(ALPHA, edits)
+      expect(formatted).to eq(expected)
+      parsed = Expressir::Express::Parser.from_exp(formatted)
+      expect(parsed.schemas.first.entities.map(&:id)).to eq(["point"])
+      expect { Expressir::Express::Formatter.format(parsed.schemas.first) }
+        .not_to raise_error
+    end
+
+    it "is idempotent" do
+      _status, messages = run_session([
+                                        open("file:///alpha.exp", ALPHA),
+                                        format_document(2, "file:///alpha.exp"),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      first = messages.find { |message| message["id"] == 2 }["result"]
+      formatted = apply_changes(ALPHA, first)
+
+      _status, messages = run_session([
+                                        open("file:///formatted.exp", formatted),
+                                        format_document(2, "file:///formatted.exp"),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      second = messages.find { |message| message["id"] == 2 }["result"]
+      expect(second.first["newText"]).to eq(first.first["newText"])
+    end
+
+    it "honors tabSize and insertSpaces" do
+      _status, messages = run_session([
+                                        open("file:///alpha.exp", ALPHA),
+                                        format_document(2, "file:///alpha.exp",
+                                                        { "tabSize" => 2,
+                                                          "insertSpaces" => true }),
+                                        format_document(3, "file:///alpha.exp",
+                                                        { "tabSize" => 4,
+                                                          "insertSpaces" => false }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      two_spaces = messages.find { |message| message["id"] == 2 }
+        .dig("result", 0, "newText")
+      expect(two_spaces).to include("\n  x : REAL;")
+      expect(two_spaces).not_to include("\n    x : REAL;")
+      tabs = messages.find { |message| message["id"] == 3 }
+        .dig("result", 0, "newText")
+      expect(tabs).to include("\n\tx : REAL;")
+    end
+
+    it "returns nil for a document with a parse error" do
+      broken = "SCHEMA broken;\nENTITY thing\nEND_SCHEMA;\n"
+      _status, messages = run_session([
+                                        open("file:///broken.exp", broken),
+                                        format_document(2, "file:///broken.exp"),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      result = messages.find { |message| message["id"] == 2 }["result"]
+      expect(result).to be_nil
+    end
   end
 
   it "renames a declaration across two schemas and keeps both parseable" do

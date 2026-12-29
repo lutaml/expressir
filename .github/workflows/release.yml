@@ -84,7 +84,8 @@ jobs:
       bundler_cache: false
       post_install: bundle install
     secrets:
-      rubygems-api-key: ${{ secrets.EXPRESSIR_CI_RUBYGEMS_API_KEY }}
+      # OIDC trusted publishing: no API-key secret is passed, so the
+      # reusable takes the Trusted Publishing path (USE_OIDC).
       pat_token: ${{ secrets.EXPRESSIR_CI_PAT_TOKEN }}
 
   ci-data:

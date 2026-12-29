@@ -45,6 +45,14 @@ module Expressir
         NATIVE_AVAILABLE && ::Expressir::Core.respond_to?(name)
       end
 
+      # Whether the extension carries the incremental session API
+      # (expressir-rs#254): the LSP document lane parses through it when
+      # present and falls back to the full Ruby-lane parse otherwise.
+      def self.incremental_session_available?
+        NATIVE_AVAILABLE &&
+          ::Expressir::Core.const_defined?(:IncrementalSession, false)
+      end
+
       # Parse EXPRESS source and return the model as a plain Hash in the
       # lutaml wire shape (to_hash-compatible), ready for
       # Expressir::Model::ExpFile.from_hash. `path` is the relative file

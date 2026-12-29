@@ -61,7 +61,13 @@ module Expressir
         return ["ext pin missing from ext/expressir_core/Cargo.toml"] unless pin
 
         url, tag = pin
-        out, status = Open3.capture2("git", "ls-remote", url, "refs/tags/#{tag}")
+        # `refs/tags/<tag>` alone answers an annotated tag with its own
+        # object id; the `^{}` pattern is what makes git print the peeled
+        # commit line (a lightweight tag answers the first pattern with
+        # the commit itself).
+        out, status = Open3.capture2("git", "ls-remote", url,
+                                     "refs/tags/#{tag}",
+                                     "refs/tags/#{tag}^{}")
         return ["git ls-remote failed for #{url}"] unless status.success?
 
         sha = out[/^([0-9a-f]{40})/, 1]

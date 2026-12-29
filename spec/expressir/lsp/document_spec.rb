@@ -69,4 +69,31 @@ RSpec.describe Expressir::Lsp::Document do
       expect(document.schemas.map(&:id)).to eq(["demo"])
     end
   end
+
+  describe "incremental updates" do
+    it "replaces the tree on a successful edit and recovers after a syntax error" do
+      document.update("SCHEMA demo;\nENTITY point;\n  x : INTEGER;\nEND_ENTITY;\nEND_SCHEMA;\n")
+      expect(document.parse_error).to be_nil
+      expect(document.symbols.map { |symbol| symbol["name"] })
+        .to include("point", "x")
+
+      document.update("SCHEMA demo;\nENTITY point\nEND_SCHEMA;\n")
+      expect(document.parse_error).not_to be_nil
+      expect(document.schemas.map(&:id)).to eq(["demo"])
+
+      document.update(source)
+      expect(document.parse_error).to be_nil
+      expect(document.symbols.map { |symbol| symbol["name"] })
+        .to include("demo", "point", "x", "y")
+    end
+
+    it "keeps the edit span on character boundaries through multibyte text" do
+      text = "SCHEMA demo;\n-- \u{1F600}\nENTITY point;\nEND_ENTITY;\nEND_SCHEMA;\n"
+      document = described_class.new(uri: "file:///emoji.exp", text: text)
+      document.update(text.sub("\u{1F600}", "\u{1F601}"))
+      expect(document.parse_error).to be_nil
+      expect(document.symbols.map { |symbol| symbol["name"] })
+        .to include("demo", "point")
+    end
+  end
 end

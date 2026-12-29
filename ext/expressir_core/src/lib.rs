@@ -15,7 +15,7 @@ use std::sync::Mutex;
 
 use expressir::batch::{self, BatchOutcome};
 use expressir::compiled_set::{CompiledFile, CompiledSet};
-use expressir::ParsedTree;
+use expressir::{IncrementalSession as EngineIncrementalSession, ParsedTree};
 use magnus::{function, method};
 use magnus::prelude::*;
 use magnus::typed_data::DataTypeBuilder;
@@ -908,17 +908,129 @@ fn attached_wire_json(
         })?;
         tree.to_model_json(&path).map_err(|e| parse_error(ruby, e))?
     };
-    expressir::attach::attach_tagged_remarks(&mut wire, &source, annotations);
-    expressir::attach::attach_untagged_remarks(&mut wire, &source, annotations);
-    extend_source_slices_in_wire(&mut wire, &source);
-    if resolve {
-        expressir::checker::resolve_references(&mut wire);
-    }
-    strip_end_offsets(&mut wire);
+    finish_wire(&mut wire, &source, annotations, resolve);
     serde_json::to_string(&wire).map_err(|e| {
         Error::new(
             ruby.exception_runtime_error(),
             format!("wire encode {path}: {e}"),
+        )
+    })
+}
+
+/// The wire's post-parse passes, shared by the full-parse and the
+/// incremental-session lanes: remark attachment, the #712 source-slice
+/// extension, the optional core reference resolution (#635) and the
+/// end-offset strip.
+fn finish_wire(wire: &mut Wire, source: &str, annotations: bool, resolve: bool) {
+    expressir::attach::attach_tagged_remarks(wire, source, annotations);
+    expressir::attach::attach_untagged_remarks(wire, source, annotations);
+    extend_source_slices_in_wire(wire, source);
+    if resolve {
+        expressir::checker::resolve_references(wire);
+    }
+    strip_end_offsets(wire);
+}
+
+/// `Expressir::Core::IncrementalSession` — the edit-driven re-parse
+/// session of expressir-rs (#254): `new(source, path, annotations)`
+/// parses and keeps the engine's memo cache; `apply_edit(offset,
+/// old_length, new_length, new_source)` re-parses the edited text and
+/// returns the same attached + resolved wire JSON
+/// `parse_to_model_resolved_hash` emits for a full parse of that text;
+/// `wire` returns the current tree's wire.
+///
+/// A failed edit raises and leaves the session without a tree (the next
+/// edit runs a full parse), so an editor can keep editing through
+/// syntax errors.
+#[derive(DataTypeFunctions)]
+struct IncrementalSession {
+    inner: Mutex<EngineIncrementalSession>,
+    path: String,
+    annotations: bool,
+}
+
+// SAFETY: only ever touched from the owning Ruby thread.
+unsafe impl Send for IncrementalSession {}
+
+unsafe impl TypedData for IncrementalSession {
+    fn class(ruby: &Ruby) -> RClass {
+        static CLASS: Lazy<RClass> = Lazy::new(|ruby| {
+            let class = ruby
+                .class_object()
+                .const_get::<_, RModule>("Expressir")
+                .and_then(|m| m.const_get::<_, RModule>("Core"))
+                .and_then(|m| m.const_get::<_, RClass>("IncrementalSession"))
+                .expect("Expressir::Core::IncrementalSession defined in init");
+            class.undef_default_alloc_func();
+            class
+        });
+        ruby.get_inner(&CLASS)
+    }
+
+    fn data_type() -> &'static DataType {
+        static DATA_TYPE: DataType =
+            DataTypeBuilder::<IncrementalSession>::new(c"Expressir::Core::IncrementalSession")
+                .build();
+        &DATA_TYPE
+    }
+}
+
+fn incremental_parse_error(ruby: &Ruby, e: &parsanol::portable::ParseError, source: &str) -> Error {
+    Error::new(
+        ruby.exception_runtime_error(),
+        format!("expressir-core: parse error: {}", e.format_with_position(source)),
+    )
+}
+
+fn incremental_new(
+    ruby: &Ruby,
+    source: String,
+    path: Option<String>,
+    annotations: Option<bool>,
+) -> Result<IncrementalSession, Error> {
+    let inner = EngineIncrementalSession::new(&source)
+        .map_err(|e| incremental_parse_error(ruby, &e, &source))?;
+    Ok(IncrementalSession {
+        inner: Mutex::new(inner),
+        path: path.unwrap_or_else(|| "(from string)".to_string()),
+        annotations: annotations.unwrap_or(false),
+    })
+}
+
+fn incremental_wire(ruby: &Ruby, session: &IncrementalSession) -> Result<String, Error> {
+    let inner = session.inner.lock().expect("incremental session lock");
+    let mut wire = inner
+        .to_model_json(&session.path)
+        .map_err(|e| parse_error(ruby, e))?;
+    finish_wire(&mut wire, inner.source(), session.annotations, true);
+    serde_json::to_string(&wire).map_err(|e| {
+        Error::new(
+            ruby.exception_runtime_error(),
+            format!("wire encode {}: {e}", session.path),
+        )
+    })
+}
+
+fn incremental_apply_edit(
+    ruby: &Ruby,
+    session: &IncrementalSession,
+    offset: usize,
+    old_length: usize,
+    new_length: usize,
+    new_source: String,
+) -> Result<String, Error> {
+    let mut inner = session.inner.lock().expect("incremental session lock");
+    inner
+        .apply_edit(offset, old_length, new_length, &new_source)
+        .map_err(|e| incremental_parse_error(ruby, &e, &new_source))?;
+    let mut wire = inner
+        .to_model_json(&session.path)
+        .map_err(|e| parse_error(ruby, e))?;
+    finish_wire(&mut wire, &new_source, session.annotations, true);
+    serde_json::to_string(&wire).map_err(|e| {
+        Error::new(
+            ruby.exception_runtime_error(),
+            format!("wire encode {}: {e}", session.path),
         )
     })
 }
@@ -1056,6 +1168,10 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     set_class.define_method("wire_paths", method!(set_wire_paths, 0))?;
     set_class.define_method("hydrate_one", method!(set_hydrate_one, 1))?;
     set_class.define_method("matches_sources", method!(set_matches_sources, 1))?;
+    let incremental_class = module.define_class("IncrementalSession", ruby.class_object())?;
+    incremental_class.define_singleton_method("new", function!(incremental_new, 3))?;
+    incremental_class.define_method("wire", method!(incremental_wire, 0))?;
+    incremental_class.define_method("apply_edit", method!(incremental_apply_edit, 4))?;
     let remark_unit_class = module.define_class("RemarkUnit", ruby.class_object())?;
     remark_unit_class.define_method("position", method!(remark_unit_position, 0))?;
     remark_unit_class.define_method("end_position", method!(remark_unit_end_position, 0))?;

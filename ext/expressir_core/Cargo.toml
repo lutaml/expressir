@@ -9,8 +9,8 @@ name = "expressir_core"
 crate-type = ["cdylib"]
 
 [dependencies]
-magnus = { version = "0.9" }
-# magnus 0.9.4 declares rb-sys with `default-features = false` and only
+magnus = { version = "0.9.5" }
+# magnus 0.9.5 declares rb-sys with `default-features = false` and only
 # the `stable-api` feature, which drops rb-sys's own default,
 # `stable-api-compiled-fallback`. rb-sys 0.9.130 ships Rust stable API
 # implementations for Ruby 2.7 through 4.0 only (there is no
@@ -21,8 +21,9 @@ magnus = { version = "0.9" }
 rb-sys = { version = "0.9.130", default-features = false, features = ["bindgen-rbimpls", "bindgen-deprecated-types", "stable-api", "stable-api-compiled-fallback"] }
 # Pinned core release (M1, TODO.parity-ee/19): the ext never floats
 # main — bump the tag per expressir release, alongside the validation
-# run that pins it.
-expressir = { git = "https://github.com/expressir/expressir-rs", tag = "v0.1.87" }
+# run that pins it. v2.5.24 is the first release carrying
+# IncrementalSession (expressir-rs#254).
+expressir = { git = "https://github.com/expressir/expressir-rs", tag = "v2.5.24" }
 # The same parsanol the expressir crate pins (=1.8.27, parsanol-rs#1108):
 # the Ruby end proc registered in init calls
 # parsanol::shutdown_parser_worker() to join the reusable parser worker

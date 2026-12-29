@@ -1,8 +1,8 @@
 {
-  "engine_commit": "39a399e8ddbb7aab61272bfab5769a037aa234d6",
+  "engine_commit": "cc3f7c65a7b778f643d4df02ef4703455f71c05c",
   "rubygems": "2.5.39",
-  "ext": "v0.1.87",
-  "crates": "2.5.23",
+  "ext": "v2.5.24",
+  "crates": "2.5.24",
   "npm": "2.5.19",
   "pypi": "2.5.20",
   "released_at": "2026-12-28T06:46:22Z",

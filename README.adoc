@@ -1509,6 +1509,14 @@ closure, reporting links whose schema or item is unknown.
 wire paths without hydrating and hydrates individual files on demand —
 renderers that touch one schema per page hydrate one schema per page.
 
+`Expressir::Express::Parser.from_files(files, compiled_set: artifact)`
+warm-loads the eager repository instead: each file's wire is hydrated
+from the artifact, parent pointers are wired, and the remark and
+reference sidecars are applied in one tree walk. The measured SRL
+breakdown (expressir#985) and the Rust follow-up are recorded in
+`TODO.parity-ee/19-architecture.md`; re-measure it with
+`ruby -Ilib benchmark/warm_hydration.rb --corpus FILE --root DIR --set FILE`.
+
 == EXPRESS Changes files
 
 Expressir provides commands for working with EXPRESS Changes files that track

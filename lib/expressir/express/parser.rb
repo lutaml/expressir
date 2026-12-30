@@ -505,13 +505,26 @@ module Expressir
           # The artifact wire is pre-remark; the overlay carries them
           # (plus header remarks and remark-derived structures), so the
           # RemarkAttacher never runs on a warm load.
-          model.wire_parents
           finalize_loaded_file(model, nil, wire_path,
                                include_source: include_source)
           models << model
           progress&.call(file || wire_path, model.schemas, nil)
         end
-        RemarkOverlay.apply(path, models)
+
+        # One walk wires parent pointers and applies both sidecars (the
+        # remark overlay and the resolved-reference overlay) — the
+        # parent wiring and each overlay used to walk the whole tree
+        # separately (#985).
+        remark_overlay = RemarkOverlay.load(path)
+        refs_overlay = RefsOverlay.load(path)
+        ModelTraversal.each_model(models, wire_parents: true) do |node, key|
+          if remark_overlay && (entry = remark_overlay[key])
+            RemarkOverlay.apply_entry(node, entry)
+          end
+          if refs_overlay && node.is_a?(Model::References::SimpleReference)
+            RefsOverlay.apply_base_path(node, refs_overlay[key])
+          end
+        end
 
         repository = build_repository(models, skip_references: true)
         graph_path = "#{path}.graph.json"
@@ -520,7 +533,7 @@ module Expressir
           repository.item_graph =
             Model::Indexes::ItemGraph.from_tables(JSON.parse(File.read(graph_path)))
         end
-        if skip_references || RefsOverlay.apply_to(path, models)
+        if skip_references || refs_overlay
           # Either explicitly skipping resolution or the compiled-set
           # refs sidecar already re-bound the references.
         else

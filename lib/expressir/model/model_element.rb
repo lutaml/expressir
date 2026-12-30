@@ -92,6 +92,144 @@ module Expressir
 
       # ---- End child-attributes macro ----
 
+      # Per-Ractor cache of the per-class traversal attribute lists.
+      def self.traversal_attributes_cache
+        Expressir::Context.local(:__expressir_traversal_attributes__) { {} }
+      end
+
+      # Attribute symbols whose value can hold ModelElement children (a
+      # single model element or a collection of them), in declaration
+      # order. Cached per class in the Ractor-local context: the
+      # structural walkers descend only into these, so scalar and
+      # RemarkInfo attributes — most declared attributes of a node —
+      # are never read on a walk (issue #985). The type test reads the
+      # declared type (`unresolved_type` is a Class for every
+      # model-typed attribute in this model); it never resolves a type
+      # name, so it is safe in worker Ractors.
+      def self.traversal_attributes(cache = nil)
+        cache ||= traversal_attributes_cache
+        cache[self] ||= attributes.each_with_object([]) do |(name, attr), list|
+          next if SKIP_ATTRIBUTES.include?(name)
+
+          type = attr.unresolved_type
+          list << name if type.is_a?(Class) && type <= ModelElement
+        end.freeze
+      end
+
+      # ---- Wire hydration fast path (issue #985) ----
+      #
+      # The core hydrator builds every node bottom-up and hands the
+      # already-built attribute values to `instantiate`. lutaml's
+      # generic `instantiate` walks every declared attribute of every
+      # node through its absent-attribute/default machinery and runs
+      # the constructor branch (walk-seed defaults, #initialize, dense
+      # reset) — measured ~92% of the warm-load CPU on the SRL compiled
+      # set. This override reaches the same end state (attribute
+      # values, defaults, using_default? marks, to_hash output,
+      # unknown-key errors) through the sparse deserialization seed and
+      # the compiled parsed writers (`__assign_parsed_<name>=`), and
+      # delegates the absent-attribute defaults it does seed to
+      # lutaml's own seed_absent_attribute.
+      #
+      # Non-default registers, and classes with a constructor of their
+      # own or an attribute shape this path does not handle, fall back
+      # to lutaml's implementation.
+      HydrationPlan = Struct.new(:writers, :declared_names, :defaults) # :nodoc:
+
+      class << self
+        def instantiate(attrs = {}, register = nil)
+          register_id = extract_register_id(register)
+          return super unless register_id == :default
+
+          plan = wire_hydration_plan(register_id)
+          return super if plan.nil?
+
+          instance = allocate
+          instance.finalize_deserialization(register_id)
+
+          given = 0
+          attrs.each do |key, value|
+            writer = plan.writers[key]
+            next unless writer
+
+            # Both spellings of one key: the symbol is the key, as in
+            # lutaml's walk.
+            next if key.is_a?(String) && attrs.key?(key.to_sym)
+
+            given += 1
+            instance.public_send(writer, value)
+          end
+
+          plan.defaults.each do |name, attr, writer, raw_reader|
+            next if attrs.key?(name) || attrs.key?(name.to_s)
+
+            instance.seed_absent_attribute(name, attr, register_id, writer,
+                                           raw_reader)
+          end
+
+          reserved = (attrs.key?(:lutaml_register) ? 1 : 0) +
+            (attrs.key?("lutaml_register") ? 1 : 0)
+          if given + reserved < attrs.size
+            unknown = attrs.keys.find { |k| !plan.declared_names[k] }
+            raise Lutaml::Model::Error,
+                  "unknown attribute '#{unknown}' for #{self}"
+          end
+
+          instance.clear_mutated_after_parse!
+          instance
+        end
+
+        private
+
+        # Per-class plan, cached in the Ractor-local context; nil when
+        # the class must use lutaml's generic instantiate.
+        def wire_hydration_plan(register_id)
+          cache = Expressir::Context.local(:__expressir_wire_hydration_plans__) { {} }
+          cache[self] ||= build_wire_hydration_plan(register_id)
+        end
+
+        def build_wire_hydration_plan(register_id)
+          # Classes with a constructor of their own (Repository) carry
+          # state outside the attribute tables; the generic path runs
+          # that constructor.
+          return nil unless instance_method(:initialize).owner == ModelElement
+
+          attrs = attributes(register_id)
+          writers = {}
+          declared_names = {}
+          defaults = []
+          attrs.each do |name, attr|
+            attr_name = name.to_s
+            return nil unless attr_name.match?(/\A[a-zA-Z_][a-zA-Z0-9_]*\z/)
+
+            declared_names[name] = true
+            declared_names[attr_name] = true
+            next if attr.derived?
+
+            return nil if attr.reference_type? || attr.delegate
+
+            writer =
+              if !attr.enum? && method_defined?(:"__assign_parsed_#{name}=")
+                :"__assign_parsed_#{name}="
+              elsif attr.enum? || method_defined?(:"#{name}=")
+                # Enum setters wrap the stored value in a one-element
+                # Array; the public setter is the storage contract.
+                :"#{name}="
+              else
+                return nil
+              end
+            writers[name] = writer
+            writers[attr_name] = writer
+            if attr.default_kind != :none &&
+                !(attr.collection? && attr.lazy_collection_default?)
+              defaults << [name, attr, :"#{name}=", :"__lutaml_raw_#{name}"]
+            end
+          end
+          HydrationPlan.new(writers.freeze, declared_names.freeze,
+                            defaults.freeze).freeze
+        end
+      end
+
       # :source is skipped deliberately: its reader formats the node,
       # and reading it during construction (attach_parent_to_children on
       # a from_hash-built object whose attributes are not yet applied)
@@ -339,17 +477,18 @@ module Expressir
       # Wire the parent pointers of this node's entire subtree. Needed
       # for models materialized outside the builders (e.g. hydrated
       # from the Rust core path), whose parents start unset.
-      def wire_parents(parent = nil)
+      def wire_parents(parent = nil, attributes_cache = nil)
         self.parent = parent
-        self.class.attributes.each_key do |attr|
-          next if SKIP_ATTRIBUTES.include?(attr) || attr == :parent
-
+        attributes_cache ||= self.class.traversal_attributes_cache
+        self.class.traversal_attributes(attributes_cache).each do |attr|
           value = public_send(attr)
           case value
           when Array
-            value.each { |v| v.wire_parents(self) if v.is_a?(ModelElement) }
+            value.each do |v|
+              v.wire_parents(self, attributes_cache) if v.is_a?(ModelElement)
+            end
           when ModelElement
-            value.wire_parents(self)
+            value.wire_parents(self, attributes_cache)
           end
         end
       end

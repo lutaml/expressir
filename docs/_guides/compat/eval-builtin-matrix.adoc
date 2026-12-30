@@ -1,9 +1,21 @@
 = Eval built-in function matrix
 
-Coverage of the ISO 10303-11 clause 15 standard functions in
-`Expressir::Eval`, generated from `Expressir::Eval::BuiltinMatrix`.
-Divergent rows are registered in
-xref:interchange[the interchange and divergences page].
+Coverage of the ISO 10303-11 clause 14 constants, clause 15
+functions and clause 16 procedures in `Expressir::Eval`,
+generated from `Expressir::Eval::BuiltinMatrix`.
+Non-standard extensions are listed separately.
+
+[cols="1,1,1,2"]
+|===
+| Constant | Clause | Status | Note
+| `CONST_E` | 14.1 | implemented |  |
+| `?` | 14.2 | implemented | indeterminate value |
+| `FALSE` | 14.3 | implemented |  |
+| `PI` | 14.4 | implemented |  |
+| `SELF` | 14.5 | implemented | bound by Rules and instance contexts |
+| `TRUE` | 14.6 | implemented |  |
+| `UNKNOWN` | 14.7 | implemented |  |
+|===
 
 [cols="1,1,1,2"]
 |===
@@ -11,32 +23,44 @@ xref:interchange[the interchange and divergences page].
 | `ABS` | 15.1 | implemented |  |
 | `ACOS` | 15.2 | implemented |  |
 | `ASIN` | 15.3 | implemented |  |
-| `ATAN` | 15.4 | implemented |  |
-| `ATAN2` | 15.4 | implemented | two-argument arctangent |
+| `ATAN` | 15.4 | implemented | V1/V2 arctangent; single-argument extension kept |
 | `BLENGTH` | 15.5 | implemented |  |
-| `BOUNDS` | 15.6 | implemented | evaluated aggregates: [1, size] |
-| `COS` | 15.7 | implemented |  |
-| `EXISTS` | 15.8 | implemented |  |
-| `EXP` | 15.9 | implemented |  |
-| `FORMAT` | 15.10 | divergent | not evaluated (D-06) |
-| `HIBOUND` | 15.11 | implemented | evaluated aggregates: size |
-| `HIINDEX` | 15.12 | implemented | evaluated aggregates: size |
-| `LENGTH` | 15.13 | implemented |  |
-| `LOBOUND` | 15.14 | implemented | evaluated aggregates: 1 |
-| `LOINDEX` | 15.15 | implemented | evaluated aggregates: 1 |
-| `LOG` | 15.16 | implemented |  |
-| `LOG2` | 15.16 | implemented |  |
+| `COS` | 15.6 | implemented |  |
+| `EXISTS` | 15.7 | implemented |  |
+| `EXP` | 15.8 | implemented |  |
+| `FORMAT` | 15.9 | implemented | symbolic 15.9.1, picture 15.9.2, standard 15.9.3 |
+| `HIBOUND` | 15.10 | implemented | evaluated aggregates: element count (declared bounds not tracked) |
+| `HIINDEX` | 15.11 | implemented | evaluated aggregates: element count |
+| `LENGTH` | 15.12 | implemented |  |
+| `LOBOUND` | 15.13 | implemented | evaluated aggregates: 1 (declared lower index not tracked) |
+| `LOG` | 15.14 | implemented |  |
+| `LOG2` | 15.15 | implemented |  |
 | `LOG10` | 15.16 | implemented |  |
-| `NVL` | 15.19 | implemented |  |
-| `ODD` | 15.20 | implemented |  |
-| `ROLESOF` | 15.21 | implemented | degenerate: no role metadata — empty set (D-06) |
-| `SIN` | 15.22 | implemented |  |
-| `SIZEOF` | 15.23 | implemented |  |
-| `SQRT` | 15.24 | implemented |  |
-| `TAN` | 15.25 | implemented |  |
-| `TYPEOF` | 15.26 | implemented |  |
-| `USEDIN` | 15.27 | implemented |  |
-| `VALUE` | 15.28 | implemented |  |
-| `VALUE_IN` | 15.29 | implemented |  |
-| `VALUE_UA` | 15.29 | divergent | not evaluated (D-06) |
+| `LOINDEX` | 15.17 | implemented | evaluated aggregates: 1 |
+| `NVL` | 15.18 | implemented |  |
+| `ODD` | 15.19 | implemented |  |
+| `ROLESOF` | 15.20 | implemented | SCHEMA.ENTITY.ATTRIBUTE roles of referencing instances |
+| `SIN` | 15.21 | implemented |  |
+| `SIZEOF` | 15.22 | implemented | evaluated aggregates: element count |
+| `SQRT` | 15.23 | implemented |  |
+| `TAN` | 15.24 | implemented | odd multiples of pi/2 yield indeterminate |
+| `TYPEOF` | 15.25 | implemented | simple/aggregate values, entity closure and SELECT membership; declared defined-type and interface names not tracked |
+| `USEDIN` | 15.26 | implemented | role filter SCHEMA.ENTITY.ATTRIBUTE; empty R reports every usage |
+| `VALUE` | 15.27 | implemented | 7.5.3 literal grammar; non-literals yield ? |
+| `VALUE_IN` | 15.28 | implemented | unknown on an indeterminate element |
+| `VALUE_UNIQUE` | 15.29 | implemented | false beats unknown on duplicate elements |
+|===
+
+[cols="1,1,1,2"]
+|===
+| Procedure | Clause | Status | Note
+| `INSERT` | 16.1 | implemented | 0 <= P <= SIZEOF(L) |
+| `REMOVE` | 16.2 | implemented | 1 <= P <= SIZEOF(L) |
+|===
+
+[cols="1,1,2"]
+|===
+| Extension | Status | Note
+| `ATAN2` | extension | quadrant-aware two-argument arctangent |
+| `BOUNDS` | extension | evaluated aggregates: [1, size] |
 |===

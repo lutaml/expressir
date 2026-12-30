@@ -12,6 +12,7 @@ module Expressir
     autoload :Environment, "#{__dir__}/eval/environment"
     autoload :Expression, "#{__dir__}/eval/expression"
     autoload :Interpreter, "#{__dir__}/eval/interpreter"
+    autoload :Builtins, "#{__dir__}/eval/builtins"
     autoload :Rules, "#{__dir__}/eval/rules"
     autoload :Population, "#{__dir__}/eval/population"
     autoload :BuiltinMatrix, "#{__dir__}/eval/builtin_matrix"

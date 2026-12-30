@@ -11,12 +11,6 @@ module Expressir
       V = Expressir::Eval::Values
       EX = Expressir::Eval::Expression
 
-      BUILTIN_CONSTANTS = {
-        "PI" => Math::PI,
-        "E" => Math::E,
-        "CONST_E" => Math::E,
-      }.freeze
-
       def initialize(schema:, population: nil)
         @schema = schema
         @population = population
@@ -75,7 +69,7 @@ module Expressir
         when Model::Statements::Escape then throw(:eval_escape, env)
         when Model::Statements::Skip then throw(:eval_skip, env)
         when Model::Statements::ProcedureCall
-          raise Error, "procedure calls arrive with TODO.sota/02 step 3+"
+          execute_procedure_call(statement, env)
         when Model::Statements::Alias
           raise Error, "ALIAS statements arrive with TODO.sota/02 step 3+"
         else
@@ -208,121 +202,77 @@ module Expressir
         value.is_a?(V::Logical) ? value.value : :unknown
       end
 
-      # ---- builtin functions (ch.15, set A) ----
+      # ---- procedure call statements (13.8, clause 16 built-ins) ----
+
+      def execute_procedure_call(statement, env)
+        name = procedure_name(statement.procedure)
+        case name
+        when "INSERT" then execute_insert(statement.parameters, env)
+        when "REMOVE" then execute_remove(statement.parameters, env)
+        else
+          raise Error, "user-defined procedure '#{name}' is not evaluated " \
+                       "(only the built-in INSERT and REMOVE, clause 16)"
+        end
+      end
+
+      def procedure_name(procedure)
+        return procedure.id.upcase if procedure.respond_to?(:id)
+
+        raise Error, "unsupported procedure reference #{procedure.class.name}"
+      end
+
+      # 16.1 INSERT (VAR L; E; P): the procedure is not performed when
+      # any argument is indeterminate.
+      def execute_insert(parameters, env)
+        params = procedure_parameters("INSERT", parameters, 3, "16.1")
+        target = variable_reference("INSERT", params[0], "16.1")
+        list = EX.evaluate(target, env)
+        element = EX.evaluate(params[1], env)
+        position = EX.evaluate(params[2], env)
+        return env if procedure_indeterminate?(list, element, position)
+
+        env.define(target.id, builtins.insert_list(list, element, position))
+      end
+
+      # 16.2 REMOVE (VAR L; P): the procedure is not performed when
+      # any argument is indeterminate.
+      def execute_remove(parameters, env)
+        params = procedure_parameters("REMOVE", parameters, 2, "16.2")
+        target = variable_reference("REMOVE", params[0], "16.2")
+        list = EX.evaluate(target, env)
+        position = EX.evaluate(params[1], env)
+        return env if procedure_indeterminate?(list, position)
+
+        env.define(target.id, builtins.remove_from_list(list, position))
+      end
+
+      def procedure_parameters(name, parameters, count, clause)
+        params = Array(parameters)
+        return params if params.length == count
+
+        raise Error, "#{name}: expects #{count} argument(s), got " \
+                     "#{params.length} (#{clause})"
+      end
+
+      def variable_reference(name, parameter, clause)
+        return parameter if parameter.is_a?(Model::References::SimpleReference)
+
+        raise Error, "#{name}: the first argument shall be a variable " \
+                     "(VAR L, #{clause})"
+      end
+
+      def procedure_indeterminate?(*values)
+        values.any? { |value| value.equal?(V::INDETERMINATE) }
+      end
+
+      # ---- built-in functions (clauses 15/16) ----
+
+      def builtins
+        @builtins ||= Builtins.new(schema: @schema, population: @population)
+      end
 
       def call_builtin(name, arguments)
-        dispatch_builtin(name.to_s.upcase, arguments)
-      end
-
-      def dispatch_builtin(name, arguments)
-        case name
-        when "ABS" then arguments[0].abs
-        when "SIN" then Math.sin(arguments[0])
-        when "COS" then Math.cos(arguments[0])
-        when "TAN" then Math.tan(arguments[0])
-        when "ASIN" then Math.asin(arguments[0])
-        when "ACOS" then Math.acos(arguments[0])
-        when "ATAN" then Math.atan(arguments[0])
-        when "ATAN2" then Math.atan2(arguments[0], arguments[1])
-        when "SQRT" then Math.sqrt(arguments[0])
-        when "EXP" then Math.exp(arguments[0])
-        when "LOG" then Math.log(arguments[0])
-        when "LOG2" then Math.log2(arguments[0])
-        when "LOG10" then Math.log10(arguments[0])
-        when "ODD" then V::Logical.new(value: arguments[0].odd? ? V::LOGICAL_TRUE : V::LOGICAL_FALSE)
-        when "LENGTH" then arguments[0].to_s.length
-        when "BLENGTH" then arguments[0].bits.length
-        when "SIZEOF", "HIINDEX", "HIBOUND" then arguments[0].elements.size
-        when "LOINDEX", "LOBOUND" then 1
-        when "EXISTS" then V::Logical.new(value: exists?(arguments[0]) ? V::LOGICAL_TRUE : V::LOGICAL_FALSE)
-        when "TYPEOF" then typeof_value(arguments[0])
-        when "USEDIN" then usedin_value(arguments[0], arguments[1])
-        when "NVL"
-          arguments[0].equal?(V::INDETERMINATE) ? arguments[1] : arguments[0]
-        when "BOUNDS"
-          # 15.6 over evaluated aggregates: the LOINDEX..HIBOUND pair
-          V::Aggregate.of(:list, [1, arguments[0].elements.size])
-        when "ROLESOF"
-          # 15.21: no role metadata in the evaluated population — the
-          # empty set (D-06)
-          V::Aggregate.of(:set, [])
-        when "VALUE_IN"
-          # 15.29: membership of a value in an aggregate of values
-          present = Array(arguments[1].elements).any? do |candidate|
-            EX.values_equal?(candidate, arguments[0])
-          end
-          V::Logical.new(value: present ? V::LOGICAL_TRUE : V::LOGICAL_FALSE)
-        when "VALUE"
-          return arguments[0] if arguments[0].is_a?(Numeric)
-
-          text = arguments[0].to_s
-          text.match?(/\A[+-]?\d+\z/) ? text.to_i : text.to_f
-        else
-          raise Error, "builtin '#{name}' is not implemented yet"
-        end
-      end
-
-      def exists?(value)
-        !value.equal?(V::INDETERMINATE) && !value.nil?
-      end
-
-      # TYPEOF (15.x): the type names of an instance — the record
-      # keyword plus its supertype closure, unqualified and
-      # schema-qualified (corpus rules use the qualified form).
-      def typeof_value(value)
-        return V::Aggregate.of(:set, []) unless value.is_a?(V::Instance)
-
-        keywords = if value.record.is_a?(Expressir::P21::ComplexRecord)
-                     Array(value.record.records).map(&:keyword)
-                   else
-                     [value.record.keyword]
-                   end
-        names = keywords.flat_map { |keyword| typeof_names(keyword) }
-        V::Aggregate.of(:set, names.uniq)
-      end
-
-      def typeof_names(keyword)
-        entity = Array(@schema&.entities).find do |candidate|
-          candidate.id&.safe_downcase == keyword&.safe_downcase
-        end
-        return [keyword.to_s.upcase] unless entity
-
-        ([entity] + entity.supertype_closure).flat_map do |candidate|
-          [candidate.id.upcase, "#{@schema.id.upcase}.#{candidate.id.upcase}"]
-        end.uniq
-      end
-
-      # USEDIN (15.x): instances that reference the argument.
-      def usedin_value(value, _role)
-        return V::Aggregate.of(:bag, []) unless
-          value.is_a?(V::Instance) && @population
-
-        referencing = @population.instances.filter_map do |id, record|
-          next unless record_references?(record, value.id)
-
-          V::Instance.new(id: id.delete_prefix("#"), record: record)
-        end
-        V::Aggregate.of(:bag, referencing)
-      end
-
-      def record_references?(record, target_id)
-        records = record.is_a?(Expressir::P21::ComplexRecord) ? record.records : [record]
-        reference = "##{target_id}"
-        records.any? do |partial|
-          params_reference?(partial.params, reference)
-        end
-      end
-
-      def params_reference?(params, reference)
-        Array(params).any? do |param|
-          case param
-          when String then param == reference
-          when Array then params_reference?(param, reference)
-          when Expressir::P21::TypedValue
-            params_reference?(param.value, reference)
-          else false
-          end
-        end
+        builtins.call(name, arguments)
       end
     end
   end

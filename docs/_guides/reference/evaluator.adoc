@@ -28,9 +28,25 @@ aggregates and Part 21 instances.
 `Expressir::Eval::Interpreter` runs functions and procedures:
 assignment (including indexed), IF/CASE, WHILE/UNTIL/increment REPEAT
 with SKIP and ESCAPE, RETURN (falling off the end is an error), and the
-builtin set A (`ABS` … `VALUE`, `TYPEOF`, `USEDIN`). Populations are
-read through `Expressir::Eval::Environment`, which maps Part 21 slots
-in clause 12 order.
+built-in procedures `INSERT` and `REMOVE` (clause 16, including VAR
+list rebinding). Populations are read through
+`Expressir::Eval::Environment`, which maps Part 21 slots in clause 12
+order.
+
+== Built-ins
+
+`Expressir::Eval::Builtins` implements the ISO 10303-11:2004 built-in
+inventory: clause 15 functions (`ABS` through `VALUE_UNIQUE`,
+including `FORMAT` symbolic/picture/standard, `ROLESOF` and `USEDIN`
+`SCHEMA.ENTITY.ATTRIBUTE` role resolution, `TYPEOF`, `VALUE_IN`,
+`VALUE_UNIQUE`, and indeterminate `?` propagation) and the clause 16
+procedures `INSERT` and `REMOVE`. Clause 14 constants (`CONST_E`, `PI`,
+`TRUE`, `FALSE`, `UNKNOWN`, `SELF`, `?`) resolve in
+`Expressir::Eval::Expression`. Non-standard extensions `ATAN2`,
+`BOUNDS` and single-argument `ATAN` are retained. Coverage details and
+residuals (declared aggregate bounds, defined-type/interface names in
+`TYPEOF`) are tracked in xref:eval-builtin-matrix[the eval built-in
+function matrix].
 
 == Rules
 

@@ -36,6 +36,8 @@ module Expressir
     autoload :Xsd, "#{__dir__}/commands/xsd"
     autoload :ExportJsonSchema, "#{__dir__}/commands/export_json_schema"
     autoload :ExportOwl, "#{__dir__}/commands/export_owl"
+    autoload :ExportUmlXmi, "#{__dir__}/commands/export_uml_xmi"
+    autoload :ExportExpressgSvg, "#{__dir__}/commands/export_expressg_svg"
     autoload :SmrlXmlIndex, "#{__dir__}/commands/smrl_xml_index"
   end
 end

@@ -15,7 +15,8 @@ exists) — every decision is documented in the output module's docs.
    attributes → properties with domain/range from the model, SELECT
    → union semantics, WHERE rules NOT exported (documented scope
    limit). Cite ifcOWL/EXPRESS→OWL literature in the decisions file.
-3. Optional tier: UML/XMI export.
+3. UML/XMI export (XMI 2.5.1 / UML 2.5.1).
+4. EXPRESS-G SVG renderer over the DIM model (expressir#1007).
 
 ## Acceptance
 
@@ -44,7 +45,33 @@ exists) — every decision is documented in the output module's docs.
   cardinalities and aggregate bounds are documented scope limits. CLI:
   `expressir export-owl`. Decisions and the ifcOWL lineage citations:
   `docs/_guides/interop/owl-rdf.adoc`.
-- Part 3 (UML/XMI): explicitly the optional tier; not shipped.
+- Part 3 (UML/XMI): `Expressir::Interop::UmlXmi` renders XMI 2.5.1
+  (UML 2.5.1 namespace) — entities as `uml:Class` (ABSTRACT →
+  `isAbstract`), `SUBTYPE OF` as `uml:Generalization`, explicit
+  attributes as `uml:Property` with a type IDREF and lower/upper
+  multiplicity (OPTIONAL → 0..1, aggregates with declared bounds,
+  `*` unbounded, order/unique flags), DERIVE/INVERSE as derived
+  properties, ENUMERATION as `uml:Enumeration` with owned literals,
+  SELECT as a `uml:DataType` with a member comment and a
+  `uml:Dependency` per resolved member, built-ins as `uml:PrimitiveType`
+  elements, defined types as `uml:DataType` generalizing their
+  underlying classifier. WHERE/UNIQUE rules, derived expressions and
+  cross-schema references are documented exclusions. CLI:
+  `expressir export-uml-xmi`. Decisions:
+  `docs/_guides/interop/uml-xmi.adoc`.
+- EXPRESS-G SVG (expressir#1007): `Expressir::Interop::ExpressgSvg`
+  turns a DIM 0.1 document (from `Expressir::Express::ExpressgExporter`,
+  which now emits ENUMERATION nodes alongside entities and SELECT
+  types) into a standalone SVG built with moxml — boxes with
+  title/stereotype/member blocks, OPTIONAL `?` and DERIVE/INVERSE
+  member styling, generalization/association/reference/dependency
+  edges with EXPRESS-G markers, deterministic layered layout
+  (supertypes above subtypes, document order per layer) honouring
+  explicit DIM positions when present. CLI:
+  `expressir export-expressg-svg`. Decisions:
+  `docs/_guides/interop/express-g-svg.adoc`.
+- Corpus smoke tests for both new exporters are gated behind
+  `EXPRESSIR_CONFORMANCE`, matching the JSON Schema tier.
 - Acceptance: the Annex H population is serialized to JSON in Part 21
   slot order (supertype attributes first, `$`/`*` null, references
   expanded with a cycle guard) and validated against the exported

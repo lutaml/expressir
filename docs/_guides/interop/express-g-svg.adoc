@@ -1,0 +1,97 @@
+---
+title: EXPRESS-G SVG Rendering
+parent: Interop Exports
+grand_parent: Guides
+nav_order: 3
+---
+
+= EXPRESS-G SVG Rendering
+
+== Purpose
+
+`Expressir::Interop::ExpressgSvg` renders an EXPRESS schema as a
+standalone EXPRESS-G SVG diagram. The diagram is drawn from the
+Diagram Interchange Model (DIM 0.1) document produced by
+`Expressir::Express::ExpressgExporter` (expressir#671): the DIM
+document is the interchange model, and the renderer turns it into an
+SVG without depending on an external layout engine (expressir#1007).
+
+== Commands
+
+[source,shell]
+----
+expressir export-expressg-svg path/to/schema.exp -o schema.svg
+----
+
+== Programmatic use
+
+[source,ruby]
+----
+schema = Expressir::Express::Parser.from_file("example.exp").schemas.first
+
+# Straight from a schema (exports the DIM model, then renders):
+svg = Expressir::Interop::ExpressgSvg.from_schema(schema).render
+
+# Or from an existing DIM document (Hash or JSON String):
+dim = Expressir::Express::ExpressgExporter.new(schema).export
+svg = Expressir::Interop::ExpressgSvg.new(dim).render
+----
+
+== Input model
+
+The renderer reads the `graph` of a DIM 0.1 document:
+
+* every `children` entry is a node box — entities, SELECT and
+  ENUMERATION types are the nodes the exporter emits;
+* every `content` block is a text line inside the box: the `title`,
+  the `stereotype` (`ENTITY`, `SELECT`, `ENUMERATION`) and the
+  `member` blocks (`name?: type`, `DERIVE name: type`,
+  `INVERSE name: type`);
+* every `edges` entry is a relation line: `generalization` for
+  `SUBTYPE OF`, `association` for select membership and derived
+  references, `reference` for `INVERSE` attributes. A `label` text
+  (`DERIVE <name>` / `INVERSE <name>` on attribute relations), when
+  present, is drawn at the edge midpoint.
+
+== Layout decisions
+
+Positions::
+When every node carries `x` and `y` (layout output from an engine),
+those positions are honoured. Otherwise a deterministic layered layout
+runs: generalization targets (supertypes) sit in the top layer and
+each subtype one layer below its deepest supertype; nodes within a
+layer keep the DIM document order and are spread horizontally. The
+canvas is sized to fit the boxes plus a margin.
+
+Box sizing::
+The DIM `width`/`height` are used when they fit the rendered text;
+otherwise the box grows to fit its longest label (so long attribute
+signatures do not overflow the box).
+
+Rendering::
+Entity boxes are solid; SELECT, ENUMERATION and other type boxes
+carry a dashed border. `OPTIONAL` attributes render their `?` suffix,
+and `DERIVE`/`INVERSE` member blocks are italicised. Edges use
+EXPRESS-G markers: a hollow triangle for `generalization`
+(SUBTYPE OF), an open arrow for `association`/`reference`/
+`dependency`, a dashed line for `reference` and `dependency`, and a
+filled diamond at the source of a `composition` edge.
+
+Edges whose source or target is not a node in the graph are skipped,
+so the SVG never contains a dangling relation. Parallel edges between
+the same pair of boxes are shifted apart along the line normal so
+overlapping relations (for example a generalization and an inverse)
+stay readable.
+
+== Building
+
+The SVG is built with moxml's node API; the document is well-formed
+XML with the SVG namespace and inline presentation attributes, so no
+stylesheet or external resource is needed.
+
+== Scope limits
+
+The documented DIM losses carry through: simple defined types ride
+their referencing member text instead of becoming boxes; edges to
+declarations outside the schema (USE FROM) are dropped; `SUPERTYPE OF`
+expressions, `WHERE` rules and `UNIQUE` constraints are not drawn.

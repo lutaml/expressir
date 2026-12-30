@@ -132,6 +132,22 @@ module Expressir
       Expressir::Commands::ExportOwl.new(options).run(path)
     end
 
+    desc "export-uml-xmi PATH",
+         "Write a UML 2.5.1 / XMI 2.5.1 rendering of the first EXPRESS schema at PATH"
+    method_option :output, type: :string, aliases: "-o",
+                           desc: "Output file path (defaults to stdout)"
+    def export_uml_xmi(path)
+      Expressir::Commands::ExportUmlXmi.new(options).run(path)
+    end
+
+    desc "export-expressg-svg PATH",
+         "Write an EXPRESS-G SVG diagram of the first EXPRESS schema at PATH"
+    method_option :output, type: :string, aliases: "-o",
+                           desc: "Output file path (defaults to stdout)"
+    def export_expressg_svg(path)
+      Expressir::Commands::ExportExpressgSvg.new(options).run(path)
+    end
+
     desc "cleanup-parens PATH", "Minimize redundant parentheses in where rules; write the paren-clean EXPRESS"
     option :output, type: :string, aliases: "-o",
                     desc: "Output path (defaults to <path>-paren-clean.exp beside PATH)"

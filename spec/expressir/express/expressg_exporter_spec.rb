@@ -38,9 +38,9 @@ RSpec.describe Expressir::Express::ExpressgExporter do
     expect(graph["layoutOptions"]).to include("elk.algorithm" => "layered")
   end
 
-  it "draws entities and select types as nodes, not enumerations" do
+  it "draws entities, select and enumeration types as nodes" do
     expect(node_ids).to contain_exactly(
-      "entity-base", "entity-person", "type-status_select"
+      "entity-base", "entity-person", "type-status_select", "enum-color"
     )
   end
 
@@ -56,10 +56,14 @@ RSpec.describe Expressir::Express::ExpressgExporter do
     )
   end
 
-  it "marks entity and select nodes with their stereotypes" do
+  it "marks entity, select and enumeration nodes with their stereotypes" do
     graph["children"].each do |node|
       stereotype = node["content"].find { |c| c["role"] == "stereotype" }
-      expected = node["id"].start_with?("entity-") ? "ENTITY" : "SELECT"
+      expected = case node["id"]
+                 when /\Aentity-/ then "ENTITY"
+                 when /\Aenum-/ then "ENUMERATION"
+                 else "SELECT"
+                 end
       expect(stereotype["text"]).to eq(expected)
     end
   end
@@ -77,6 +81,16 @@ RSpec.describe Expressir::Express::ExpressgExporter do
     inverse = graph["edges"].find { |e| e["style"] == "reference" }
     expect(inverse["sources"]).to eq(["entity-person"])
     expect(inverse["targets"]).to eq(["entity-base"])
+  end
+
+  it "labels derived and inverse relation edges" do
+    derived_schema = Expressir::Express::Parser.from_exp(
+      "SCHEMA s; ENTITY a; END_ENTITY; " \
+      "ENTITY b SUBTYPE OF (a); DERIVE d : a := 21; END_ENTITY; END_SCHEMA;",
+    ).schemas.first
+    edges = described_class.new(derived_schema).export["graph"]["edges"]
+    derive = edges.find { |e| e["id"].start_with?("derived-") }
+    expect(derive["label"]).to eq("text" => "DERIVE d")
   end
 
   it "draws select membership as association edges to graph nodes" do
@@ -130,12 +144,22 @@ RSpec.describe Expressir::Express::ExpressgExporter do
               { "kind" => "label", "text" => "person", "role" => "member" },
             ]
           },
+          {
+            "id" => "enum-color", "width" => 220, "height" => 24 + (22 * 4),
+            "content" => [
+              { "kind" => "label", "text" => "color", "role" => "title" },
+              { "kind" => "label", "text" => "ENUMERATION", "role" => "stereotype" },
+              { "kind" => "label", "text" => "red", "role" => "member" },
+              { "kind" => "label", "text" => "green", "role" => "member" },
+            ]
+          },
         ],
         "edges" => [
           { "id" => "subtype-person-0", "sources" => ["entity-person"],
             "targets" => ["entity-base"], "style" => "generalization" },
           { "id" => "inverse-person-org", "sources" => ["entity-person"],
-            "targets" => ["entity-base"], "style" => "reference" },
+            "targets" => ["entity-base"],
+            "label" => { "text" => "INVERSE org" }, "style" => "reference" },
           { "id" => "select-status_select-base", "sources" => ["type-status_select"],
             "targets" => ["entity-base"], "style" => "association" },
           { "id" => "select-status_select-person", "sources" => ["type-status_select"],

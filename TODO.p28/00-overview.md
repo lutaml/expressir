@@ -19,7 +19,7 @@ v2-mapping XSD; the -28 default binding now lives in `Expressir::P28`.
 | 02 | uos reader: clause 9 instance XML → population; value-identical round trip | data | done (#531) |
 | 03 | default XSD derivation to clause 7 with the exp: common namespace | schema | done (#532) |
 | 04 | iso_10303_28 envelope: embedded express, header, uos (clauses 5 + 9.2.1) | document | done |
-| 05 | configured binding (clauses 8 + 10) | configuration | deferred — the configuration-directive layer over the default binding; its own program; the default binding is the conformance core |
+| 05 | configured binding (clauses 8 + 10) — configuration language, configured XSD derivation, configured uos faces, envelope configuration | configuration | done (#1006) |
 
 ## Standing rules
 
@@ -33,5 +33,7 @@ v2-mapping XSD; the -28 default binding now lives in `Expressir::P28`.
   element names derive from the EXPRESS schema at runtime, which no
   static mapping can express. No hand-rolled serialization on model
   classes.
-- The default binding (clause 7) is the target; configured behavior
-  (clause 8/10 directives) is out of scope until 05.
+- The default binding (clause 7) is the conformance core; the
+  configured binding (clause 8/10, task 05) layers the applied
+  directive subset over it, with residual directives registered as
+  divergence D-04.

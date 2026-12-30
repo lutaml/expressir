@@ -42,8 +42,12 @@ module Expressir
       #   (`P28::Uos.emit` output), each referencing an express id
       #   through its schema attribute
       # @param header [Header, nil] clause 5.2.1 header
+      # @param configurations [Array<Configuration>] clause 10
+      #   configuration files (9.2.4), embedded by value and linked
+      #   from matching uos elements through 9.2.6.1's configuration
+      #   attribute
       # @return [String] the iso_10303_28 document
-      def emit(express:, units:, header: nil)
+      def emit(express:, units:, header: nil, configurations: [])
         ctx = Moxml::Context.new
         doc = ctx.create_document
         root = doc.create_element("iso_10303_28")
@@ -51,10 +55,45 @@ module Expressir
         doc.add_child(root)
         root.add_child(header_node(doc, header)) if header
         express.each { |element| root.add_child(express_node(doc, element)) }
+        configurations.each do |configuration|
+          root.add_child(configuration_node(doc, configuration))
+        end
         units.each do |unit|
-          root.add_child(Moxml::Context.new.parse(unit).root)
+          uos = Moxml::Context.new.parse(unit).root
+          link_configuration(uos, configurations)
+          root.add_child(uos)
         end
         doc.to_xml
+      end
+
+      def configuration_node(doc, configuration)
+        if configuration.source_xml
+          return Moxml::Context.new.parse(configuration.source_xml).root
+        end
+
+        node = doc.create_element("configuration")
+        attributes = {}
+        attributes["id"] = configuration.id if configuration.id
+        attributes["schema"] = configuration.schema if configuration.schema
+        if configuration.target_namespace
+          attributes["targetNamespace"] = configuration.target_namespace
+        end
+        node.set_attributes(attributes)
+        node
+      end
+
+      def link_configuration(uos, configurations)
+        return if configurations.empty?
+        return if attrs(uos)["configuration"]
+
+        schema_ref = attrs(uos)["schema"]
+        configuration = configurations.find do |candidate|
+          candidate.schema && candidate.schema == schema_ref
+        end
+        configuration ||= configurations.first if configurations.length == 1
+        return unless configuration&.id
+
+        uos.set_attributes("configuration" => configuration.id)
       end
 
       def express_node(doc, element)
@@ -109,21 +148,43 @@ module Expressir
           [element.id, Expressir::Express::Parser.from_exp(element.source)
             .schemas.first]
         end
-
+        configurations = parse_configurations(xml)
         units = {}
         elems(root).each do |node|
           next unless node.name == "uos"
 
-          id = attrs(node)["schema"]
+          attributes = attrs(node)
+          config_ref = attributes["configuration"]
+          configuration = resolve_unit_configuration(config_ref, configurations)
+          id = attributes["schema"] || configuration&.schema
           schema = schemas[id]
           unless schema
             raise Expressir::Error,
                   "uos references unknown express id '#{id}'"
           end
 
-          units[id] = Uos.parse(node.to_xml, schema)
+          units[id] = Uos.parse(node.to_xml, schema,
+                                configuration: configuration)
         end
-        { express: express, schemas: schemas, units: units }
+        { express: express, schemas: schemas, units: units,
+          configurations: configurations }
+      end
+
+      def parse_configurations(xml)
+        raw = Configuration.parse_envelope(xml)
+        raw.transform_values { |config| config.resolve_includes(raw) }
+      end
+
+      def resolve_unit_configuration(config_ref, configurations)
+        return nil unless config_ref
+
+        configuration = configurations[config_ref]
+        unless configuration
+          raise Expressir::Error,
+                "uos references unknown configuration id '#{config_ref}'"
+        end
+
+        configuration
       end
 
       def elems(node)

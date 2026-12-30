@@ -417,6 +417,7 @@ Commands:
   expressir fix PATH                           # Rewrite self-schema-qualified references (#125)
   expressir format PATH                        # pretty print EXPRESS schema located at PATH
   expressir mapping_validate PATH              # Validate <<express:...>> links in a module mapping.yaml against its ARM/MIM closure
+  expressir p28 SUBCOMMAND                     # ISO 10303-28 XML binding (clause 7 default; clauses 8/10 configured)
   expressir xsd PATH -o OUT.xsd                # Write an XML Schema rendering of the EXPRESS schema at PATH
   expressir help [COMMAND]                     # Describe available commands or one specific command
   expressir validate load *PATH                # validate EXPRESS schema located at PATH
@@ -1502,6 +1503,34 @@ closure, reporting links whose schema or item is unknown.
 - `Expressir::Express::Xsd.format(schema)` — an XML Schema rendering
   (entities as element/complexType, substitutionGroup for subtypes,
   enumeration facets).
+- `Expressir::P28` — ISO 10303-28:2007 XML representations of EXPRESS
+  schemas and data: the clause 7 default binding (`P28::Xsd.format`),
+  the clause 9 instance faces (`P28::Uos.emit`/`parse`), the
+  `iso_10303_28` document envelope (`P28::Document`), and the
+  clause 8/10 configured binding (`P28::Configuration`,
+  `P28::ConfiguredUos`, `configuration:` on the XSD and uos faces).
+
+=== ISO 10303-28 configured binding (p28)
+
+[source, sh]
+----
+# Derive the XSD (clause 7 default, or clauses 8/10 configured)
+expressir p28 xsd SCHEMA.exp --configuration CONFIG.xml -o OUT.xsd
+
+# Emit clause 9 uos XML for a Part 21 population
+expressir p28 emit SCHEMA.exp DATA.p21 --configuration CONFIG.xml -o DATA.uos.xml
+
+# Parse a uos XML document back to Part 21
+expressir p28 parse SCHEMA.exp DATA.uos.xml --configuration CONFIG.xml -o OUT.p21
+----
+
+The configuration language (ISO 10303-28 clause 10, namespace
+`urn:iso10303-28:ex`) parses and validates the full directive set;
+directives applied to the derived schema and the uos encodings are
+listed in `TODO.p28/05-configured-binding.md`, with residual
+directives registered as divergence D-04 in
+`docs/_guides/compat/interchange.adoc`.
+
 
 == Lazy compiled-set access
 

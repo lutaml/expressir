@@ -99,4 +99,82 @@ RSpec.describe Expressir::P28::Document do
     expect { described_class.parse(broken) }
       .to raise_error(Expressir::Error, /unknown express id/)
   end
+
+  describe "with a clause 10 configuration (9.2.4/9.2.6.1)" do
+    def fixtures_dir
+      File.expand_path("../../fixtures/p28", __dir__)
+    end
+
+    let(:configured_source) do
+      File.read(File.join(fixtures_dir, "configured_demo.exp"))
+    end
+    let(:configured_schema) do
+      Expressir::Express::Parser.from_exp(configured_source).schemas.first
+    end
+    let(:configuration) do
+      Expressir::P28::Configuration.parse(
+        File.read(File.join(fixtures_dir, "configured_demo.config.xml")),
+      )
+    end
+    let(:configured_population) do
+      Expressir::P21::Parser.parse(
+        File.read(File.join(fixtures_dir, "configured_demo.p21")),
+      )
+    end
+    let(:configured_express) do
+      described_class::ExpressElement.new(
+        id: "exp01", schema_name: "p28_configured_demo",
+        source: configured_source
+      )
+    end
+    let(:configured_unit) do
+      Expressir::P28::Uos.emit(
+        configured_population, configured_schema,
+        configuration: configuration, id: "expdata01",
+        schema_ref: "exp01", prefix: "own"
+      )
+    end
+
+    def canonical(population)
+      population.instances.to_h do |pid, record|
+        [pid, record.is_a?(Expressir::P21::ComplexRecord) ? record : record.params]
+      end
+    end
+
+    it "embeds the configuration and links the uos through its id" do
+      doc = described_class.emit(
+        express: [configured_express], units: [configured_unit],
+        configurations: [configuration]
+      )
+      expect(doc).to include('id="conf1"')
+      expect(doc).to include('configuration="conf1"')
+
+      parsed = described_class.parse(doc)
+      expect(parsed[:configurations].keys).to eq(["conf1"])
+      expect(parsed[:configurations]["conf1"]).to be_configured
+      expect(canonical(parsed[:units]["exp01"]))
+        .to eq(canonical(configured_population))
+    end
+
+    it "resolves the schema from the configuration when the uos omits schema (9.2.6.1)" do
+      doc = described_class.emit(
+        express: [configured_express], units: [configured_unit],
+        configurations: [configuration]
+      )
+      no_schema = doc.sub(' schema="exp01"', "")
+      parsed = described_class.parse(no_schema)
+      expect(canonical(parsed[:units]["exp01"]))
+        .to eq(canonical(configured_population))
+    end
+
+    it "rejects a uos referencing an unknown configuration id" do
+      doc = described_class.emit(
+        express: [configured_express], units: [configured_unit],
+        configurations: [configuration]
+      )
+      broken = doc.sub('configuration="conf1"', 'configuration="missing"')
+      expect { described_class.parse(broken) }
+        .to raise_error(Expressir::Error, /unknown configuration id/)
+    end
+  end
 end

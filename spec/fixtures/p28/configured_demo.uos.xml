@@ -1,0 +1,32 @@
+<own:uos id="expdata01" express="p28_configured_demo"
+         schema="exp01" configuration="conf1"
+         xmlns:own="urn:example:p28:configured"
+         xmlns:exp="urn:iso:std:iso:10303:-28:ed-2:tech:XMLschema:common"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <own:Place id="id1" road="Main St">
+    <Zip>12345</Zip>
+  </own:Place>
+  <own:Place id="id2" road="Oak Ave">
+    <Zip>67890</Zip>
+  </own:Place>
+  <own:Consignment id="id3" Name="box">
+    <CodeValue>abc</CodeValue>
+    <Count>4</Count>
+    <Hue>green</Hue>
+    <Mover>
+      <own:Place ref="id1" xsi:nil="true"/>
+    </Mover>
+    <own:Place ref="id2" xsi:nil="true"/>
+    <Home>
+      <own:Place id="id4" road="Home Rd">
+        <Zip>111</Zip>
+      </own:Place>
+    </Home>
+    <Stops>id2</Stops>
+    <Tags>
+      <exp:string-wrapper>a</exp:string-wrapper>
+      <exp:string-wrapper>b</exp:string-wrapper>
+    </Tags>
+    <Scores>1 2</Scores>
+  </own:Consignment>
+</own:uos>

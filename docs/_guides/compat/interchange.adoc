@@ -49,13 +49,26 @@ pinned in `spec/expressir/commands/compare_spec.rb`.
 
 | D-04
 | P28 binding configuration
-| The clause 8 configuration document is parsed in full, but the
-  derived XML schema applies only the naming-convention, target
-  namespace and explicit renames; the remaining directives (exp-type,
-  exp-attribute, content, flatten, sparse, tagless, keep, use-id,
-  invert, tag-source/tag-values, notation, map, inheritance) are
-  preserved without effect (ISO 10303-28 clause 8). Pinned in
-  `spec/expressir/p28/configuration_spec.rb`.
+| The clause 10 configuration language is parsed and validated in full
+  (scoping elements, directives, select patterns, includes), and the
+  configured binding applies over the clause 7 default binding:
+  naming-convention/renames, targetNamespace and schema options, map,
+  keep, use, notation, facet, uosElement naming, the clause 8.6
+  accessor representations (attribute-content, attribute-tag,
+  double-tag, type-tag on entity values, no-tag-simple), content
+  value/ref, use-id, exp-type, and tagless list/sequence forms across
+  the XSD derivation and the clause 9 uos writer/reader. Directives
+  outside the applied subset — no-tag, inverse, synthetic/new entity
+  types, tag-source/tag-values, nested-aggregate flatten/aggregate-content,
+  the aggregate element, implementation, ref, generate-keys,
+  inheritance-mapping derivation, type-tag on non-entity data types,
+  double-tag on aggregates, content="ref" on non-entity values,
+  attribute-content on sequence-of-elements aggregates, map="xs:year"
+  encoding, schema namespace aliases/include/containerObject/
+  additionalObject, uosEntity/rootEntity and defaultObjectType — are
+  parsed and preserved without effect (ISO 10303-28 clauses 8/10).
+  Pinned in `spec/expressir/p28/configuration_spec.rb`,
+  `configured_uos_spec.rb`, and `xsd_configured_spec.rb`.
 
 | D-05
 | schema.changes classification

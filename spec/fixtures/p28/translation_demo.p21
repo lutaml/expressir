@@ -1,0 +1,9 @@
+ISO-10303-21;
+HEADER;
+FILE_NAME('translation_demo.p21','2026-12-30T00:00:00',('expressir'),(''),'','','');
+FILE_SCHEMA(('TRANSLATION_DEMO'));
+ENDSEC;
+DATA;
+#1=TRANSLATION('Luftsack','de-DE');
+ENDSEC;
+END-ISO-10303-21;

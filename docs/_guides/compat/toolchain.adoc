@@ -32,6 +32,14 @@ produces, and where the behaviour is pinned.
 | XML Schema rendering | `expressir xsd PATH`
   | XSD | `spec/expressir/commands/xsd_spec.rb`
 
+| ISO 10303-28 configured XSD | `expressir p28 xsd SCHEMA [--configuration CFG]`
+  | Derived XSD (clause 7/8) | `spec/expressir/p28/xsd_configured_spec.rb`
+
+| ISO 10303-28 uos emit/parse | `expressir p28 emit SCHEMA P21 [--configuration CFG]`
+  / `expressir p28 parse SCHEMA XML [--configuration CFG]`
+  | Clause 9 uos XML / Part 21 text | `spec/expressir/p28/configured_uos_spec.rb`,
+  `spec/expressir/commands/p28_spec.rb`
+
 | Corpus index | `expressir xml-index DIR`
   | Index XML | `spec/expressir/commands/smrl_xml_index_spec.rb`
 

@@ -96,6 +96,76 @@ Proposed Rust follow-up: store the wire structurally in the bincode
 envelope (drop the per-open JSON decode), skip `source_end_offset` in
 `value_to_ruby` instead of a `strip_end_offsets` pass, cache the
 interned key Symbols, and/or a per-file bulk hydration entry.
+*(Superseded by the measured Rust ext follow-up below, expressir#1003.)*
+
+## Rust ext wire follow-up (2026-12-30, expressir#1003)
+
+Re-measured on the same 132-schema SRL corpus (8,462,233 bytes;
+149,611 hydrated nodes) with expressir 2.5.43 (main at `d09c351f`;
+Ruby 4.0.7) and the
+`expressir_core` extension built from the worktree against the pinned
+expressir-rs v2.5.29, on a shared box under heavy load (load average
+110-180), so absolute CPU seconds drift ~±0.1 s run to run; the A/B
+pairs below alternate the baseline and optimized extension builds back
+to back. Process CPU seconds (`CLOCK_PROCESS_CPUTIME_ID`).
+
+Changes (extension only, `ext/expressir_core` `src/lib.rs` +
+`Cargo.toml`):
+
+- Streaming wire hydration: `Core::Set#next` and `#hydrate_one` drive a
+  serde `DeserializeSeed`/`Visitor` over the file's wire JSON text and
+  build the Ruby values directly from the JSON events, instead of
+  decoding the text into a `serde_json::Value` tree per file and
+  walking it with `value_to_ruby`.
+- `source_end_offset` is skipped while building each node's attrs (in
+  the streaming visitor and in `value_to_ruby`) instead of the
+  per-file `strip_end_offsets` pass; the clone-before-hydrate in the
+  batch lane and the parse lanes' strip passes are gone. The strip
+  remains only before serializing a wire for a Ruby `from_hash`
+  consumer (`finish_wire`), where the wire text is the contract.
+- Wire attribute keys and the `instantiate` / `instance_variable_set`
+  method names are interned once per Symbol (`ClassCache.symbols`),
+  and the per-node class-name String allocation is gone.
+
+| phase (SRL 132 schemas, steady-state CPU) | before | after |
+|---|---|---|
+| `Set#next` hydrate, isolated A/B (median of 7, alternating builds) | 1.134 s | 0.902 s |
+| — Rust wire + dispatch (instrumented split) | 0.438-0.479 s | 0.238-0.279 s |
+| — Ruby `instantiate` pass (instrumented split) | 0.876-0.916 s | 0.893-0.915 s |
+| warm load total (`benchmark/warm_hydration.rb`, iter 2) | 1.89-2.11 s | 1.79-1.94 s |
+| `Parser.from_files(compiled_set:)` | 2.01-2.15 s | 1.71-1.89 s |
+
+The isolated `Set#next` A/B (fresh `Set.open` hydration of all 132 files,
+repeated per build, alternating baseline/optimized builds) is the
+stable comparison: the Rust wire share drops by ~0.22 s (about half),
+while the Ruby `instantiate` pass (~0.9 s) and the fused parent +
+overlay walk (0.67-0.88 s across runs) are untouched by this change.
+The instrumented split attributes each `set.next` to the Ruby side
+(`instantiate` with its plan lookup, `finalize_deserialization`,
+`clear_mutated_after_parse!`) plus the Rust wire and dispatch. The
+steady-state warm load is now dominated by the Ruby constructor pass
+and the parents + overlays walk, not by the wire.
+
+Why the structural-wire follow-up is superseded: the wire JSON is now
+parsed in one streaming pass fused with Ruby object construction, and
+the remaining Rust wire share (~0.24 s) is mostly the Ruby objects
+themselves (one Hash with an `aset` per attribute per node, the strings
+and arrays, one `instantiate` dispatch per node). Storing the wire
+structurally in the bincode envelope (artifact format change plus an
+expressir-rs release) would remove only the JSON text tokenization share
+of that 0.24 s and cannot avoid building the same Ruby objects.
+
+Parity evidence: warm (streaming) vs cold (batch `value_to_ruby`)
+`to_hash` equal on the fixture set; `Set#hydrate_one` vs `Set#next`
+equal on all 132 SRL files (0 diffs); null-member state preserved
+(`FUNCTION f()` -> `[]`, `FUNCTION g` -> nil) on both lanes; crafted
+wires keep the old error classes and messages (unknown attribute
+`Lutaml::Model::Error`; missing / non-string `_class` sorted key list),
+while `source_end_offset` is skipped and RemarkInfo is constructed
+without `_class`. Specs: `parser_compiled_schema_set_spec`,
+`lazy_repository_spec`, `core_spec`, `parser_empty_parameter_lists_spec`,
+`model_element_warm_hydration_spec`, `item_graph_spec` (37 examples,
+0 failures, 1 pending).
 
 ## Options considered
 

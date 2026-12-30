@@ -9,7 +9,9 @@
 //!   Skips the JSON string, `JSON.parse`, and the generic from_hash
 //!   mapping machinery.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::mpsc::Receiver;
 use std::sync::Mutex;
 
@@ -20,8 +22,12 @@ use magnus::{function, method};
 use magnus::prelude::*;
 use magnus::typed_data::DataTypeBuilder;
 use magnus::value::Lazy;
-use magnus::IntoValue;
-use magnus::{DataType, DataTypeFunctions, Error, RArray, RClass, RHash, RModule, Ruby, TypedData};
+use magnus::{
+    DataType, DataTypeFunctions, Error, IntoValue, RArray, RClass, RHash, RModule, Ruby,
+    StaticSymbol, TypedData,
+};
+use serde::de::{self, DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::Deserializer;
 use serde_json::Value as Wire;
 
 extern "C" {
@@ -199,10 +205,11 @@ fn scan_remarks(
     Ok(array.as_value())
 }
 
-/// Removes `source_end_offset` from the wire before hydration: the
-/// model layer declares no such attribute, and lutaml's
-/// instantiate rejects unknown keys. The offsets serve the remark
-/// attacher, which has already run by the time this is called.
+/// Removes `source_end_offset` from a wire before it is SERIALIZED for
+/// a Ruby-side `from_hash` consumer: the model layer declares no such
+/// attribute, and lutaml rejects unknown keys. Hydration itself no
+/// longer needs this pass — `value_to_ruby` and the streaming hydrator
+/// skip the key while building attrs (expressir#1003).
 fn strip_end_offsets(value: &mut Wire) {
     match value {
         Wire::Object(map) => {
@@ -221,13 +228,25 @@ fn strip_end_offsets(value: &mut Wire) {
 }
 
 /// Resolves `Expressir::Model::*` classes by their wire `_class` name,
-/// caching each lookup (the class set is closed).
+/// caching each lookup (the class set is closed), and interns the wire
+/// attribute keys as Symbols once per key (the key set is closed too —
+/// `sym_new` is a Ruby symbol-table lookup per key on every node).
 #[derive(Default)]
 struct ClassCache {
     classes: HashMap<String, RClass>,
+    symbols: HashMap<String, StaticSymbol>,
 }
 
 impl ClassCache {
+    fn symbol(&mut self, ruby: &Ruby, key: &str) -> StaticSymbol {
+        if let Some(symbol) = self.symbols.get(key) {
+            return *symbol;
+        }
+        let symbol = ruby.sym_new(key);
+        self.symbols.insert(key.to_string(), symbol);
+        symbol
+    }
+
     fn resolve(&mut self, ruby: &Ruby, name: &str) -> Result<RClass, Error> {
         if let Some(klass) = self.classes.get(name) {
             return Ok(*klass);
@@ -409,11 +428,9 @@ fn batch_next(ruby: &Ruby, stream: &BatchStream) -> Result<magnus::Value, Error>
                 .expect("wires")
                 .push((path.clone(), wire.clone()));
             let mut cache = stream.cache.lock().expect("class cache");
-            // The model layer declares no source_end_offset; the wire
-            // carries it for the attacher only.
-            let mut hydrate_wire = wire.clone();
-            strip_end_offsets(&mut hydrate_wire);
-            let model = value_to_ruby(ruby, &mut cache, &hydrate_wire)?;
+            // `value_to_ruby` skips the attacher's source_end_offset
+            // itself (expressir#1003), so the retained wire needs no copy.
+            let model = value_to_ruby(ruby, &mut cache, &wire)?;
             triple.push(model)?;
             triple.push(ruby.qnil())?;
         }
@@ -509,15 +526,10 @@ fn set_hydrate_one(ruby: &Ruby, reader: &SetReader, wire_path: String) -> Result
                 format!("wire path {wire_path} not in compiled set"),
             )
         })?;
-    let wire = file.wire().map_err(|e| {
-        Error::new(ruby.exception_runtime_error(), format!("{}: {e}", file.wire_path))
-    })?;
     let mut cache = reader.cache.lock().expect("class cache");
     // The stored wire keeps the attacher's source_end_offset; the model
-    // layer does not declare it.
-    let mut wire = wire;
-    strip_end_offsets(&mut wire);
-    let model = value_to_ruby(ruby, &mut cache, &wire)?;
+    // layer does not declare it (the streaming hydrator skips the key).
+    let model = hydrate_wire_json(ruby, &mut cache, &file.wire_path, &file.wire_json)?;
     let pair = RArray::with_capacity(2);
     pair.push(ruby.str_new(&file.wire_path))?;
     pair.push(model)?;
@@ -533,15 +545,10 @@ fn set_next(ruby: &Ruby, reader: &SetReader) -> Result<magnus::Value, Error> {
     }
     let file = &reader.set.files[*index];
     *index += 1;
-    let wire = file.wire().map_err(|e| {
-        Error::new(ruby.exception_runtime_error(), format!("{}: {e}", file.wire_path))
-    })?;
     let mut cache = reader.cache.lock().expect("class cache");
     // The stored wire keeps the attacher's source_end_offset; the model
-    // layer does not declare it.
-    let mut wire = wire;
-    strip_end_offsets(&mut wire);
-    let model = value_to_ruby(ruby, &mut cache, &wire)?;
+    // layer does not declare it (the streaming hydrator skips the key).
+    let model = hydrate_wire_json(ruby, &mut cache, &file.wire_path, &file.wire_json)?;
     let pair = RArray::with_capacity(2);
     pair.push(ruby.str_new(&file.wire_path))?;
     pair.push(model)?;
@@ -599,6 +606,8 @@ fn set_write(
     Ok(ruby.str_new(&set.header.set_digest).as_value())
 }
 
+/// Builds a Ruby value from a `Wire` tree. Shared by the parse lane
+/// (the tree comes straight from the core) and `BatchStream`.
 fn value_to_ruby(ruby: &Ruby, cache: &mut ClassCache, wire: &Wire) -> Result<magnus::Value, Error> {
     match wire {
         Wire::Null => Ok(ruby.qnil().as_value()),
@@ -623,14 +632,27 @@ fn value_to_ruby(ruby: &Ruby, cache: &mut ClassCache, wire: &Wire) -> Result<mag
             // render one); their key set is closed, so recognize them
             // structurally and construct through the declared class.
             let is_remark_info = !map.contains_key("_class")
-                && map
-                    .keys()
-                    .all(|k| matches!(k.as_str(), "text" | "format" | "tag" | "placement" | "region" | "source_offset"));
-            let class_name = if is_remark_info {
-                "Expressir::Model::RemarkInfo".to_string()
+                && map.keys().all(|k| {
+                    matches!(
+                        k.as_str(),
+                        "source_end_offset"
+                            | "text"
+                            | "format"
+                            | "tag"
+                            | "placement"
+                            | "region"
+                            | "source_offset"
+                    )
+                });
+            let klass = if is_remark_info {
+                cache.resolve(ruby, "Expressir::Model::RemarkInfo")?
             } else {
-                map.get("_class").and_then(Wire::as_str).ok_or_else(|| {
-                    let mut keys: Vec<&str> = map.keys().map(String::as_str).collect();
+                let class_name = map.get("_class").and_then(Wire::as_str).ok_or_else(|| {
+                    let mut keys: Vec<&str> = map
+                        .keys()
+                        .map(String::as_str)
+                        .filter(|k| *k != "source_end_offset")
+                        .collect();
                     keys.sort_unstable();
                     Error::new(
                         ruby.exception_runtime_error(),
@@ -639,12 +661,17 @@ fn value_to_ruby(ruby: &Ruby, cache: &mut ClassCache, wire: &Wire) -> Result<mag
                             keys
                         ),
                     )
-                })?.to_string()
+                })?;
+                cache.resolve(ruby, class_name)?
             };
-            let klass = cache.resolve(ruby, &class_name)?;
-            let attrs = RHash::new();
+            let attrs = ruby.hash_new_capa(map.len());
             let mut null_members: Vec<String> = Vec::new();
             for (key, item) in map {
+                // The model layer declares no source_end_offset; the wire
+                // carries it for the remark attacher only (expressir#1003).
+                if key == "source_end_offset" {
+                    continue;
+                }
                 if matches!(item, Wire::Null) {
                     // instantiate coerces nil collections to []; a null
                     // wire member means the source had no value (e.g. no
@@ -653,20 +680,374 @@ fn value_to_ruby(ruby: &Ruby, cache: &mut ClassCache, wire: &Wire) -> Result<mag
                     null_members.push(key.clone());
                     continue;
                 }
-                attrs.aset(ruby.sym_new(key.as_str()), value_to_ruby(ruby, cache, item)?)?;
+                let symbol = cache.symbol(ruby, key);
+                attrs.aset(symbol, value_to_ruby(ruby, cache, item)?)?;
             }
-            let object = klass.funcall::<_, _, magnus::Value>("instantiate", (attrs,))?;
-            for key in &null_members {
-                // the compiled writers coerce nil collections to [];
-                // the raw ivar keeps the null (no parentheses in the
-                // source, expressir#558)
-                let ivar = format!("@{key}");
-                let nil = ruby.qnil().as_value();
-                let _: magnus::Value =
-                    object.funcall("instance_variable_set", (ivar.as_str(), nil))?;
+            let instantiate = cache.symbol(ruby, "instantiate");
+            let object = klass.funcall::<_, _, magnus::Value>(instantiate, (attrs,))?;
+            if !null_members.is_empty() {
+                let ivar_set = cache.symbol(ruby, "instance_variable_set");
+                for key in &null_members {
+                    // the compiled writers coerce nil collections to [];
+                    // the raw ivar keeps the null (no parentheses in the
+                    // source, expressir#558)
+                    let ivar = format!("@{key}");
+                    let nil = ruby.qnil().as_value();
+                    let _: magnus::Value =
+                        object.funcall(ivar_set, (ivar.as_str(), nil))?;
+                }
             }
             Ok(object)
         }
+    }
+}
+
+/// Hydrates one wire JSON text straight into Ruby objects (expressir#1003).
+///
+/// The compiled set stores each file's wire as JSON text. Decoding that
+/// text into a `serde_json::Value` tree first allocated a tree per file
+/// (key strings, maps, value enums) that `value_to_ruby` then walked;
+/// the streaming visitor below builds the same Ruby objects directly
+/// from the JSON events, with the same rules as `value_to_ruby`:
+/// `source_end_offset` is skipped, RemarkInfo objects are recognized
+/// structurally, and null members are restored through the raw ivar
+/// after `instantiate`.
+fn hydrate_wire_json(
+    ruby: &Ruby,
+    cache: &mut ClassCache,
+    wire_path: &str,
+    wire_json: &str,
+) -> Result<magnus::Value, Error> {
+    let mut ctx = HydrationCtx {
+        ruby,
+        cache,
+        ruby_error: None,
+    };
+    let mut deserializer = serde_json::Deserializer::from_str(wire_json);
+    let outcome = Hydrator { ctx: &mut ctx }.deserialize(&mut deserializer);
+    let result = match outcome {
+        Ok(value) => match deserializer.end() {
+            Ok(()) => Ok(value),
+            Err(error) => Err(wire_decode_error(ruby, wire_path, &error)),
+        },
+        Err(error) => Err(wire_decode_error(ruby, wire_path, &error)),
+    };
+    // A Ruby exception raised by `instantiate` (or the class lookup) is
+    // the real failure: serde's error channel only carried a placeholder.
+    if let Some(error) = ctx.ruby_error.take() {
+        return Err(error);
+    }
+    result
+}
+
+fn wire_decode_error(ruby: &Ruby, wire_path: &str, error: &serde_json::Error) -> Error {
+    Error::new(
+        ruby.exception_runtime_error(),
+        format!("{wire_path}: wire decode: {error}"),
+    )
+}
+
+/// Shared state of one streaming hydration: the Ruby handle, the class
+/// cache, and the original Ruby exception when one is raised mid-parse
+/// (serde's error channel can only carry a message, not a Ruby
+/// exception object).
+struct HydrationCtx<'a> {
+    ruby: &'a Ruby,
+    cache: &'a mut ClassCache,
+    ruby_error: Option<Error>,
+}
+
+impl HydrationCtx<'_> {
+    fn ruby_result<E: de::Error, T>(&mut self, result: Result<T, Error>) -> Result<T, E> {
+        match result {
+            Ok(value) => Ok(value),
+            Err(error) => {
+                self.ruby_error = Some(error);
+                Err(<E as de::Error>::custom("expressir-core: hydration interrupted"))
+            }
+        }
+    }
+}
+
+/// Seeds a wire value: `magnus::Value` built directly from the JSON
+/// events (the streaming counterpart of `value_to_ruby`).
+struct Hydrator<'a, 'b> {
+    ctx: &'b mut HydrationCtx<'a>,
+}
+
+impl<'de, 'a, 'b> DeserializeSeed<'de> for Hydrator<'a, 'b> {
+    type Value = magnus::Value;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de, 'a, 'b> Visitor<'de> for Hydrator<'a, 'b> {
+    type Value = magnus::Value;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a compiled-set wire value")
+    }
+
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(self.ctx.ruby.qnil().as_value())
+    }
+
+    fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
+        Ok(value.into_value_with(self.ctx.ruby))
+    }
+
+    fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> {
+        Ok(self.ctx.ruby.integer_from_i64(value).as_value())
+    }
+
+    fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
+        match i64::try_from(value) {
+            Ok(value) => Ok(self.ctx.ruby.integer_from_i64(value).as_value()),
+            Err(_) => Ok(self.ctx.ruby.float_from_f64(value as f64).as_value()),
+        }
+    }
+
+    fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E> {
+        Ok(self.ctx.ruby.float_from_f64(value).as_value())
+    }
+
+    fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+        Ok(self.ctx.ruby.str_new(value).as_value())
+    }
+
+    fn visit_borrowed_str<E>(self, value: &'de str) -> Result<Self::Value, E> {
+        Ok(self.ctx.ruby.str_new(value).as_value())
+    }
+
+    fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
+        Ok(self.ctx.ruby.str_new(&value).as_value())
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        let Hydrator { ctx } = self;
+        let array = ctx.ruby.ary_new();
+        loop {
+            let Some(item) = seq.next_element_seed(Hydrator { ctx: &mut *ctx })? else {
+                break;
+            };
+            let pushed = array.push(item);
+            ctx.ruby_result::<A::Error, _>(pushed)?;
+        }
+        Ok(array.as_value())
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let Hydrator { ctx } = self;
+        let ruby = ctx.ruby;
+        let mut attrs: Option<RHash> = None;
+        let mut null_members: Vec<String> = Vec::new();
+        let mut klass: Option<RClass> = None;
+        let mut all_remark_keys = true;
+        // Keys seen before the node's class resolved; only used to
+        // build the malformed-node error message (a valid `_class` is
+        // the first key, so this stays empty on the wire path).
+        let mut class_keys: Vec<Cow<'de, str>> = Vec::new();
+
+        while let Some(key) = map.next_key_seed(KeySeed)? {
+            if key.as_ref() == "source_end_offset" {
+                // Skipped without constructing anything (replaces the
+                // whole-wire strip pass; expressir#1003).
+                map.next_value::<IgnoredAny>()?;
+                continue;
+            }
+            if key.as_ref() == "_class" && klass.is_none() {
+                all_remark_keys = false;
+                match map.next_value_seed(OptionalStringSeed)? {
+                    Some(name) => {
+                        let resolved = ctx.cache.resolve(ruby, name.as_ref());
+                        let resolved = ctx.ruby_result::<A::Error, _>(resolved)?;
+                        let value = ruby.str_new(name.as_ref()).as_value();
+                        let symbol = ctx.cache.symbol(ruby, "_class");
+                        let hash = attrs.get_or_insert_with(|| ruby.hash_new_capa(8));
+                        let set = hash.aset(symbol, value);
+                        ctx.ruby_result::<A::Error, _>(set)?;
+                        klass = Some(resolved);
+                    }
+                    None => class_keys.push(key),
+                }
+                continue;
+            }
+            if !matches!(
+                key.as_ref(),
+                "text" | "format" | "tag" | "placement" | "region" | "source_offset"
+            ) {
+                all_remark_keys = false;
+            }
+            if klass.is_none() {
+                class_keys.push(key.clone());
+            }
+            let value = map.next_value_seed(Hydrator { ctx: &mut *ctx })?;
+            if value.is_nil() {
+                // instantiate coerces nil collections to []; a null wire
+                // member means the source had no value (expressir#558).
+                null_members.push(key.into_owned());
+                continue;
+            }
+            let symbol = ctx.cache.symbol(ruby, key.as_ref());
+            let hash = attrs.get_or_insert_with(|| ruby.hash_new_capa(8));
+            let set = hash.aset(symbol, value);
+            ctx.ruby_result::<A::Error, _>(set)?;
+        }
+
+        let klass = match klass {
+            Some(klass) => klass,
+            None if all_remark_keys => {
+                let resolved = ctx.cache.resolve(ruby, "Expressir::Model::RemarkInfo");
+                ctx.ruby_result::<A::Error, _>(resolved)?
+            }
+            None => {
+                let mut keys: Vec<&str> = class_keys.iter().map(|key| key.as_ref()).collect();
+                keys.sort_unstable();
+                return Err(<A::Error as de::Error>::custom(format!(
+                    "expressir-core: model node without _class (keys: {:?})",
+                    keys
+                )));
+            }
+        };
+        let attrs = attrs.unwrap_or_else(|| ruby.hash_new());
+        let instantiate = ctx.cache.symbol(ruby, "instantiate");
+        let instantiated = klass.funcall::<_, _, magnus::Value>(instantiate, (attrs,));
+        let object = ctx.ruby_result::<A::Error, _>(instantiated)?;
+        if !null_members.is_empty() {
+            let ivar_set = ctx.cache.symbol(ruby, "instance_variable_set");
+            for key in &null_members {
+                // the compiled writers coerce nil collections to []; the
+                // raw ivar keeps the null (no parentheses in the source,
+                // expressir#558)
+                let ivar = format!("@{key}");
+                let nil = ruby.qnil().as_value();
+                let set = object
+                    .funcall::<_, _, magnus::Value>(ivar_set, (ivar.as_str(), nil));
+                ctx.ruby_result::<A::Error, _>(set)?;
+            }
+        }
+        Ok(object)
+    }
+}
+
+/// Map-key seed: borrows unescaped keys straight from the wire text.
+struct KeySeed;
+
+impl<'de> DeserializeSeed<'de> for KeySeed {
+    type Value = Cow<'de, str>;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_str(KeyVisitor)
+    }
+}
+
+struct KeyVisitor;
+
+impl<'de> Visitor<'de> for KeyVisitor {
+    type Value = Cow<'de, str>;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a wire key")
+    }
+
+    fn visit_borrowed_str<E>(self, value: &'de str) -> Result<Self::Value, E> {
+        Ok(Cow::Borrowed(value))
+    }
+
+    fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+        Ok(Cow::Owned(value.to_string()))
+    }
+
+    fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
+        Ok(Cow::Owned(value))
+    }
+}
+
+/// Value seed for `_class`: the (borrowed) class name when the value is
+/// a JSON string, `None` otherwise (the non-string value is drained,
+/// matching `Wire::as_str()` returning `None`).
+struct OptionalStringSeed;
+
+impl<'de> DeserializeSeed<'de> for OptionalStringSeed {
+    type Value = Option<Cow<'de, str>>;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_any(OptionalStringVisitor)
+    }
+}
+
+struct OptionalStringVisitor;
+
+impl<'de> Visitor<'de> for OptionalStringVisitor {
+    type Value = Option<Cow<'de, str>>;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a wire value")
+    }
+
+    fn visit_borrowed_str<E>(self, value: &'de str) -> Result<Self::Value, E> {
+        Ok(Some(Cow::Borrowed(value)))
+    }
+
+    fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+        Ok(Some(Cow::Owned(value.to_string())))
+    }
+
+    fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
+        Ok(Some(Cow::Owned(value)))
+    }
+
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(None)
     }
 }
 
@@ -678,8 +1059,6 @@ fn model_object(ruby: &Ruby, source: String, path: String) -> Result<magnus::Val
         )
     })?;
     let wire = tree.to_model_json(&path).map_err(|e| parse_error(ruby, e))?;
-    let mut wire = wire;
-    strip_end_offsets(&mut wire);
     let mut cache = ClassCache::default();
     value_to_ruby(ruby, &mut cache, &wire)
 }
@@ -703,7 +1082,6 @@ fn model_object_attached(
     let mut wire = tree.to_model_json(&path).map_err(|e| parse_error(ruby, e))?;
     expressir::attach::attach_tagged_remarks(&mut wire, &source, annotations);
     expressir::attach::attach_untagged_remarks(&mut wire, &source, annotations);
-    strip_end_offsets(&mut wire);
     let mut cache = ClassCache::default();
     value_to_ruby(ruby, &mut cache, &wire)
 }
@@ -842,9 +1220,7 @@ fn parse_to_model_attached_with_wire(
     expressir::attach::attach_tagged_remarks(&mut wire, &source, annotations);
     expressir::attach::attach_untagged_remarks(&mut wire, &source, annotations);
     let mut cache = ClassCache::default();
-    let mut hydrate_wire = wire.clone();
-    strip_end_offsets(&mut hydrate_wire);
-    let model = value_to_ruby(ruby, &mut cache, &hydrate_wire)?;
+    let model = value_to_ruby(ruby, &mut cache, &wire)?;
     let wire_json = serde_json::to_string(&wire).map_err(|e| {
         Error::new(
             ruby.exception_runtime_error(),

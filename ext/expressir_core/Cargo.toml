@@ -33,6 +33,10 @@ expressir = { git = "https://github.com/expressir/expressir-rs", tag = "v2.5.29"
 # parsanol::shutdown_parser_worker() to join the reusable parser worker
 # before process teardown (parsanol-rs#1106).
 parsanol = "=1.8.34"
+# Streaming wire hydration (expressir#1003) implements serde's
+# DeserializeSeed/Visitor directly, building the Ruby value tree from
+# the wire JSON text without an intermediate serde_json::Value tree.
+serde = "1.0"
 serde_json = "1.0"
 
 

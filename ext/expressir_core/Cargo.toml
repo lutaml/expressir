@@ -25,8 +25,9 @@ rb-sys = { version = "0.9.130", default-features = false, features = ["bindgen-r
 # (expressir-rs#274, expressir#982) on top of v2.5.25, which carries
 # IncrementalSession (expressir-rs#254) and parsanol 1.8.34
 # (parsanol-rs#1150: session parsers keep the parse_fresh failure
-# rollback off).
-expressir = { git = "https://github.com/expressir/expressir-rs", tag = "v2.5.27" }
+# rollback off). v2.5.29 carries the allocation-lean normalize and
+# borrowed-arena model_json extraction (expressir-rs#286, expressir#984).
+expressir = { git = "https://github.com/expressir/expressir-rs", tag = "v2.5.29" }
 # The same parsanol the expressir crate pins (=1.8.34, parsanol-rs#1108):
 # the Ruby end proc registered in init calls
 # parsanol::shutdown_parser_worker() to join the reusable parser worker

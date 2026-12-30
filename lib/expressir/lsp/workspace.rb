@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require "digest"
+require "json"
+
 module Expressir
   module Lsp
     # The cross-document view used by the server: open documents, schema
@@ -9,10 +12,30 @@ module Expressir
       SEVERITIES = { error: 1, warning: 2, info: 3, hint: 4 }.freeze
       COMMENT_KINDS = %i[line_comment block_comment].freeze
 
-      attr_reader :documents
+      attr_reader :documents, :settings
 
       def initialize
         @documents = {}
+        @settings = {}
+      end
+
+      # Applies server settings (the `expressir` configuration section):
+      # `dialect` selects the edition Checker runs with. Invalidates the
+      # memoized checker notes.
+      def configure(settings)
+        settings = {} unless settings.is_a?(Hash)
+        section = settings["expressir"]
+        @settings = section.is_a?(Hash) ? section : settings
+        @checker_notes_key = nil
+      end
+
+      def dialect
+        value = @settings["dialect"] || @settings[:dialect]
+        return nil if value.nil? || value.to_s.empty?
+
+        Express::Dialect.normalize(value)
+      rescue Expressir::InvalidOptionError
+        nil
       end
 
       def open(uri:, text:, path: nil)
@@ -86,23 +109,188 @@ module Expressir
       def formatting(uri, options = {})
         document = @documents[uri]
         return nil unless document
-        return nil if document.parse_error
 
-        indent = formatting_indent(options)
-        text = Express::PrettyFormatter.new(indent: indent, provenance: false)
-          .format(document.file)
-        return nil if text.nil? || text.empty?
+        Formatting.new(self, document).full(options)
+      end
 
-        text = indent_with_tabs(text, indent) if options["insertSpaces"] == false
-        [{
-          "range" => {
-            "start" => { "line" => 0, "character" => 0 },
-            "end" => document.position(document.text.bytesize),
-          },
-          "newText" => text,
-        }]
-      rescue StandardError
-        nil
+      # Formats the top-level declarations intersecting `range` with
+      # PrettyFormatter, one TextEdit per declaration.
+      def range_formatting(uri, range, options = {})
+        document = @documents[uri]
+        return nil unless document
+
+        Formatting.new(self, document).range(range, options)
+      end
+
+      # Re-indents the line at `position` after a trigger character.
+      def on_type_formatting(uri, position, character, options = {})
+        document = @documents[uri]
+        return [] unless document
+
+        Formatting.new(self, document).on_type(position, character, options)
+      end
+
+      def code_actions(uri, range, context = {})
+        document = @documents[uri]
+        return [] unless document
+
+        CodeActions.new(self, document).actions(range, context)
+      end
+
+      def resolve_code_action(action)
+        uri = action.is_a?(Hash) ? action.dig("data", "uri") : nil
+        document = uri && @documents[uri]
+        return action unless document
+
+        CodeActions.new(self, document).resolve(action)
+      end
+
+      def code_lenses(uri)
+        document = @documents[uri]
+        return [] unless document
+
+        CodeLens.new(self, document).result
+      end
+
+      def resolve_code_lens(lens)
+        uri = lens.is_a?(Hash) ? lens.dig("data", "uri") : nil
+        document = uri && @documents[uri]
+        return lens unless document
+
+        CodeLens.new(self, document).resolve(lens)
+      end
+
+      def inlay_hints(uri, range = nil)
+        document = @documents[uri]
+        return [] unless document
+
+        InlayHints.new(self, document).result(range)
+      end
+
+      def document_links(uri)
+        document = @documents[uri]
+        return [] unless document
+
+        DocumentLinks.new(self, document).result
+      end
+
+      def signature_help(uri, position)
+        document = @documents[uri]
+        return nil unless document
+
+        SignatureHelp.new(self, document).at(position)
+      end
+
+      def selection_ranges(uri, positions)
+        document = @documents[uri]
+        return nil unless document
+
+        SelectionRanges.new(self, document).result(positions)
+      end
+
+      # `textDocument/declaration`: the declaration of the symbol at the
+      # position — the shared resolution ladder (local scope, USE/alias
+      # ladder); in EXPRESS a declaration is also its definition.
+      def declaration(uri, position)
+        target = target_at(uri, position)
+        return nil unless target
+
+        location(target[:doc], target[:node])
+      end
+
+      # `textDocument/typeDefinition`: the declaration of the type of the
+      # symbol at the position (an attribute/variable/parameter/constant
+      # type, a function return type or a type's underlying type).
+      def type_definition(uri, position)
+        target = target_at(uri, position)
+        return nil unless target
+
+        type_node = type_of(target[:node])
+        declaration = type_declaration(type_node, target[:doc])
+        declaration && location(declaration[:doc], declaration[:node])
+      end
+
+      # `textDocument/implementation`: the subtype entities of the queried
+      # entity, across every open document.
+      def implementation(uri, position)
+        target = target_at(uri, position)
+        return [] unless target
+        return [] unless target[:node].is_a?(Model::Declarations::Entity)
+
+        subtype_locations(target[:node])
+      end
+
+      def prepare_call_hierarchy(uri, position)
+        CallHierarchy.new(self).prepare(uri, position)
+      end
+
+      def incoming_calls(item)
+        CallHierarchy.new(self).incoming(item)
+      end
+
+      def outgoing_calls(item)
+        CallHierarchy.new(self).outgoing(item)
+      end
+
+      # Pull diagnostics: the full report for one document, or
+      # `unchanged` when the caller's previous result id matches.
+      def diagnostic_report(uri, previous_result_id = nil)
+        return nil unless @documents[uri]
+
+        items = diagnostics(uri)
+        result_id = diagnostics_digest(items)
+        if previous_result_id && previous_result_id == result_id
+          { "kind" => "unchanged", "resultId" => result_id }
+        else
+          { "kind" => "full", "resultId" => result_id, "items" => items }
+        end
+      end
+
+      def workspace_diagnostic_report(previous_result_ids = [])
+        previous = Array(previous_result_ids).each_with_object({}) do |entry, map|
+          map[entry["uri"]] = entry["value"] if entry.is_a?(Hash)
+        end
+        items = @documents.keys.filter_map do |uri|
+          diagnostic_report(uri, previous[uri])&.merge("uri" => uri)
+        end
+        { "items" => items }
+      end
+
+      # `workspace/willRenameFiles`: renaming an EXPRESS file whose
+      # basename matches its schema id renames that schema declaration and
+      # every USE FROM / REFERENCE FROM clause naming it.
+      def will_rename_files(files)
+        edits = {}
+        Array(files).each do |entry|
+          add_schema_rename_edits(entry, edits) if entry.is_a?(Hash)
+        end
+        edits.empty? ? nil : { "changes" => edits }
+      end
+
+      # `workspace/didRenameFiles`: moves the open document to its new URI.
+      def did_rename_files(files)
+        Array(files).each do |entry|
+          next unless entry.is_a?(Hash)
+
+          old_uri = entry["oldUri"].to_s
+          new_uri = entry["newUri"].to_s
+          document = @documents.delete(old_uri)
+          next unless document
+
+          document.relocate(uri: new_uri, path: uri_path(new_uri))
+          @documents[new_uri] = document
+        end
+        @checker_notes_key = nil
+      end
+
+      def node_range(document, node)
+        start = node.source_offset.to_i
+        length = node.respond_to?(:source_length) ? node.source_length.to_i : 0
+        if length <= 0 && node.respond_to?(:source) && node.source
+          length = node.source.to_s.bytesize
+        end
+        length = 1 if length <= 0
+        document.range(start, length)
       end
 
       def prepare_rename(uri, position)
@@ -266,22 +454,32 @@ module Expressir
         nil
       end
 
+      # Resolves the symbol at an LSP position: a declaration token
+      # resolves to the declaration node, a reference token through
+      # {#resolve_reference}. Shared by the LSP feature helpers.
+      def target_at(uri, position)
+        document = @documents[uri]
+        return nil unless document&.file
+
+        token = document.token_at(position)
+        return nil unless token
+
+        declaration = document.declaration_nodes.find do |node|
+          document.name_offset(node) == token.start_byte &&
+            node.id.to_s.casecmp?(token.text)
+        end
+        return { doc: document, node: declaration, token: token } if declaration
+
+        reference = document.reference_nodes.find do |node|
+          node.source_offset == token.start_byte
+        end
+        return nil unless reference
+
+        resolved = resolve_reference(document, reference)
+        resolved && { doc: resolved[:doc], node: resolved[:node], token: token }
+      end
+
       private
-
-      def formatting_indent(options)
-        size = options.is_a?(Hash) ? options["tabSize"] : nil
-        size.is_a?(Integer) && size.positive? ? size : 4
-      end
-
-      def indent_with_tabs(text, width)
-        text.lines.map do |line|
-          leading = line[/\A */]
-          next line if leading.empty?
-
-          tabs, spaces = leading.length.divmod(width)
-          "#{"\t" * tabs}#{' ' * spaces}#{line[leading.length..]}"
-        end.join
-      end
 
       def scope_folding_ranges(document)
         document.position_index.nodes.filter_map do |entry|
@@ -348,7 +546,7 @@ module Expressir
       end
 
       def checker_notes
-        key = @documents.each_value.map { |doc| doc.text.hash }
+        key = [dialect, *@documents.each_value.map { |doc| doc.text.hash }]
         return @checker_notes if key == @checker_notes_key
 
         files = @documents.each_value.filter_map(&:file)
@@ -356,7 +554,7 @@ module Expressir
                   []
                 else
                   repository = Model::Repository.new(files: files)
-                  Express::Checker.new(repository).check.notes
+                  Express::Checker.new(repository, dialect: dialect).check.notes
                 end
         @checker_notes = notes
         @checker_notes_key = key
@@ -403,11 +601,7 @@ module Expressir
       def parse_diagnostic(document)
         error = document.parse_error
         message = error.message.to_s
-        line = message[/line (\d+)/, 1].to_i
-        character = message[/char (\d+)/, 1].to_i
-        line = 1 if line.zero?
-        character = 1 if character.zero?
-        start = { "line" => line - 1, "character" => character - 1 }
+        start = parse_error_start(document, message)
         {
           "range" => { "start" => start,
                        "end" => start.merge("character" => start["character"] + 1) },
@@ -417,26 +611,15 @@ module Expressir
         }
       end
 
-      def target_at(uri, position)
-        document = @documents[uri]
-        return nil unless document&.file
+      def parse_error_start(document, message)
+        byte = message[/byte offset (\d+)/, 1] || message[/position:\s*(\d+)/, 1]
+        return document.position(byte.to_i) if byte
 
-        token = document.token_at(position)
-        return nil unless token
-
-        declaration = document.declaration_nodes.find do |node|
-          document.name_offset(node) == token.start_byte &&
-            node.id.to_s.casecmp?(token.text)
-        end
-        return { doc: document, node: declaration, token: token } if declaration
-
-        reference = document.reference_nodes.find do |node|
-          node.source_offset == token.start_byte
-        end
-        return nil unless reference
-
-        resolved = resolve_reference(document, reference)
-        resolved && { doc: resolved[:doc], node: resolved[:node], token: token }
+        line = message[/line (\d+)/, 1].to_i
+        character = message[/char (\d+)/, 1].to_i
+        line = 1 if line.zero?
+        character = 1 if character.zero?
+        { "line" => line - 1, "character" => character - 1 }
       end
 
       def document_for_node(node)
@@ -629,6 +812,126 @@ module Expressir
           [location["uri"], location["range"]["start"]["line"],
            location["range"]["start"]["character"]]
         end
+      end
+
+      def type_of(node)
+        case node
+        when Model::Declarations::Attribute, Model::Declarations::Parameter,
+             Model::Declarations::Variable, Model::Declarations::Constant
+          node.type
+        when Model::Declarations::Function
+          node.return_type
+        when Model::Declarations::Type
+          node.underlying_type
+        end
+      end
+
+      def type_declaration(type_node, document)
+        return nil unless type_node.is_a?(Model::References::SimpleReference)
+
+        resolved = resolve_reference(document, type_node)
+        return nil unless resolved
+
+        return resolved if resolved[:node].is_a?(Model::Declarations::Type) ||
+          resolved[:node].is_a?(Model::Declarations::Entity)
+
+        nil
+      end
+
+      def subtype_locations(supertype)
+        subtypes = []
+        loop do
+          found = false
+          each_entity do |document, entity|
+            next if entity.equal?(supertype)
+            next if subtypes.any? { |entry| entry[:node].equal?(entity) }
+            next unless subtype_of_any?(
+              document, entity, [supertype, *subtypes.map { |entry| entry[:node] }]
+            )
+
+            subtypes << { doc: document, node: entity }
+            found = true
+          end
+          break unless found
+        end
+        subtypes.map { |entry| location(entry[:doc], entry[:node]) }
+      end
+
+      def each_entity
+        @documents.each_value do |document|
+          document.schemas.each do |schema|
+            Array(schema.entities).each { |entity| yield(document, entity) }
+          end
+        end
+      end
+
+      def subtype_of_any?(document, entity, supertypes)
+        Array(entity.subtype_of).any? do |reference|
+          resolved = resolve_reference(document, reference)
+          next false unless resolved
+
+          supertypes.any? do |candidate|
+            same_declaration?(resolved[:node], candidate)
+          end
+        end
+      end
+
+      def diagnostics_digest(items)
+        Digest::SHA256.hexdigest(JSON.generate(items))
+      end
+
+      def uri_path(uri)
+        uri.to_s.delete_prefix("file://")
+      end
+
+      def add_schema_rename_edits(entry, edits)
+        old_uri = entry["oldUri"].to_s
+        new_uri = entry["newUri"].to_s
+        document = @documents[old_uri]
+        return unless document
+
+        old_name = File.basename(uri_path(old_uri), ".*")
+        new_name = File.basename(uri_path(new_uri), ".*")
+        return unless new_name.match?(/\A[A-Za-z][A-Za-z0-9_]*\z/)
+
+        schema = document.schemas.find do |candidate|
+          candidate.id.to_s.casecmp?(old_name)
+        end
+        return unless schema && !schema.id.to_s.casecmp?(new_name)
+
+        add_rename_edit(edits, document, document.range_for(schema), new_name)
+        @documents.each_value do |other|
+          add_interface_rename_edits(edits, other, schema.id, new_name)
+        end
+      end
+
+      def add_interface_rename_edits(edits, document, schema_id, new_name)
+        document.schemas.each do |schema|
+          Array(schema.interfaces).each do |interface|
+            reference = interface.schema
+            next unless reference.is_a?(Model::References::SimpleReference)
+            next unless reference.id.to_s.casecmp?(schema_id.to_s)
+
+            add_rename_edit(edits, document,
+                            reference_range(document, reference), new_name)
+          end
+        end
+      end
+
+      def reference_range(document, reference)
+        start = reference.source_offset
+        return document.range_for(reference) unless start
+
+        length = reference.source_length.to_i
+        length = reference.id.to_s.bytesize unless length.positive?
+        document.range(start, length)
+      end
+
+      def add_rename_edit(edits, document, range, new_name)
+        list = (edits[document.uri] ||= [])
+        return if list.any? { |edit| edit["range"] == range }
+
+        list << { "range" => range, "newText" => new_name }
       end
     end
   end

@@ -131,6 +131,29 @@ RSpec.describe Expressir::Lsp::Document do
     end
   end
 
+  describe "native direct-model lane" do
+    it "resolves references and transfers the file header remark" do
+      text = <<~EXPRESS
+        -- header note
+        SCHEMA demo;
+        ENTITY point;
+          x : REAL;
+        END_ENTITY;
+        ENTITY line;
+          a : point;
+        END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+      document = described_class.new(uri: "file:///demo.exp", text: text)
+      expect(document.parse_error).to be_nil
+      schema = document.schemas.first
+      expect(schema.header.to_s).to include("header note")
+      attribute = schema.entities.find { |entity| entity.id == "line" }
+        .attributes.first
+      expect(attribute.type.base_path.to_s).to include("point")
+    end
+  end
+
   describe "incremental updates" do
     it "replaces the tree on a successful edit and recovers after a syntax error" do
       document.update("SCHEMA demo;\nENTITY point;\n  x : INTEGER;\nEND_ENTITY;\nEND_SCHEMA;\n")

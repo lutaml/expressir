@@ -4,6 +4,7 @@ require "spec_helper"
 require "expressir"
 require "json"
 require "stringio"
+require "tmpdir"
 
 ALPHA = <<~EXPRESS
   SCHEMA alpha;
@@ -74,6 +75,17 @@ RSpec.describe Expressir::Lsp::Server do
                    "end" => { "line" => end_line,
                               "character" => end_character } },
       "text" => text }
+  end
+
+  def text_range(start_line, start_character, end_line, end_character)
+    { "start" => { "line" => start_line, "character" => start_character },
+      "end" => { "line" => end_line, "character" => end_character } }
+  end
+
+  def open_doc(uri, text)
+    { "jsonrpc" => "2.0", "method" => "textDocument/didOpen",
+      "params" => { "textDocument" => { "uri" => uri, "languageId" => "express",
+                                        "version" => 1, "text" => text } } }
   end
 
   def symbol_names(messages, id)
@@ -157,6 +169,21 @@ RSpec.describe Expressir::Lsp::Server do
       "foldingRangeProvider" => true,
       "workspaceSymbolProvider" => true,
       "textDocumentSync" => include("change" => 2),
+      "declarationProvider" => true,
+      "typeDefinitionProvider" => true,
+      "implementationProvider" => true,
+      "documentRangeFormattingProvider" => true,
+      "documentOnTypeFormattingProvider" => include("firstTriggerCharacter" => ";"),
+      "signatureHelpProvider" => include("triggerCharacters" => include("(", ",")),
+      "codeActionProvider" => include("codeActionKinds" => ["quickfix"],
+                                      "resolveProvider" => true),
+      "codeLensProvider" => { "resolveProvider" => true },
+      "inlayHintProvider" => { "resolveProvider" => false },
+      "documentLinkProvider" => { "resolveProvider" => false },
+      "selectionRangeProvider" => true,
+      "callHierarchyProvider" => true,
+      "diagnosticProvider" => include("workspaceDiagnostics" => true),
+      "workspace" => include("fileOperations" => include("willRename")),
     )
     expect(initialize_result["serverInfo"]["name"]).to eq("expressir-lsp")
   end
@@ -721,5 +748,619 @@ RSpec.describe Expressir::Lsp::Server do
     expect { Expressir::Express::Parser.from_exp(renamed_beta) }.not_to raise_error
     expect { Expressir::Express::Formatter.format(revised.schemas.first) }
       .not_to raise_error
+  end
+
+  describe "LSP 3.17 feature set" do
+    let(:calls_source) do
+      <<~EXPRESS
+        SCHEMA calls;
+        ENTITY base;
+          b : REAL;
+        END_ENTITY;
+        ENTITY shape SUBTYPE OF (base);
+          origin : point;
+        WHERE
+          WR1: origin.x > 0;
+          bad: SELF\\shape.origin.y > 0;
+        END_ENTITY;
+        ENTITY point;
+          x : REAL;
+          y : REAL;
+        END_ENTITY;
+        ENTITY circle SUBTYPE OF (shape);
+          r : REAL;
+        END_ENTITY;
+        ENTITY box SUBTYPE OF (base);
+          w : REAL;
+        END_ENTITY;
+        FUNCTION leaf(x : REAL) : REAL;
+          RETURN (x);
+        END_FUNCTION;
+        FUNCTION middle(p : REAL) : REAL;
+          RETURN (leaf(p));
+        END_FUNCTION;
+        FUNCTION top(q : REAL) : REAL;
+          RETURN (middle(q) + leaf(q));
+        END_FUNCTION;
+        PROCEDURE proc(a : REAL);
+          proc(a);
+        END_PROCEDURE;
+        END_SCHEMA;
+      EXPRESS
+    end
+
+    let(:hint_source) do
+      <<~EXPRESS
+        SCHEMA geo;
+        ENTITY point;
+          x : REAL;
+          y : REAL;
+        END_ENTITY;
+        FUNCTION make(v : REAL; n : INTEGER) : REAL;
+          RETURN (v);
+        END_FUNCTION;
+        FUNCTION combine() : REAL;
+          RETURN (make(1.0, 2) + ABS(1.0) + point(1.0, 2.0));
+        END_FUNCTION;
+        END_SCHEMA;
+      EXPRESS
+    end
+
+    describe "textDocument/codeAction" do
+      it "offers and applies a quick fix for a missing END_ keyword" do
+        broken = "SCHEMA broken;\nENTITY thing;\n  x : REAL;\nEND_SCHEMA;\n"
+        uri = "file:///broken.exp"
+        _status, messages = run_session([
+                                          open_doc(uri, broken),
+                                          request(2, "textDocument/codeAction",
+                                                  { "textDocument" => { "uri" => uri },
+                                                    "range" => text_range(3, 0, 3, 10),
+                                                    "context" => { "diagnostics" => [] } }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        actions = messages.find { |message| message["id"] == 2 }["result"]
+        action = actions.find { |candidate| candidate["title"].include?("END_ENTITY") }
+        expect(action).to include("kind" => "quickfix", "isPreferred" => true)
+        edits = action.dig("edit", "changes", uri)
+        fixed = apply_changes(broken, edits)
+        expect(fixed).to include("END_ENTITY;")
+        expect { Expressir::Express::Parser.from_exp(fixed) }.not_to raise_error
+      end
+
+      it "offers and resolves a dialect quick fix for inline SUPERTYPE OF" do
+        dialect_source = <<~EXPRESS
+          SCHEMA dia;
+          ENTITY sup SUPERTYPE OF (ONEOF(a, b));
+          END_ENTITY;
+          ENTITY a SUBTYPE OF (sup);
+          END_ENTITY;
+          ENTITY b SUBTYPE OF (sup);
+          END_ENTITY;
+          END_SCHEMA;
+        EXPRESS
+        uri = "file:///dia.exp"
+        _status, messages = run_session([
+                                          open_doc(uri, dialect_source),
+                                          request(2, "textDocument/codeAction",
+                                                  { "textDocument" => { "uri" => uri },
+                                                    "range" => text_range(1, 0, 1, 5),
+                                                    "context" => { "diagnostics" => [] } }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        actions = messages.find { |message| message["id"] == 2 }["result"]
+        action = actions.find { |candidate| candidate["title"].include?("SUPERTYPE OF") }
+        expect(action).to include("kind" => "quickfix")
+        expect(action["edit"]).to be_nil
+
+        _status, resolved_messages = run_session([
+                                                   open_doc(uri, dialect_source),
+                                                   request(2, "codeAction/resolve", action),
+                                                   { "jsonrpc" => "2.0", "method" => "exit" },
+                                                 ])
+        resolved = resolved_messages.find { |message| message["id"] == 2 }["result"]
+        edits = resolved.dig("edit", "changes", uri)
+        fixed = apply_changes(dialect_source, edits)
+        expect(fixed).to include("ENTITY sup;")
+        expect(fixed).to include("SUBTYPE_CONSTRAINT sup_constraint FOR sup;")
+        expect(fixed).to include("ONEOF(a, b);")
+        parsed = Expressir::Express::Parser.from_exp(fixed)
+        expect(parsed.schemas.first.subtype_constraints.map(&:id))
+          .to eq(["sup_constraint"])
+      end
+
+      it "offers and resolves a WHERE label quick fix" do
+        uri = "file:///calls.exp"
+        bad_line = calls_source.lines.index { |line| line.include?("bad:") }
+        _status, messages = run_session([
+                                          open_doc(uri, calls_source),
+                                          request(2, "textDocument/codeAction",
+                                                  { "textDocument" => { "uri" => uri },
+                                                    "range" => text_range(bad_line, 4, bad_line, 8),
+                                                    "context" => { "diagnostics" => [] } }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        actions = messages.find { |message| message["id"] == 2 }["result"]
+        action = actions.find { |candidate| candidate["title"].include?("'bad'") }
+        expect(action["title"]).to eq("Rename WHERE label 'bad' to WR2")
+
+        _status, resolved_messages = run_session([
+                                                   open_doc(uri, calls_source),
+                                                   request(2, "codeAction/resolve", action),
+                                                   { "jsonrpc" => "2.0", "method" => "exit" },
+                                                 ])
+        edits = resolved_messages.find { |message| message["id"] == 2 }["result"]
+          .dig("edit", "changes", uri)
+        fixed = apply_changes(calls_source, edits)
+        expect(fixed).to include("WR2: SELF\\shape.origin.y > 0;")
+        expect { Expressir::Express::Parser.from_exp(fixed) }.not_to raise_error
+      end
+
+      it "filters code actions by the requested kind" do
+        uri = "file:///calls.exp"
+        bad_line = calls_source.lines.index { |line| line.include?("bad:") }
+        _status, messages = run_session([
+                                          open_doc(uri, calls_source),
+                                          request(2, "textDocument/codeAction",
+                                                  { "textDocument" => { "uri" => uri },
+                                                    "range" => text_range(bad_line, 4, bad_line, 8),
+                                                    "context" => { "only" => ["refactor"] } }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        expect(messages.find { |message| message["id"] == 2 }["result"]).to eq([])
+      end
+    end
+
+    it "lists and resolves reference-count code lenses" do
+      _status, messages = run_session([
+                                        open_doc("file:///alpha.exp", ALPHA),
+                                        open_doc("file:///beta.exp", BETA),
+                                        request(2, "textDocument/codeLens",
+                                                { "textDocument" => { "uri" => "file:///alpha.exp" } }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      lenses = messages.find { |message| message["id"] == 2 }["result"]
+      expect(lenses.map { |lens| lens.dig("data", "name") })
+        .to include("alpha", "point", "colour")
+      point_lens = lenses.find { |lens| lens.dig("data", "name") == "point" }
+
+      _status, resolved_messages = run_session([
+                                                 open_doc("file:///alpha.exp", ALPHA),
+                                                 open_doc("file:///beta.exp", BETA),
+                                                 request(2, "codeLens/resolve", point_lens),
+                                                 { "jsonrpc" => "2.0", "method" => "exit" },
+                                               ])
+      resolved = resolved_messages.find { |message| message["id"] == 2 }["result"]
+      expect(resolved["command"]).to include(
+        "title" => "2 references",
+        "command" => "expressir.showReferences",
+      )
+      expect(resolved["command"]["arguments"].last.size).to eq(2)
+    end
+
+    it "adds parameter-name inlay hints for calls and constructors" do
+      uri = "file:///geo.exp"
+      _status, messages = run_session([
+                                        open_doc(uri, hint_source),
+                                        request(2, "textDocument/inlayHint",
+                                                { "textDocument" => { "uri" => uri },
+                                                  "range" => text_range(0, 0, 20, 0) }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      hints = messages.find { |message| message["id"] == 2 }["result"]
+      make_start = position_of(hint_source, "make(1.0")
+      v_hint = hints.find { |hint| hint["label"] == "v:" }
+      expect(v_hint).to include("kind" => 2)
+      expect(v_hint["position"]).to eq(
+        "line" => make_start["line"],
+        "character" => make_start["character"] + "make(".length,
+      )
+      labels = hints.map { |hint| hint["label"] }
+      expect(labels).to include("v:", "n:", "value:", "x:", "y:")
+      expect(labels.count("v:")).to eq(1)
+    end
+
+    it "links interface schemas, interface items and remark URLs" do
+      linked = <<~EXPRESS
+        SCHEMA linked;
+        -- see https://example.org/docs
+        USE FROM alpha (point);
+        END_SCHEMA;
+      EXPRESS
+      _status, messages = run_session([
+                                        open_doc("file:///alpha.exp", ALPHA),
+                                        open_doc("file:///linked.exp", linked),
+                                        request(2, "textDocument/documentLink",
+                                                { "textDocument" => { "uri" => "file:///linked.exp" } }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      links = messages.find { |message| message["id"] == 2 }["result"]
+      expect(links.map { |link| link["target"] }).to contain_exactly(
+        "file:///alpha.exp", "file:///alpha.exp", "https://example.org/docs"
+      )
+      schema_link = links.find { |link| link["tooltip"] == "Open schema alpha" }
+      expect(schema_link["range"]["start"]).to eq("line" => 2, "character" => 9)
+      url_link = links.find { |link| link["target"].start_with?("https://") }
+      url_start = linked.lines[1].index("https://")
+      expect(url_link["range"]["start"]).to eq("line" => 1, "character" => url_start)
+    end
+
+    it "reports signature help with the active parameter" do
+      uri = "file:///geo.exp"
+      _status, messages = run_session([
+                                        open_doc(uri, hint_source),
+                                        request(2, "textDocument/signatureHelp",
+                                                { "textDocument" => { "uri" => uri },
+                                                  "position" => cursor_after(hint_source, "make(1.0, ") }),
+                                        request(3, "textDocument/signatureHelp",
+                                                { "textDocument" => { "uri" => uri },
+                                                  "position" => cursor_after(hint_source, "ABS(") }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      make_help = messages.find { |message| message["id"] == 2 }["result"]
+      expect(make_help["signatures"].first["label"])
+        .to eq("make(v : REAL; n : INTEGER) : REAL")
+      expect(make_help["activeParameter"]).to eq(1)
+      expect(make_help["signatures"].first["parameters"].map { |p| p["label"] })
+        .to eq(["v : REAL", "n : INTEGER"])
+      abs_help = messages.find { |message| message["id"] == 3 }["result"]
+      expect(abs_help["signatures"].first["label"]).to eq("ABS(value)")
+      expect(abs_help["activeParameter"]).to eq(0)
+    end
+
+    it "returns nested selection ranges" do
+      _status, messages = run_session([
+                                        open_doc("file:///alpha.exp", ALPHA),
+                                        request(2, "textDocument/selectionRange",
+                                                { "textDocument" => { "uri" => "file:///alpha.exp" },
+                                                  "positions" => [position_of(ALPHA, "point")] }),
+                                        { "jsonrpc" => "2.0", "method" => "exit" },
+                                      ])
+      chain = messages.find { |message| message["id"] == 2 }["result"].first
+      expect(chain["range"]).to eq(
+        "start" => { "line" => 1, "character" => 7 },
+        "end" => { "line" => 1, "character" => 12 },
+      )
+      ranges = []
+      node = chain
+      while node
+        ranges << node["range"]
+        node = node["parent"]
+      end
+      expect(ranges.length).to be >= 3
+      ranges.each_cons(2) do |child, parent|
+        expect(parent["start"]["line"]).to be <= child["start"]["line"]
+        expect(parent["end"]["line"]).to be >= child["end"]["line"]
+      end
+      expect(ranges.last["start"]).to eq("line" => 0, "character" => 0)
+      expect(ranges.last["end"]).to eq("line" => ALPHA.lines.length, "character" => 0)
+    end
+
+    describe "declaration, typeDefinition and implementation" do
+      it "returns the declaration of the symbol at the cursor" do
+        _status, messages = run_session([
+                                          open_doc("file:///alpha.exp", ALPHA),
+                                          open_doc("file:///beta.exp", BETA),
+                                          request(2, "textDocument/declaration",
+                                                  { "textDocument" => { "uri" => "file:///beta.exp" },
+                                                    "position" => position_of(BETA, "origin : point")
+                                                      .merge("character" => 11) }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        result = messages.find { |message| message["id"] == 2 }["result"]
+        expect(result["uri"]).to eq("file:///alpha.exp")
+        expect(result["range"]["start"]["line"]).to eq(1)
+      end
+
+      it "returns the type declaration of an attribute or alias" do
+        _status, messages = run_session([
+                                          open_doc("file:///alpha.exp", ALPHA),
+                                          open_doc("file:///beta.exp", BETA),
+                                          request(2, "textDocument/typeDefinition",
+                                                  { "textDocument" => { "uri" => "file:///beta.exp" },
+                                                    "position" => position_of(BETA, "origin : point") }),
+                                          request(3, "textDocument/typeDefinition",
+                                                  { "textDocument" => { "uri" => "file:///beta.exp" },
+                                                    "position" => position_of(BETA, "tint : hue") }),
+                                          request(4, "textDocument/typeDefinition",
+                                                  { "textDocument" => { "uri" => "file:///alpha.exp" },
+                                                    "position" => position_of(ALPHA, "x : REAL") }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        point_type = messages.find { |message| message["id"] == 2 }["result"]
+        expect(point_type["uri"]).to eq("file:///alpha.exp")
+        expect(point_type["range"]["start"]["line"]).to eq(1)
+        colour_type = messages.find { |message| message["id"] == 3 }["result"]
+        expect(colour_type["uri"]).to eq("file:///alpha.exp")
+        expect(colour_type["range"]["start"]["line"]).to eq(5)
+        expect(messages.find { |message| message["id"] == 4 }["result"]).to be_nil
+      end
+
+      it "lists subtype entities as implementations" do
+        uri = "file:///calls.exp"
+        _status, messages = run_session([
+                                          open_doc(uri, calls_source),
+                                          request(2, "textDocument/implementation",
+                                                  { "textDocument" => { "uri" => uri },
+                                                    "position" => position_of(calls_source, "base") }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        locations = messages.find { |message| message["id"] == 2 }["result"]
+        lines = locations.map { |location| location["range"]["start"]["line"] }
+        expected = ["ENTITY shape", "ENTITY circle", "ENTITY box"].map do |prefix|
+          calls_source.lines.index { |line| line.start_with?(prefix) }
+        end
+        expect(lines).to match_array(expected)
+      end
+    end
+
+    describe "call hierarchy" do
+      it "prepares an item and answers incoming and outgoing calls" do
+        uri = "file:///calls.exp"
+        _status, messages = run_session([
+                                          open_doc(uri, calls_source),
+                                          request(2, "textDocument/prepareCallHierarchy",
+                                                  { "textDocument" => { "uri" => uri },
+                                                    "position" => position_of(calls_source, "middle") }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        item = messages.find { |message| message["id"] == 2 }["result"]
+        expect(item).to include("name" => "middle", "kind" => 12, "uri" => uri)
+        expect(item["data"]).to include("uri" => uri)
+
+        _status, call_messages = run_session([
+                                               open_doc(uri, calls_source),
+                                               request(2, "callHierarchy/incomingCalls",
+                                                       { "item" => item }),
+                                               { "jsonrpc" => "2.0", "method" => "exit" },
+                                             ])
+        incoming = call_messages.find { |message| message["id"] == 2 }["result"]
+        expect(incoming.map { |call| call.dig("from", "name") }).to eq(["top"])
+        call_position = position_of(calls_source, "middle(q)")
+        expect(incoming.first["fromRanges"].first["start"])
+          .to eq(call_position)
+
+        top_position = position_of(calls_source, "top")
+        _status, top_messages = run_session([
+                                              open_doc(uri, calls_source),
+                                              request(2, "textDocument/prepareCallHierarchy",
+                                                      { "textDocument" => { "uri" => uri },
+                                                        "position" => top_position }),
+                                              { "jsonrpc" => "2.0", "method" => "exit" },
+                                            ])
+        top_item = top_messages.find { |message| message["id"] == 2 }["result"]
+        _status, outgoing_messages = run_session([
+                                                   open_doc(uri, calls_source),
+                                                   request(2, "callHierarchy/outgoingCalls",
+                                                           { "item" => top_item }),
+                                                   { "jsonrpc" => "2.0", "method" => "exit" },
+                                                 ])
+        outgoing = outgoing_messages.find { |message| message["id"] == 2 }["result"]
+        expect(outgoing.map { |call| call.dig("to", "name") })
+          .to contain_exactly("middle", "leaf")
+      end
+    end
+
+    describe "range and on-type formatting" do
+      it "formats only declarations intersecting the range" do
+        _status, messages = run_session([
+                                          open_doc("file:///alpha.exp", ALPHA),
+                                          request(2, "textDocument/rangeFormatting",
+                                                  { "textDocument" => { "uri" => "file:///alpha.exp" },
+                                                    "range" => text_range(1, 0, 4, 12),
+                                                    "options" => { "tabSize" => 4,
+                                                                   "insertSpaces" => true } }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        edits = messages.find { |message| message["id"] == 2 }["result"]
+        expect(edits.size).to eq(1)
+        expect(edits.first["range"]["start"]).to eq("line" => 1, "character" => 0)
+        expect(edits.first["newText"]).to include("    x : REAL;")
+        formatted = apply_changes(ALPHA, edits)
+        expect(formatted).not_to eq(ALPHA)
+        expect { Expressir::Express::Parser.from_exp(formatted) }.not_to raise_error
+      end
+
+      it "re-indents the current line after a trigger character" do
+        source = "SCHEMA ind;\nENTITY point;\n  x : REAL;\nEND_ENTITY;\nEND_SCHEMA;\n"
+        _status, messages = run_session([
+                                          open_doc("file:///ind.exp", source),
+                                          request(2, "textDocument/onTypeFormatting",
+                                                  { "textDocument" => { "uri" => "file:///ind.exp" },
+                                                    "position" => { "line" => 2, "character" => 12 },
+                                                    "ch" => ";",
+                                                    "options" => { "tabSize" => 4,
+                                                                   "insertSpaces" => true } }),
+                                          request(3, "textDocument/onTypeFormatting",
+                                                  { "textDocument" => { "uri" => "file:///ind.exp" },
+                                                    "position" => { "line" => 3, "character" => 11 },
+                                                    "ch" => ";",
+                                                    "options" => { "tabSize" => 4,
+                                                                   "insertSpaces" => true } }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        edits = messages.find { |message| message["id"] == 2 }["result"]
+        expect(edits).to contain_exactly(
+          "range" => { "start" => { "line" => 2, "character" => 0 },
+                       "end" => { "line" => 2, "character" => 2 } },
+          "newText" => "    ",
+        )
+        expect(messages.find { |message| message["id"] == 3 }["result"]).to eq([])
+      end
+    end
+
+    describe "pull diagnostics" do
+      it "answers full and unchanged document diagnostic reports" do
+        uri = "file:///alpha.exp"
+        _status, messages = run_session([
+                                          open_doc(uri, ALPHA),
+                                          request(2, "textDocument/diagnostic",
+                                                  { "textDocument" => { "uri" => uri } }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        report = messages.find { |message| message["id"] == 2 }["result"]
+        expect(report).to include("kind" => "full", "items" => [])
+        expect(report["resultId"]).to be_a(String)
+
+        _status, unchanged_messages = run_session([
+                                                    open_doc(uri, ALPHA),
+                                                    request(2, "textDocument/diagnostic",
+                                                            { "textDocument" => { "uri" => uri },
+                                                              "previousResultId" => report["resultId"] }),
+                                                    { "jsonrpc" => "2.0", "method" => "exit" },
+                                                  ])
+        unchanged = unchanged_messages.find { |message| message["id"] == 2 }["result"]
+        expect(unchanged).to eq("kind" => "unchanged",
+                                "resultId" => report["resultId"])
+      end
+
+      it "reports workspace diagnostics for every open document" do
+        broken = "SCHEMA broken;\nENTITY thing\nEND_SCHEMA;\n"
+        _status, messages = run_session([
+                                          open_doc("file:///alpha.exp", ALPHA),
+                                          open_doc("file:///broken.exp", broken),
+                                          request(2, "workspace/diagnostic",
+                                                  { "previousResultIds" => [] }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        report = messages.find { |message| message["id"] == 2 }["result"]
+        expect(report["items"].map { |item| item["uri"] })
+          .to contain_exactly("file:///alpha.exp", "file:///broken.exp")
+        broken_item = report["items"].find { |item| item["uri"] == "file:///broken.exp" }
+        expect(broken_item["kind"]).to eq("full")
+        expect(broken_item["items"].first["severity"]).to eq(1)
+      end
+    end
+
+    describe "workspace file events" do
+      it "renames a schema and its interface clauses on willRenameFiles" do
+        files = [{ "oldUri" => "file:///alpha.exp",
+                   "newUri" => "file:///omega.exp" }]
+        _status, messages = run_session([
+                                          open_doc("file:///alpha.exp", ALPHA),
+                                          open_doc("file:///beta.exp", BETA),
+                                          request(2, "workspace/willRenameFiles",
+                                                  { "files" => files }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        changes = messages.find { |message| message["id"] == 2 }["result"]["changes"]
+        expect(changes.keys).to contain_exactly("file:///alpha.exp",
+                                                "file:///beta.exp")
+        renamed_alpha = apply_changes(ALPHA, changes["file:///alpha.exp"])
+        renamed_beta = apply_changes(BETA, changes["file:///beta.exp"])
+        expect(renamed_alpha).to include("SCHEMA omega;")
+        expect(renamed_beta).to include("USE FROM omega (point, colour AS hue);")
+        expect(Expressir::Express::Parser.from_exp(renamed_alpha).schemas.first.id)
+          .to eq("omega")
+        expect(Expressir::Express::Parser.from_exp(renamed_beta)
+                 .schemas.first.interfaces.first.schema.id).to eq("omega")
+      end
+
+      it "moves an open document to its new URI on didRenameFiles" do
+        notification = { "jsonrpc" => "2.0", "method" => "workspace/didRenameFiles",
+                         "params" => { "files" => [{ "oldUri" => "file:///alpha.exp",
+                                                     "newUri" => "file:///omega.exp" }] } }
+        _status, messages = run_session([
+                                          open_doc("file:///alpha.exp", ALPHA),
+                                          notification,
+                                          request(2, "textDocument/documentSymbol",
+                                                  { "textDocument" => { "uri" => "file:///omega.exp" } }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        expect(symbol_names(messages, 2)).to include("alpha", "point")
+      end
+
+      it "reloads a changed watched file and closes a deleted one" do
+        Dir.mktmpdir do |dir|
+          path = File.join(dir, "watched.exp")
+          uri = "file://#{path}"
+          File.write(path, "SCHEMA broken;\nENTITY thing\nEND_SCHEMA;\n")
+          _status, messages = run_session([
+                                            open_doc(uri, ALPHA),
+                                            { "jsonrpc" => "2.0",
+                                              "method" => "workspace/didChangeWatchedFiles",
+                                              "params" => { "changes" => [{ "uri" => uri,
+                                                                            "type" => 2 }] } },
+                                            { "jsonrpc" => "2.0", "method" => "exit" },
+                                          ])
+          diagnostics = messages.select do |message|
+            message["method"] == "textDocument/publishDiagnostics"
+          end
+          expect(diagnostics.first["params"]["diagnostics"]).to eq([])
+          expect(diagnostics.last["params"]["diagnostics"].first["severity"]).to eq(1)
+
+          _status, deleted_messages = run_session([
+                                                    open_doc(uri, ALPHA),
+                                                    { "jsonrpc" => "2.0",
+                                                      "method" => "workspace/didChangeWatchedFiles",
+                                                      "params" => { "changes" => [{ "uri" => uri,
+                                                                                    "type" => 3 }] } },
+                                                    request(2, "textDocument/documentSymbol",
+                                                            { "textDocument" => { "uri" => uri } }),
+                                                    { "jsonrpc" => "2.0", "method" => "exit" },
+                                                  ])
+          expect(deleted_messages.find { |message| message["id"] == 2 }["result"]).to eq([])
+          cleared = deleted_messages.select do |message|
+            message["method"] == "textDocument/publishDiagnostics"
+          end
+          expect(cleared.last["params"]["diagnostics"]).to eq([])
+        end
+      end
+    end
+
+    describe "workspace/configuration" do
+      it "requests configuration and registers watchers on initialized" do
+        _status, messages = run_session([
+                                          request(1, "initialize",
+                                                  { "capabilities" => {
+                                                    "workspace" => {
+                                                      "configuration" => true,
+                                                      "didChangeWatchedFiles" => {
+                                                        "dynamicRegistration" => true,
+                                                      },
+                                                    },
+                                                  } }),
+                                          { "jsonrpc" => "2.0", "method" => "initialized",
+                                            "params" => {} },
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        config_request = messages.find { |message| message["method"] == "workspace/configuration" }
+        expect(config_request["params"]["items"]).to eq([{ "section" => "expressir" }])
+        register = messages.find do |message|
+          message["method"] == "client/registerCapability"
+        end
+        expect(register["params"]["registrations"].first["method"])
+          .to eq("workspace/didChangeWatchedFiles")
+      end
+
+      it "applies the configuration response to dialect diagnostics" do
+        dialect_source = <<~EXPRESS
+          SCHEMA dia;
+          ENTITY sup SUPERTYPE OF (ONEOF(a, b));
+          END_ENTITY;
+          ENTITY a SUBTYPE OF (sup);
+          END_ENTITY;
+          ENTITY b SUBTYPE OF (sup);
+          END_ENTITY;
+          END_SCHEMA;
+        EXPRESS
+        _status, messages = run_session([
+                                          request(1, "initialize",
+                                                  { "capabilities" => {
+                                                    "workspace" => { "configuration" => true },
+                                                  } }),
+                                          { "jsonrpc" => "2.0", "method" => "initialized",
+                                            "params" => {} },
+                                          { "jsonrpc" => "2.0", "id" => "expressir-1",
+                                            "result" => [{ "dialect" => "10303-11:2004" }] },
+                                          open_doc("file:///dia.exp", dialect_source),
+                                          request(2, "textDocument/diagnostic",
+                                                  { "textDocument" => { "uri" => "file:///dia.exp" } }),
+                                          { "jsonrpc" => "2.0", "method" => "exit" },
+                                        ])
+        report = messages.find { |message| message["id"] == 2 }["result"]
+        expect(report["items"].map { |item| item["code"] })
+          .to include("check_dialect_deprecated")
+      end
+    end
   end
 end

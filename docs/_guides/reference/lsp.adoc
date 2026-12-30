@@ -21,39 +21,83 @@ bundle exec expressir-lsp
 
 == Capabilities
 
-* full-sync documents (`didOpen`, `didChange`, `didSave`, `didClose`);
+* incremental and full-sync document sync (`didOpen`, `didChange`,
+  `didSave`, `didClose`);
 * diagnostics from Checker notes, mapped through `NodePositionIndex`
-  and `LineMap` to UTF-16 ranges, plus parse-error diagnostics;
+  and `LineMap` to UTF-16 ranges, plus parse-error diagnostics, pushed
+  on open/change/save and pulled through `textDocument/diagnostic` and
+  `workspace/diagnostic` (with `resultId` / `unchanged` reports);
 * document symbols for schemas, entities, types, functions, procedures,
   rules and attributes;
-* go-to-definition through the USE/REFERENCE ladder and its alias map;
+* go-to-definition through the USE/REFERENCE ladder and its alias map,
+  `textDocument/declaration`, `textDocument/typeDefinition` (attribute,
+  variable, parameter, constant, return and underlying types) and
+  `textDocument/implementation` (the subtype entities of an entity);
 * references across all open documents;
 * hover with a PrettyFormatter excerpt;
 * rename across schemas, with edits applied in memory, every affected
   document reparsed, SchemaCompare rejecting unrelated removals, and
-  the renamed schema re-emitted through the Formatter.
+  the renamed schema re-emitted through the Formatter;
+* completion, signature help (`textDocument/signatureHelp`) with the
+  active parameter for functions, procedures, entity constructors and
+  Annex B builtins, and parameter-name inlay hints
+  (`textDocument/inlayHint`) for function, procedure and entity
+  constructor calls;
+* semantic tokens, document highlights, folding ranges and selection
+  ranges (`textDocument/selectionRange`);
+* whole-document formatting, range formatting over the intersecting
+  top-level declarations (`textDocument/rangeFormatting`) and on-type
+  line re-indentation (`textDocument/onTypeFormatting`, trigger
+  characters `;` and newline);
+* code actions (`textDocument/codeAction`, `codeAction/resolve`):
+  quick fixes for a missing `END_<kind>` terminator, for the deprecated
+  inline `SUPERTYPE OF` constraint (rewritten as a `SUBTYPE_CONSTRAINT`
+  declaration) and for WHERE labels outside the `WR<n>` pattern;
+* code lenses (`textDocument/codeLens`, `codeLens/resolve`) carrying the
+  reference count of each schema-level declaration;
+* document links (`textDocument/documentLink`) for schema and item
+  references in `USE FROM` / `REFERENCE FROM` clauses into open
+  documents, and for URLs inside remarks;
+* call hierarchy (`textDocument/prepareCallHierarchy`,
+  `callHierarchy/incomingCalls`, `callHierarchy/outgoingCalls`) over
+  functions and procedures;
+* workspace file events: `workspace/willRenameFiles` renames a schema
+  whose id matches a renamed file's basename together with every
+  interface clause naming it, `workspace/didRenameFiles` moves the open
+  document, and `workspace/didChangeWatchedFiles` reloads open
+  documents whose file changed on disk (or closes a deleted one);
+* workspace configuration: on `initialized` the server requests the
+  `expressir` section through `workspace/configuration` when the client
+  advertises support (`dialect` selects the Checker edition) and
+  registers an `**/*.exp` watcher (`client/registerCapability`) when the
+  client supports dynamic registration; `workspace/didChangeConfiguration`
+  updates the settings.
 
-== Incremental behaviour
+== Parse lane
 
-Changes reparse the document through the native/core parser path:
-when the extension exposes `Expressir::Core::IncrementalSession`
-(expressir#972; expressir-rs v2.5.25 with parsanol 1.8.34),
-`Expressir::Lsp::Document` diffs each edit to a byte span, applies it
-to the session, and hydrates the model from the returned wire
-(`Model::ExpFile.from_hash`); without the session API the full
-`from_exp` parse is the fallback. Identical text is a no-op and
-checker results are memoized per document set.
+Documents parse through the native core path: when the extension binds
+`Core.parse_to_model_attached`, `Expressir::Lsp::Document` builds the
+model directly in Rust (the wire definition walked through
+`Serializable.instantiate`, remarks attached), then wires parent
+pointers, resolves references, extends the remark-aware source slices
+(#712) and transfers the file header remark in Ruby. The previous
+incremental-session lane hydrated a JSON wire through
+`Model::ExpFile.from_hash`, which cost more than the native parse saved
+on a single document (expressir#1002). Without the extension (or with
+`EXPRESSIR_DISABLE_NATIVE=1`) the full Ruby `from_exp` parse is the
+fallback. Identical text is a no-op and checker results are memoized
+per document set.
 
 == Latency receipts
 
-Measured 2026-12-30 with `benchmark/lsp_latency.rb` on the native
-incremental-session lane
+Measured 2026-12-30 with `benchmark/lsp_latency.rb --skip-srl` on the
+native direct-model lane
 (`Expressir::Express::Core::NATIVE_AVAILABLE` and
-`Expressir::Express::Core.incremental_session_available?` true,
-expressir 2.5.40 platform gem, Ruby 4.0.7, arm64-darwin, 10 CPUs).
-Process CPU seconds, best / median after warmup; wall time is inflated
-by other load on the shared box (1-minute load average 48.6 at start,
-up to 224.6 at exit).
+`Core.bind?(:parse_to_model_attached)` true; worktree lib 2.5.43 with
+the installed 2.5.41 platform extension, Ruby 4.0.7, arm64-darwin,
+10 CPUs; `ITERATIONS=2 EDIT_ITERATIONS=2 WARMUP=1`, load average 187.72
+at start). Process CPU seconds, best / median after warmup; wall time is
+inflated by other load on the shared box.
 
 [options="header"]
 |===
@@ -61,30 +105,29 @@ up to 224.6 at exit).
 
 | `Document.new` cold open
 | 186 KiB `geometric_model_schema_annotated.exp` (190,363 bytes)
-| 1.252 s | 1.281 s | 2.252 s | 2.437 s
-
-| `Workspace#open` cold open, SRL set
-| 140 schema files (2,475,524 bytes)
-| 25.709 s | 26.224 s | 30.263 s | 30.971 s
+| 0.719 s | 0.735 s | 9.099 s | 10.359 s
 
 | `Document#update` small byte-diff edit
 | 190,363 bytes
-| 1.533 s | 1.540 s | 1.599 s | 1.670 s
+| 0.725 s | 0.728 s | 6.566 s | 6.813 s
 
 | `Document#update` full-replace edit
 | 190,363 bytes
-| 1.534 s | 1.556 s | 1.784 s | 2.145 s
+| 0.727 s | 0.757 s | 6.881 s | 7.602 s
 |===
 
-The pre-incremental Ruby-path cold open of the same 186 KiB schema was
-~9.4 s; the incremental-session lane opens it in 1.25 s CPU. Fallback
-lane (`EXPRESSIR_DISABLE_NATIVE=1`, full `from_exp` reparse on every
-open and update; load average 40.0 at start): cold open 0.926 s best /
-0.940 s median CPU, SRL set 35.596 s / 37.083 s, small byte-diff edit
-0.864 s / 0.879 s, full-replace edit 0.877 s / 0.881 s. On a single
-document the Ruby fallback is faster than the native incremental-session
-lane (its wire → `Model::ExpFile.from_hash` hydration costs more than
-the native parse saves); on the SRL set the native lane is 1.4× faster.
+Fallback lane (`EXPRESSIR_DISABLE_NATIVE=1`, full `from_exp` reparse on
+every open and update; `document=ruby_from_exp`, load average 169.57 at
+start): cold open 0.768 s best / 0.769 s median CPU, small byte-diff
+edit 0.786 s / 0.805 s, full-replace edit 0.804 s / 0.819 s. The native
+direct-model lane is now faster than the Ruby fallback on the cold open
+and both edits (expressir#1002); the previous incremental-session lane
+hydrated a JSON wire through `Model::ExpFile.from_hash` and measured
+1.252 s cold / 1.533–1.534 s edit CPU against the 0.926 s /
+0.864–0.877 s fallback (expressir#981). The SRL-scale workspace open
+(140 files, 2,475,524 bytes) was not re-measured here; the expressir#981
+receipt was 25.709 s best / 26.224 s median CPU on the
+incremental-session lane and 35.596 s / 37.083 s on the fallback.
 
 [source,shell]
 ----

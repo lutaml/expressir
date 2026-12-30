@@ -18,7 +18,8 @@
 # the best and median over N iterations after warmup. The active lane is
 # printed: Expressir::VERSION, the native extension constant
 # (Expressir::Express::Core::NATIVE_AVAILABLE), the incremental session
-# switch (Expressir::Express::Core.incremental_session_available?), and
+# switch (Expressir::Express::Core.incremental_session_available?), the
+# document parse lane selector (native_direct_model / ruby_from_exp), and
 # the load average.
 #
 # Usage (no bundler needed; `-Ilib` selects the worktree code while the
@@ -115,9 +116,21 @@ def lane_info
     cpus: Etc.nprocessors,
     native_available: core::NATIVE_AVAILABLE,
     incremental_session_available: core.incremental_session_available?,
+    document_lane: document_lane(core),
     disable_native_env: ENV.fetch("EXPRESSIR_DISABLE_NATIVE", nil),
     load_average: load_average,
   }
+end
+
+# The lane Expressir::Lsp::Document selects: the native direct-model lane
+# (Core.parse_to_model_attached) when the extension binds it, else the
+# Ruby from_exp parse.
+def document_lane(core)
+  return "ruby_from_exp" unless core::NATIVE_AVAILABLE
+  return "native_direct_model" if core.bind?(:parse_to_model_attached)
+  return "native_incremental_session" if core.incremental_session_available?
+
+  "ruby_from_exp"
 end
 
 def load_average
@@ -332,6 +345,7 @@ def print_receipts(receipts)
   puts "Expressir::VERSION: #{lane[:expressir_version]} " \
        "(#{lane[:ruby]}, #{lane[:platform]}, #{lane[:cpus]} CPUs)"
   puts "Lane: native=#{lane[:native_available]} " \
+       "document=#{lane[:document_lane]} " \
        "incremental_session=#{lane[:incremental_session_available]} " \
        "EXPRESSIR_DISABLE_NATIVE=#{lane[:disable_native_env] || '(unset)'}"
   puts "Load average: #{lane[:load_average]&.map { |value| format('%.2f', value) }&.join(' ')}"

@@ -1,0 +1,75 @@
+---
+title: ISO 10303-28 XML binding
+nav_order: 10
+---
+
+== ISO 10303-28 XML binding
+
+Expressir implements the ISO 10303-28:2007 XML representation of EXPRESS
+schemas and data in `Expressir::P28`:
+
+- clause 7 default binding: `Expressir::P28::Xsd.format(schema)`;
+- clause 9 instance faces: `Expressir::P28::Uos.emit(population, schema)`
+  and `Expressir::P28::Uos.parse(xml, schema)`;
+- clause 5/9.2.1 document envelope: `Expressir::P28::Document.emit` /
+  `.parse`;
+- clause 8/10 configured binding: `Expressir::P28::Configuration`,
+  `Expressir::P28::ConfiguredUos`, and the `configuration:` keyword on
+  the XSD and uos faces.
+
+=== Configuration language
+
+A configuration is a clause 10 `configuration` element in the
+`urn:iso10303-28:ex` namespace:
+
+[source,xml]
+----
+<configuration xmlns="urn:iso10303-28:ex" id="conf1" schema="exp01"
+               targetNamespace="urn:example:configured">
+  <option naming-convention="camel-case" generate-keys="false"/>
+  <schema elementFormDefault="unqualified" attributeFormDefault="unqualified"/>
+  <entity select="shipment" name="Consignment">
+    <attribute select="name" exp-attribute="attribute-content"/>
+    <attribute select="mover" exp-attribute="double-tag"/>
+    <attribute select="stops" tagless="true"/>
+    <attribute select="tags" tagless="false"/>
+  </entity>
+</configuration>
+----
+
+`Configuration.parse` validates the scoping elements and directives
+(option, type, entity, attribute, inverse, aggregate, schema,
+uosElement, uosEntity, rootEntity), select patterns (10.2.26) and
+includes (10.1). A configuration with no directive deviating from the
+defaults leaves the default binding byte-identical.
+
+=== Configured instance faces
+
+[source,ruby]
+----
+schema = Expressir::Express::Parser.from_file("scene.exp").schemas.first
+config = Expressir::P28::Configuration.parse(File.read("scene.config.xml"))
+population = Expressir::P21::Parser.parse(File.read("data.p21"))
+
+xml = Expressir::P28::Uos.emit(population, schema, configuration: config)
+back = Expressir::P28::Uos.parse(xml, schema, configuration: config)
+----
+
+The configured faces cover naming-convention and renames, map, keep,
+use, notation, facet, schema/uosElement options, the clause 8.6
+accessor representations (attribute-content, attribute-tag,
+double-tag, type-tag on entity values, no-tag-simple), content/use-id/
+exp-type and the tagless list/sequence aggregate forms. Residual
+directives are parsed and preserved without effect (divergence D-04).
+
+=== CLI
+
+[source, sh]
+----
+expressir p28 xsd SCHEMA.exp [--configuration CONFIG.xml] [-o OUT.xsd]
+expressir p28 emit SCHEMA.exp DATA.p21 [--configuration CONFIG.xml] [-o OUT.uos.xml]
+expressir p28 parse SCHEMA.exp DATA.uos.xml [--configuration CONFIG.xml] [-o OUT.p21]
+----
+
+See `TODO.p28/05-configured-binding.md` for the clause map and the
+applied/residual directive inventory.

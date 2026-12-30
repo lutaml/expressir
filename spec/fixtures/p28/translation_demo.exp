@@ -1,0 +1,6 @@
+SCHEMA translation_demo;
+  ENTITY translation;
+    contents : STRING;
+    lang : STRING;
+  END_ENTITY;
+END_SCHEMA;

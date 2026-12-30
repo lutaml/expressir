@@ -41,8 +41,19 @@ module Expressir
       #   elements (clause 7: preprocessor-chosen)
       # @return [String] the serialized uos document
       def emit(population, schema, id: "uos01", schema_ref: nil,
-               target_namespace: P28.default_target_namespace(schema.id),
-               prefix: default_prefix(schema))
+               target_namespace: nil,
+               prefix: default_prefix(schema), configuration: nil,
+               configuration_ref: nil)
+        target_namespace ||= configuration&.target_namespace ||
+          P28.default_target_namespace(schema.id)
+        if configuration&.configured?
+          return ConfiguredUos.emit(
+            population, schema, configuration: configuration, id: id,
+                                schema_ref: schema_ref, target_namespace: target_namespace,
+                                prefix: prefix, configuration_ref: configuration_ref
+          )
+        end
+
         # The #640 delegation: when the native extension is available,
         # the document is written in Rust over the population and
         # schema wires — byte-identical to this ruby lane (the uos
@@ -254,8 +265,15 @@ module Expressir
 
       # @param xml [String] a uos document
       # @param schema [Model::Declarations::Schema]
+      # @param configuration [Configuration, nil] clause 8/10
+      #   configuration applied to the encoding
       # @return [P21::Population]
-      def parse(xml, schema)
+      def parse(xml, schema, configuration: nil)
+        if configuration&.configured?
+          return ConfiguredUos.parse(xml, schema,
+                                     configuration: configuration)
+        end
+
         doc = Moxml::Context.new.parse(xml)
         uos = doc.root
         unless uos&.name == "uos"

@@ -1,0 +1,7 @@
+<own:uos id="expdata02" express="translation_demo" schema="exp02"
+         configuration="conf_translation"
+         xmlns:own="URN:my_company.com:iso_10303_28/translation_demo"
+         xmlns:exp="urn:iso:std:iso:10303:-28:ed-2:tech:XMLschema:common"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <own:Translation id="id1" lang="de-DE">Luftsack</own:Translation>
+</own:uos>

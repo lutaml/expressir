@@ -1,0 +1,12 @@
+ISO-10303-21;
+HEADER;
+FILE_NAME('configured_demo.p21','2026-12-30T00:00:00',('expressir'),(''),'','','');
+FILE_SCHEMA(('P28_CONFIGURED_DEMO'));
+ENDSEC;
+DATA;
+#1=ADDRESS('Main St',12345);
+#2=ADDRESS('Oak Ave',67890);
+#4=ADDRESS('Home Rd',111);
+#3=SHIPMENT('box','abc',4,.green.,#1,#2,#4,(#2),('a','b'),(1,2));
+ENDSEC;
+END-ISO-10303-21;

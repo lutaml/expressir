@@ -114,6 +114,10 @@ module Expressir
       Expressir::Commands::Xsd.new(options).run(path)
     end
 
+    desc "p28 SUBCOMMAND",
+         "ISO 10303-28 XML binding commands (clause 7 default; clauses 8/10 configured)"
+    subcommand "p28", Expressir::Commands::P28
+
     desc "export-json-schema PATH",
          "Write a JSON Schema rendering of the first EXPRESS schema at PATH"
     method_option :output, type: :string, aliases: "-o",

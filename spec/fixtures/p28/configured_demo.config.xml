@@ -1,0 +1,19 @@
+<configuration xmlns="urn:iso10303-28:ex" id="conf1" schema="exp01"
+               targetNamespace="urn:example:p28:configured">
+  <option naming-convention="camel-case" generate-keys="false"/>
+  <schema elementFormDefault="unqualified" attributeFormDefault="unqualified"
+          embed-schema-items="false"/>
+  <type select="code" map="xs:Name"/>
+  <entity select="shipment" name="Consignment">
+    <attribute select="name" exp-attribute="attribute-content"/>
+    <attribute select="mover" exp-attribute="double-tag"/>
+    <attribute select="agent" exp-attribute="type-tag"/>
+    <attribute select="home" exp-attribute="double-tag" content="value"
+               use-id="true"/>
+    <attribute select="stops" tagless="true"/>
+    <attribute select="tags" tagless="false"/>
+  </entity>
+  <entity select="address" name="Place">
+    <attribute select="street" name="road" exp-attribute="attribute-content"/>
+  </entity>
+</configuration>

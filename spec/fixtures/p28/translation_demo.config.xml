@@ -1,0 +1,8 @@
+<configuration xmlns="urn:iso10303-28:ex" id="conf_translation"
+               schema="exp02">
+  <option concrete-attribute="attribute-content"/>
+  <entity select="translation" name="Translation">
+    <attribute select="contents" exp-attribute="no-tag-simple"/>
+    <attribute select="lang" name="lang"/>
+  </entity>
+</configuration>

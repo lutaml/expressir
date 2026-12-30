@@ -6,6 +6,8 @@ module Expressir
     autoload :Xsd, "#{__dir__}/p28/xsd"
     autoload :Document, "#{__dir__}/p28/document"
     autoload :Configuration, "#{__dir__}/p28/configuration"
+    autoload :TypeInfo, "#{__dir__}/p28/type_info"
+    autoload :ConfiguredUos, "#{__dir__}/p28/configured_uos"
 
     # ISO 10303-28:2007 XML representation of EXPRESS-driven data.
     #

@@ -49,3 +49,25 @@ the other rows are within noise.
 
 Gate: `rake scoreboard:gate` (fail on >2x regression) passes against
 the previous baseline and against the refreshed one.
+
+## Latency rows (2026-12-30, expressir#1008)
+
+The scoreboard now also carries three latency rows, each measured on
+small synthetic fixtures generated into the scoreboard temp dir so the
+gate runs in CI without the external SRL corpus (the full-size receipts
+stay in `benchmark/lsp_latency.rb` and `benchmark/warm_hydration.rb`):
+
+- `lsp cold open` — `Expressir::Lsp::Document.new` on a generated
+  600-entity schema (~90 KB).
+- `lsp edit` — `Document#update` alternating between two texts (a
+  one-attribute edit).
+- `warm hydrate` — `Parser.from_files(..., compiled_set: set)` over 24
+  generated 80-entity schemas, with the artifact built once in the
+  fixture setup. The row is present only when the native compiled-set
+  API is available (CI compiles the ext before measuring).
+
+Refreshed local baseline (`scoreboard-baseline.json`, 9 reps, 1
+warmup, shared loaded host): `lsp cold open` 1.137 s, `lsp edit`
+1.915 s, `warm hydrate` 0.240 s; the existing rows were re-measured in
+the same run. CI seeds/gates `scoreboard-ci-baseline.json` through
+`performance-release.yml` as before.

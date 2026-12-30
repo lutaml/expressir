@@ -10,9 +10,12 @@ RSpec.describe Expressir::Scoreboard, :ruby_lane do
   let(:rows) { described_class.run(reps: 1, warmup: 0) }
 
   it "measures every command row" do
-    expect(rows.keys).to contain_exactly(
-      "parse (native)", "parse (ruby)", "compare", "validate", "flatten"
-    )
+    expected = [
+      "parse (native)", "parse (ruby)", "compare", "validate", "flatten",
+      "lsp cold open", "lsp edit"
+    ]
+    expected << "warm hydrate" unless rows["warm hydrate"].nil?
+    expect(rows.keys).to match_array(expected)
   end
 
   it "answers numeric CPU medians" do

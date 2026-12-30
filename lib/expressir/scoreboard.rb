@@ -4,6 +4,7 @@ require "benchmark"
 require "json"
 require "tmpdir"
 require "fileutils"
+require "expressir/lsp/document"
 
 module Expressir
   # The per-command scoreboard (TODO.compat/03): interleaved CPU-time
@@ -36,6 +37,9 @@ module Expressir
       rows["compare"] = measure(warmup, reps) { run_compare }
       rows["validate"] = measure(warmup, reps) { run_validate }
       rows["flatten"] = measure(warmup, reps) { run_flatten }
+      rows["lsp cold open"] = measure(warmup, reps) { lsp_cold_open }
+      rows["lsp edit"] = measure(warmup, reps) { lsp_edit }
+      rows["warm hydrate"] = measure(warmup, reps) { warm_hydrate } if warm_hydration_available?
       rows
     end
 
@@ -73,7 +77,87 @@ module Expressir
       File.write(@revised_path, SCOREBOARD_SCHEMA_REVISED)
       @p21_path = File.join(dir, "scoreboard.p21")
       File.write(@p21_path, SCOREBOARD_P21)
+      prepare_latency_fixtures(dir)
+      prepare_warm_fixtures(dir) if warm_hydration_available?
       @schema_path
+    end
+
+    # Synthetic latency fixtures: larger than the command fixtures, small
+    # enough for the CI scoreboard budget (the SRL corpus lives outside
+    # the repo; the dedicated receipts are benchmark/lsp_latency.rb and
+    # benchmark/warm_hydration.rb).
+    def prepare_latency_fixtures(dir)
+      @lsp_schema_path = File.join(dir, "scoreboard_large.exp")
+      @lsp_schema_text = generated_schema("scoreboard_large", 600)
+      File.write(@lsp_schema_path, @lsp_schema_text)
+      @lsp_edited_text = @lsp_schema_text.sub(
+        "  attr_a : STRING;\n",
+        "  attr_a : STRING;\n  attr_extra : INTEGER;\n",
+      )
+      @lsp_uri = "file://#{@lsp_schema_path}"
+      @lsp_document = Expressir::Lsp::Document.new(
+        uri: @lsp_uri, text: @lsp_schema_text, path: @lsp_schema_path,
+      )
+      @lsp_edit_state = false
+    end
+
+    def prepare_warm_fixtures(dir)
+      @warm_files = Array.new(24) do |i|
+        path = File.join(dir, "warm_#{i}.exp")
+        File.write(path, generated_schema("warm_#{i}", 80))
+        path
+      end
+      @warm_set_path = File.join(dir, "warm.expcs")
+      FileUtils.rm_f([@warm_set_path, "#{@warm_set_path}.remarks.json",
+                      "#{@warm_set_path}.refs.json",
+                      "#{@warm_set_path}.graph.json"])
+      Expressir::Express::Parser.from_files(
+        @warm_files, compiled_set: @warm_set_path, root_path: dir
+      )
+    end
+
+    def generated_schema(name, count)
+      entities = Array.new(count) do |i|
+        <<~EXPRESS
+          ENTITY #{name}_entity_#{i};
+            attr_a : STRING;
+            attr_b : REAL;
+            attr_c : INTEGER;
+            WHERE
+              wr1 : SIZEOF(attr_a) > 0;
+          END_ENTITY;
+        EXPRESS
+      end
+      "SCHEMA #{name};\n#{entities.join}\nEND_SCHEMA;\n"
+    end
+
+    def warm_hydration_available?
+      return false unless Expressir::Express::Core::NATIVE_AVAILABLE
+      return false unless defined?(::Expressir::Core::Set)
+
+      ::Expressir::Core::Set.method_defined?(:hydrate_one)
+    rescue StandardError
+      false
+    end
+
+    def lsp_cold_open
+      require "expressir/lsp/document"
+      Expressir::Lsp::Document.new(
+        uri: @lsp_uri, text: @lsp_schema_text, path: @lsp_schema_path,
+      )
+    end
+
+    def lsp_edit
+      @lsp_edit_state = !@lsp_edit_state
+      @lsp_document.update(@lsp_edit_state ? @lsp_edited_text : @lsp_schema_text)
+    end
+
+    def warm_hydrate
+      require "expressir/express/parser"
+      Expressir::Express::Parser.from_files(
+        @warm_files, compiled_set: @warm_set_path,
+                     root_path: File.dirname(@warm_set_path)
+      )
     end
 
     def native_parse

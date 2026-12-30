@@ -28,6 +28,75 @@ already works (expressir#255, #319, #421, #426).
   differential, PrettyFormatter, SMRL XML) live in Ruby, eeng-parity
   validated, with Ruby CI harnesses.
 
+## Warm-load re-measure (2026-12-30, expressir#985)
+
+Re-taken on the 132-schema SRL corpus (8,462,233 bytes; the resource
+list of iso-10303's `schemas-srl-html.yml`) with expressir 2.5.41
+(Ruby 4.0.7), the expressir_core 2.5.40 native extension, and load
+average 70-80. Process CPU seconds (`CLOCK_PROCESS_CPUTIME_ID`), two
+warm iterations; the first includes model-class loading.
+
+Baseline: the warm load measured **11.5 s CPU**, and 92.6 % of the
+`Core::Set#next` hydration was the Ruby-side lutaml
+`Serializable.instantiate` path (7.8 s of 8.5 s: walk-seed default
+resolution, `#initialize`, dense reset, then the per-attribute absent
+pass over every declared attribute); the Rust JSON decode + wire walk
+was 0.6 s.
+
+Changes (Ruby only, ext unchanged):
+
+- `ModelElement.instantiate` fast path — sparse deserialization seed +
+  the compiled parsed writers (`__assign_parsed_<name>=`), absent
+  defaults through lutaml's `seed_absent_attribute`, unknown-key
+  errors preserved; non-default registers and classes with their own
+  constructor fall back to lutaml's implementation.
+- One fused warm walk wires parents and applies both sidecars (remark
+  overlay + refs overlay) instead of three full tree walks; the
+  traversal reads a per-class cached child-bearing attribute list
+  (`ModelElement.traversal_attributes`, Ractor-local cache) instead of
+  lutaml's attributes hash per node — 0.245 s vs 0.801 s for the same
+  149,611 nodes on SRL.
+
+| phase (SRL 132 schemas, CPU) | before | after |
+|---|---|---|
+| `Set.open` + `matches_sources` | 0.047 s | 0.049 s |
+| `Set#next` hydrate | 8.72 s (8.90 s iter 2) | 1.66 s (1.41 s iter 2) |
+| wire parents | 0.51 s | fused below |
+| remark overlay | 1.25 s | fused below |
+| refs overlay | 0.89 s | fused below |
+| parents + overlays (one walk) | — | 0.84 s (0.97 s iter 2) |
+| repository + item graph | 0.04 s | 0.01 s |
+| **warm load total** | **11.46 s** | **2.56 s (2.43 s iter 2)** |
+| `Parser.from_files(compiled_set:)` opaque | 10.40 s | 2.43 s |
+
+Parity evidence: fast vs lutaml instantiate on all 149,611 hydrated
+SRL nodes — identical attribute values, classes and `using_default?`
+marks (0 diffs); fused vs sequential sidecar application on 153,705
+post-overlay nodes (0 diffs, parents complete); `to_hash` equal on a
+6-file subset; direct instantiate probes and unknown-key errors match.
+Specs: `parser_compiled_schema_set_spec`, `lazy_repository_spec`,
+`item_graph_spec`, `wire_hydration_spec` (new), core lazy-set examples.
+
+Rejected directions: overriding `constructs_through_initialize?` alone
+(would drop the walk-seed/constructor/dense-reset ~1.9 s of hydrate but
+also changes `.new`/`from_hash` construction, which consult it);
+changing the sidecar format (JSON parse of the 8.8 MB remark + 6.9 MB
+refs sidecars is only 0.05 s — the tree walks were the cost); a full
+declared-attribute traversal (0.801 s vs 0.245 s child-bearing walk).
+
+Reproduce: `ruby -Ilib benchmark/warm_hydration.rb --corpus srl132.txt
+--root <iso-10303> --set srl.exscs --build --iterations 2`.
+
+Residual floor (not addressable Ruby-side with the frozen ext): of the
+1.41 s steady-state `Set#next`, ~0.6 s is the Rust wire work
+(`serde_json::from_str` per file over the 31 MB artifact wire,
+`strip_end_offsets` over the whole value, per-node RHash + magnus
+`funcall` dispatch) and the rest is the Ruby constructor pass plus GC.
+Proposed Rust follow-up: store the wire structurally in the bincode
+envelope (drop the per-open JSON decode), skip `source_end_offset` in
+`value_to_ruby` instead of a `strip_end_offsets` pass, cache the
+interned key Symbols, and/or a per-file bulk hydration entry.
+
 ## Options considered
 
 **A — Status quo+.** Rust keeps parse+artifact; all new semantics

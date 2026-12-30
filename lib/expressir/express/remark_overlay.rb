@@ -33,6 +33,15 @@ module Expressir
           File.write("#{set_path}.remarks.json", JSON.generate(overlay))
         end
 
+        # Parsed remarks sidecar for +set_path+, or nil when absent.
+        def load(set_path)
+          overlay_path = "#{set_path}.remarks.json"
+          return nil unless File.exist?(overlay_path)
+
+          require "json"
+          JSON.parse(File.read(overlay_path))
+        end
+
         # Recursively parent restored nodes and invalidate id-memos so
         # find()/resolve_path_in_scope sees them, exactly as the
         # RemarkAttacher's own bookkeeping does.
@@ -46,9 +55,7 @@ module Expressir
             if parent_value.respond_to?(:reset_children_by_id)
               parent_value.reset_children_by_id
             end
-            value.class.attributes.each_key do |attr|
-              next if Model::ModelElement::SKIP_ATTRIBUTES.include?(attr) || attr == :parent
-
+            value.class.traversal_attributes.each do |attr|
               inner = value.public_send(attr)
               next unless inner.is_a?(Model::ModelElement) || inner.is_a?(Array)
 
@@ -57,27 +64,29 @@ module Expressir
           end
         end
 
-        def apply(set_path, models)
-          overlay_path = "#{set_path}.remarks.json"
-          return unless File.exist?(overlay_path)
+        # Applies one node's overlay entry: restores each captured
+        # attribute and wires the restored value's subtree.
+        def apply_entry(node, entry)
+          CAPTURED.each do |attr|
+            setter = :"#{attr}="
+            next unless entry[attr] && node.respond_to?(setter)
 
-          require "json"
-          overlay = JSON.parse(File.read(overlay_path))
+            node.public_send(setter, entry[attr])
+            # The writer casts JSON hashes into model objects; wire
+            # the cast collection (the attacher parents every
+            # created node and resets the child-id memo — reference
+            # resolution relies on both).
+            wire_overlay_value(node, node.public_send(attr))
+          end
+        end
+
+        def apply(set_path, models)
+          overlay = load(set_path)
+          return unless overlay
+
           ModelTraversal.each_model(models) do |node, key|
             entry = overlay[key]
-            next unless entry
-
-            CAPTURED.each do |attr|
-              setter = :"#{attr}="
-              next unless entry[attr] && node.respond_to?(setter)
-
-              node.public_send(setter, entry[attr])
-              # The writer casts JSON hashes into model objects; wire
-              # the cast collection (the attacher parents every
-              # created node and resets the child-id memo — reference
-              # resolution relies on both).
-              wire_overlay_value(node, node.public_send(attr))
-            end
+            apply_entry(node, entry) if entry
           end
         end
       end

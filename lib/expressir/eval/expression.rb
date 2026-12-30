@@ -9,6 +9,14 @@ module Expressir
     module Expression
       V = Expressir::Eval::Values
 
+      # ISO 10303-11 clause 14 built-in constants. TRUE, FALSE,
+      # UNKNOWN and SELF are literals or the current-instance binding;
+      # the indeterminate sign `?` is handled here too.
+      BUILTIN_CONSTANTS = {
+        "CONST_E" => Math::E,
+        "PI" => Math::PI,
+      }.freeze
+
       module_function
 
       def evaluate(node, env)
@@ -16,7 +24,8 @@ module Expressir
         when Model::Literals::Integer then node.value.to_i
         when Model::Literals::Real then node.value.to_f
         when Model::Literals::String then node.value.to_s
-        when Model::Literals::Binary then V::Binary.new(bits: node.value.to_s)
+        when Model::Literals::Binary
+          V::Binary.new(bits: node.value.to_s.delete_prefix("%"))
         when Model::Literals::Logical then logical_literal(node)
         when Model::Expressions::BinaryExpression then evaluate_binary(node, env)
         when Model::Expressions::UnaryExpression then evaluate_unary(node, env)
@@ -36,12 +45,21 @@ module Expressir
       end
 
       def logical_literal(node)
-        node.value == "TRUE" ? V::Logical.true_value : V::Logical.false_value
+        case node.value
+        when Model::Literals::Logical::TRUE then V::Logical.true_value
+        when Model::Literals::Logical::FALSE then V::Logical.false_value
+        else V::Logical.unknown
+        end
       end
 
       def evaluate_reference(node, env)
         value = env.lookup(node.id)
         return value unless value.nil?
+
+        key = node.id.to_s.upcase
+        return V::INDETERMINATE if key == "?"
+        return BUILTIN_CONSTANTS[key] if BUILTIN_CONSTANTS.key?(key)
+        raise Error, "SELF requires an instance context" if key == "SELF"
 
         raise Error, "unbound identifier '#{node.id}'"
       end
@@ -115,11 +133,19 @@ module Expressir
         when Expressir::P21::Enumeration
           V::Enumeration.new(type: nil, item: raw.name)
         when Expressir::P21::Binary
-          V::Binary.new(bits: raw.hex)
+          V::Binary.new(bits: hex_to_bits(raw.hex))
         when Expressir::P21::TypedValue
           instance_value(raw.value, env)
         else raw
         end
+      end
+
+      # Part 21 binary literals encode four bits per hexadecimal digit.
+      def hex_to_bits(hex)
+        digits = hex.to_s
+        return "" if digits.empty?
+
+        digits.to_i(16).to_s(2).rjust(digits.length * 4, "0")
       end
 
       def simple_record_of(complex_record, attribute_name, env)
@@ -192,18 +218,12 @@ module Expressir
 
       def evaluate_unary(node, env)
         operand = evaluate(node.operand, env)
+        return negate(as_logical(operand)) if node.operator == "NOT"
         return V::INDETERMINATE if indeterminate?(operand)
 
         case node.operator
         when "PLUS" then to_number!(operand)
         when "MINUS" then -to_number!(operand)
-        when "NOT"
-          logical = as_logical(operand)
-          case logical.value
-          when V::LOGICAL_TRUE then V::Logical.false_value
-          when V::LOGICAL_FALSE then V::Logical.true_value
-          else V::Logical.unknown
-          end
         end
       end
 
@@ -319,22 +339,32 @@ module Expressir
 
       # ---- logical operators (12.4) ----
 
+      # 12.4 three-valued logic: false AND unknown is false, true OR
+      # unknown is true; XOR with unknown is unknown. An indeterminate
+      # (?) operand is treated as the logical value unknown.
       def evaluate_logical(operator, left, right)
-        left = as_logical(left)
-        right = as_logical(right)
-        return V::Logical.unknown if [left, right].any? { |l| l.value == :unknown }
-
+        left = as_logical(left).value
+        right = as_logical(right).value
         case operator
         when "AND"
-          left.value == V::LOGICAL_TRUE && right.value == V::LOGICAL_TRUE ? V::Logical.true_value : V::Logical.false_value
+          return V::Logical.false_value if [left, right].include?(V::LOGICAL_FALSE)
+          return V::Logical.true_value if left == V::LOGICAL_TRUE && right == V::LOGICAL_TRUE
+
+          V::Logical.unknown
         when "OR"
-          left.value == V::LOGICAL_TRUE || right.value == V::LOGICAL_TRUE ? V::Logical.true_value : V::Logical.false_value
+          return V::Logical.true_value if [left, right].include?(V::LOGICAL_TRUE)
+          return V::Logical.false_value if left == V::LOGICAL_FALSE && right == V::LOGICAL_FALSE
+
+          V::Logical.unknown
         else # XOR
-          left.value == right.value ? V::Logical.false_value : V::Logical.true_value
+          return V::Logical.unknown if [left, right].include?(V::LOGICAL_UNKNOWN)
+
+          left == right ? V::Logical.false_value : V::Logical.true_value
         end
       end
 
       def as_logical(value)
+        return V::Logical.unknown if value.equal?(V::INDETERMINATE)
         return value if value.is_a?(V::Logical)
 
         raise Error, "logical operator requires logical operands (12.4)"

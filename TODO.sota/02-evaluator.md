@@ -60,11 +60,11 @@ implementation has this (eengine's --validate is the cautionary tale).
   with parameter/local binding, assignment (incl. indexed), IF/CASE,
   WHILE/UNTIL/increment REPEAT with SKIP and env-carrying ESCAPE,
   RETURN (falling off the end is an error per 13.7), recursion.
-  Builtins: ABS SIN COS TAN ASIN ACOS ATAN ATAN2 SQRT EXP LOG LOG2
-  LOG10 ODD LENGTH BLENGTH SIZEOF HIINDEX LOINDEX HIBOUND LOBOUND
-  EXISTS NVL VALUE, plus PI/E/CONST_E constants. NOTE: the logical
-  value symbols live in Values::LOGICAL_* constants — bare :true/
-  :false literals get rewritten to booleans by Lint/BooleanSymbol.
+  Builtins: the clause 15 functions and clause 16 procedures (audited
+  against ISO 10303-11:2004 below; issue #1005), plus the clause 14
+  constants CONST_E/PI and the TRUE/FALSE/UNKNOWN/? literals. NOTE:
+  the logical value symbols live in Values::LOGICAL_* constants — bare
+  :true/:false literals get rewritten to booleans by Lint/BooleanSymbol.
 - Step 3 (instance-aware evaluation): done — Values::Instance over
   P21 population records with P21-data-to-value conversion (arrays →
   aggregates, `#id` → instances, enums/binaries mapped); attribute
@@ -81,5 +81,123 @@ implementation has this (eengine's --validate is the cautionary tale).
   aborts on bare p11 (TODO.eengine/06 step 3 finding), so the
   differential face is the mutation sweep: corrupting one instance
   attribute fails exactly the intended rule and no other (rules spec).
+
+## Built-in coverage audit (issue #1005)
+
+Audited against ISO 10303-11:2004 (ed. 2):
+- clause 14 built-in constants (14.1–14.7),
+- clause 15 built-in functions (15.1–15.29),
+- clause 16 built-in procedures (16.1–16.2).
+
+Implementation: `Expressir::Eval::Builtins`
+(`lib/expressir/eval/builtins.rb`) owns clause 15 dispatch and the
+clause 16 list operations; clause 14 constants resolve in
+`Expressir::Eval::Expression`; `Expressir::Eval::Interpreter` handles
+procedure statements and VAR rebinding. Specs:
+`spec/expressir/eval/builtins_spec.rb` (clause semantics, Tables 20/22
+for FORMAT) and the mutation matrix
+`spec/expressir/eval/builtin_matrix_spec.rb` (generated doc
+`docs/_guides/compat/eval-builtin-matrix.adoc`).
+
+The pre-existing matrix had drifted from the 2004 edition: `BOUNDS`
+was cited as 15.6 (15.6 is COS), `ATAN2` as 15.4 (15.4 is the
+two-argument ATAN(V1, V2)), `LOG`/`LOG2`/`LOG10` all as 15.16, and a
+non-existent `VALUE_UA` as 15.29 (15.29 is VALUE_UNIQUE). The matrix
+now lists the true 14.1–16.2 inventory; `ATAN2` and `BOUNDS` are
+registered as non-standard extensions.
+
+| Clause | Built-in | Status | Notes |
+|---|---|---|---|
+| 14.1 | CONST_E | implemented | `Expression::BUILTIN_CONSTANTS` |
+| 14.2 | `?` | implemented | `Expression.evaluate_reference` → `Values::INDETERMINATE` |
+| 14.3 | FALSE | implemented | logical literal |
+| 14.4 | PI | implemented | `Expression::BUILTIN_CONSTANTS` |
+| 14.5 | SELF | implemented | bound by Rules/instance env; outside a context raises |
+| 14.6 | TRUE | implemented | logical literal |
+| 14.7 | UNKNOWN | implemented | logical literal (was evaluated as FALSE; fixed) |
+| 15.1 | ABS | implemented | |
+| 15.2 | ACOS | implemented | condition -1.0 <= V <= 1.0 |
+| 15.3 | ASIN | implemented | condition -1.0 <= V <= 1.0 |
+| 15.4 | ATAN | implemented | ATAN(V1, V2): atan(V1/V2), V2=0 ±pi/2; single-arg form kept as extension |
+| 15.5 | BLENGTH | implemented | `%` literal prefix stripped; Part 21 hex → bits |
+| 15.6 | COS | implemented | |
+| 15.7 | EXISTS | implemented | ? → false; logical unknown → true |
+| 15.8 | EXP | implemented | |
+| 15.9 | FORMAT | implemented | symbolic 15.9.1, picture 15.9.2, standard 15.9.3 (Tables 20/22) |
+| 15.10 | HIBOUND | implemented | evaluated aggregates: element count; declared bounds not tracked |
+| 15.11 | HIINDEX | implemented | evaluated aggregates: element count |
+| 15.12 | LENGTH | implemented | |
+| 15.13 | LOBOUND | implemented | evaluated aggregates: 1; declared lower index not tracked |
+| 15.14 | LOG | implemented | condition V > 0 |
+| 15.15 | LOG2 | implemented | condition V > 0 |
+| 15.16 | LOG10 | implemented | condition V > 0 |
+| 15.17 | LOINDEX | implemented | evaluated aggregates: 1 |
+| 15.18 | NVL | implemented | |
+| 15.19 | ODD | implemented | |
+| 15.20 | ROLESOF | implemented | SCHEMA.ENTITY.ATTRIBUTE roles from population references; single-schema |
+| 15.21 | SIN | implemented | |
+| 15.22 | SIZEOF | implemented | evaluated aggregates: element count |
+| 15.23 | SQRT | implemented | condition V >= 0 |
+| 15.24 | TAN | implemented | odd multiples of pi/2 yield ? |
+| 15.25 | TYPEOF | implemented | simple/aggregate values, entity closure + SELECT membership, enumeration names |
+| 15.26 | USEDIN | implemented | role filter (SCHEMA.ENTITY.ATTRIBUTE); empty R reports every usage |
+| 15.27 | VALUE | implemented | 7.5.3 integer/real literal grammar; non-literals → ? |
+| 15.28 | VALUE_IN | implemented | signature (C, V); unknown rules incl. indeterminate elements |
+| 15.29 | VALUE_UNIQUE | implemented | false beats unknown; indeterminate pairs are not equal |
+| 16.1 | INSERT | implemented | 0 <= P <= SIZEOF(L); VAR L rebinding |
+| 16.2 | REMOVE | implemented | 1 <= P <= SIZEOF(L); VAR L rebinding |
+
+Counts: 7 clause 14 constants + 29 clause 15 functions + 2 clause 16
+procedures = 38 standard built-ins, all implemented and tested.
+Extensions beyond the 2004 standard: `ATAN2` (quadrant-aware
+atan2), `BOUNDS` (evaluated aggregates `[1, size]`), single-argument
+`ATAN`.
+
+### Fixed in this audit
+
+- `UNKNOWN` was evaluated as FALSE, and the 12.4 logical tables
+  collapsed any unknown operand to unknown (FALSE AND unknown must be
+  FALSE, TRUE OR unknown must be TRUE); indeterminate `?` treated as
+  unknown per 12.4.
+- `PI`, `CONST_E` and `?` were unbound identifiers; resolved in
+  `Expression.evaluate_reference` (`Interpreter::BUILTIN_CONSTANTS`
+  dead code removed).
+- Binary literals kept their `%` prefix (`BLENGTH(%01010010)` was 9);
+  Part 21 binary hex digits were treated as bit strings.
+- `VALUE_IN` had its arguments reversed against 15.28 and missed the
+  unknown rules; `VALUE_UNIQUE` was missing (registered as the
+  non-existent `VALUE_UA`).
+- `VALUE` returned 0.0 for non-literal strings instead of ?; signed
+  strings are not literals (7.5.3).
+- `ATAN` ignored V2 and only computed atan(V1); 15.4 is ATAN(V1, V2).
+- `ROLESOF` always returned the empty set and `USEDIN` ignored R;
+  both now resolve roles from the population slot mapping (including
+  inherited attributes attributed to their declaring entity and
+  references nested in aggregate attributes).
+- `TYPEOF` only handled instances; it now names simple/aggregate
+  values, entity closure and SELECT membership, and enumerations.
+- `FORMAT` was not implemented; clause 16 `INSERT`/`REMOVE` were not
+  implemented (procedure calls raised).
+
+### Documented residuals (out of scope, with reason)
+
+- Declared aggregate bounds (`HIBOUND`/`LOBOUND`/`HIINDEX`/`LOINDEX`/
+  `SIZEOF` over ARRAY or bounded LIST/SET/BAG): the value model's
+  `Aggregate` carries kind + elements only; declared bounds are not
+  preserved through expression construction or Part 21 attribute
+  conversion, so the bound functions answer evaluated aggregates
+  (`[1, size]`).
+- `TYPEOF` defined-type chains, extensible-enumeration extensions and
+  USE/REFERENCE interface names: values do not carry declared named
+  type or interfaced-schema identities; entity instances answer
+  closure + SELECT membership; enumeration values answer their named
+  type (+ `based_on` chain).
+- `ROLESOF`/`USEDIN` interface-chained role names (the `THIS_SCHEMA.x`
+  + `THAT_SCHEMA.x` duplication of the 15.20 example): the evaluator
+  operates on one schema, so roles are `SCHEMA.ENTITY.ATTRIBUTE` for
+  the evaluated schema.
+- User-defined procedure calls (13.8) remain unevaluated (not a
+  built-in; `Interpreter` raises a clear error). Only the clause 16
+  built-in procedures are interpreted.
 
 ## Status: done

@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "json"
-
 module Expressir
   module Lsp
     # An open document: source text, last good AST, and the LSP position
@@ -47,8 +45,6 @@ module Expressir
         @path = path || uri_path(uri)
         @text = text.to_s
         @parse_error = nil
-        @session = nil
-        @session_text = nil
         parse!
       end
 
@@ -58,6 +54,13 @@ module Expressir
 
         @text = text
         parse!
+      end
+
+      # Moves the document to a new URI/path after a workspace file
+      # rename; the text and parsed tree are unchanged.
+      def relocate(uri:, path:)
+        @uri = uri
+        @path = path
       end
 
       # Apply a sequence of LSP contentChanges to the document text and
@@ -137,10 +140,12 @@ module Expressir
       end
 
       def reference_nodes
-        nodes_of_type(Model::References::SimpleReference)
+        @file ? nodes_of_type(Model::References::SimpleReference) : []
       end
 
       def declaration_nodes
+        return [] unless @file
+
         nodes_of_type(Model::ModelElement).select do |node|
           SYMBOL_KINDS.key?(node.class) && node.respond_to?(:id) && node.id
         end
@@ -148,6 +153,8 @@ module Expressir
 
       # Every model node in the parsed tree, in visit order.
       def all_nodes
+        return [] unless @file
+
         collector.nodes
       end
 
@@ -211,7 +218,7 @@ module Expressir
       # Line-keyed node index over the parsed model, shared by LSP
       # features that need enclosing scopes or spans.
       def position_index
-        Express::NodePositionIndex.new(@file, Express::LineMap.new(@text.b))
+        @position_index ||= Express::NodePositionIndex.new(@file, Express::LineMap.new(@text.b))
       end
 
       # Scope-capable declaration nodes enclosing the byte offset,
@@ -262,8 +269,9 @@ module Expressir
       end
 
       def parse!
-        if Express::Core.incremental_session_available?
-          parse_incremental!
+        @position_index = nil
+        if Express::Core.bind?(:parse_to_model_attached)
+          parse_native!
         else
           parse_fully!
         end
@@ -283,78 +291,30 @@ module Expressir
         @parse_error = nil
       end
 
-      # The incremental lane (expressir-rs#254): the core session keeps
-      # the engine's memo cache across edits and returns the same
-      # attached + resolved wire a full core parse emits, which the
-      # model is hydrated from. Each update passes the engine the byte
-      # span in which the text changed since the session's source.
-      def parse_incremental!
-        wire =
-          if @session.nil?
-            @session = ::Expressir::Core::IncrementalSession.new(
-              @text, @path, false
-            )
-            @session.wire
-          else
-            offset, old_length, new_length = edit_span(@session_text, @text)
-            @session.apply_edit(offset, old_length, new_length, @text)
-          end
-        @session_text = @text
-        file = Model::ExpFile.from_hash(JSON.parse(wire))
+      # The native lane: the extension builds the model directly from
+      # the parsed tree — Core.parse_to_model_attached runs the parsed
+      # tree's wire through Serializable.instantiate in Rust, with the
+      # remarks already attached, so neither a JSON wire round trip nor
+      # the lutaml from_hash hydration runs in Ruby (they cost more
+      # than the native parse saved on a single document; expressir#1002).
+      # The Ruby-side post-parse passes match the parser lanes: parent
+      # pointers, reference resolution, the remark-aware source-slice
+      # extension (#712) and the file-header remark transfer.
+      def parse_native!
+        file = Express::Core.parse_to_model_attached(@text, @path)
         if Array(file&.schemas).empty?
           raise Expressir::SchemaNotFoundError,
                 "no schema found in (from string) (remark-only or empty input)"
         end
 
         file.wire_parents
+        Expressir::Express::ResolveReferencesModelVisitor.new.visit(file)
+        Expressir::Express::RemarkAttacher.extend_source_slices(file, @text)
         Expressir::Express::Parser.finalize_wire_model(file, @text)
         @file = file
         parsed!
       rescue StandardError => e
-        @session_text = @text
         @parse_error = e
-      end
-
-      # The byte span one text becomes the other through: the common
-      # prefix and suffix are kept and the differing middle is the edit
-      # `[offset, old_length, new_length]` the session applies. Both ends
-      # sit on UTF-8 character boundaries of both texts; offsets are
-      # byte offsets into their binary copies.
-      def edit_span(old_text, new_text)
-        old_bytes = old_text.b
-        new_bytes = new_text.b
-        limit = [old_bytes.bytesize, new_bytes.bytesize].min
-        prefix = 0
-        prefix += 1 while prefix < limit &&
-            old_bytes.getbyte(prefix) == new_bytes.getbyte(prefix)
-        prefix = trim_prefix(old_text, new_text, prefix)
-
-        suffix_limit = limit - prefix
-        suffix = 0
-        suffix += 1 while suffix < suffix_limit &&
-            old_bytes.getbyte(old_bytes.bytesize - 1 - suffix) ==
-                new_bytes.getbyte(new_bytes.bytesize - 1 - suffix)
-        suffix = trim_suffix(old_text, new_text, suffix)
-
-        [prefix,
-         old_bytes.bytesize - prefix - suffix,
-         new_bytes.bytesize - prefix - suffix]
-      end
-
-      def trim_prefix(old_text, new_text, prefix)
-        prefix -= 1 while prefix.positive? &&
-            !(old_text.byteslice(0, prefix).valid_encoding? &&
-              new_text.byteslice(0, prefix).valid_encoding?)
-        prefix
-      end
-
-      def trim_suffix(old_text, new_text, suffix)
-        suffix -= 1 while suffix.positive? &&
-            !(old_text.byteslice(old_text.bytesize - suffix, suffix)
-                .valid_encoding? &&
-              new_text.byteslice(new_text.bytesize - suffix, suffix)
-                .valid_encoding?)
-        suffix
       end
 
       def nodes_of_type(type)

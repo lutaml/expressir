@@ -56,95 +56,124 @@ hard part and it exists; this task wires it to a language server.
 - Part 4 (hover): `Express::PrettyFormatter` excerpt in a markdown
   `express` code fence (remarks included by the formatter).
 - Part 5 (incremental): document-open and edits parse through the
-  core incremental session when the extension exposes it
-  (`Expressir::Core::IncrementalSession`, wired in expressir#972;
-  ext pinned to expressir-rs v2.5.25, carrying parsanol 1.8.34):
-  the session wraps the expressir-rs `IncrementalSession`, each
-  update passes the changed byte span via `apply_edit`, and the
-  returned wire hydrates the model through
-  `Model::ExpFile.from_hash` + `Parser.finalize_wire_model`. Without
-  the session API the `from_exp` full parse stays the fallback.
-  Identical text is a no-op and checker results are memoized across
-  requests for the same document set. End-to-end cold-open and edit
-  latency receipts on the Ruby Document/LSP path are recorded below
-  (expressir#981).
+  native direct-model lane (expressir#1002): when the extension binds
+  `Core.parse_to_model_attached`, the core parses, attaches remarks and
+  builds every node through `Serializable.instantiate` without a JSON
+  wire round trip (`Expressir::Lsp::Document#parse_native!`), then Ruby
+  wires parent pointers, resolves references, extends the remark-aware
+  source slices (#712) and transfers the file header remark. This
+  replaced the `Core::IncrementalSession` wire → `Model::ExpFile.from_hash`
+  hydration lane (expressir#972), whose JSON wire hydration cost more
+  than the native parse saved on a single document (the native lane was
+  1.25–1.56 s CPU against the 0.86–0.93 s Ruby `from_exp` fallback;
+  expressir#1002 fixed the inversion). Without the direct-model bind
+  (or with `EXPRESSIR_DISABLE_NATIVE=1`) the `from_exp` full parse is
+  the fallback. Identical text is a no-op and checker results are
+  memoized across requests for the same document set. End-to-end
+  cold-open and edit latency receipts on the Ruby Document/LSP path are
+  recorded below (expressir#981, re-measured under expressir#1002).
+- LSP 3.17 coverage (expressir#1004): code actions + resolve (missing
+  `END_<kind>`, deprecated inline `SUPERTYPE OF` → `SUBTYPE_CONSTRAINT`,
+  WHERE label naming), code lenses + resolve (reference counts),
+  inlay hints (call parameter names), document links (interface schema
+  and item references, remark URLs), signature help, selection ranges,
+  declaration/typeDefinition/implementation, call hierarchy, range and
+  on-type formatting, pull diagnostics (`textDocument/diagnostic`,
+  `workspace/diagnostic`), `workspace/willRenameFiles`/`didRenameFiles`,
+  `workspace/didChangeWatchedFiles`, and `workspace/configuration`
+  (dialect setting) with watcher registration.
 - Specs: `spec/expressir/lsp/document_spec.rb` (positions, UTF-16,
-  tokens, symbols, parse-failure retention) and
+  tokens, symbols, parse-failure retention, native direct-model lane
+  resolution and header remarks) and
   `spec/expressir/lsp/server_spec.rb` (capabilities, diagnostics,
   symbols, USE/alias definition, references, hover, cross-schema
-  rename verified by SchemaCompare and Formatter) — 14 examples.
+  rename verified by SchemaCompare and Formatter, plus the #1004
+  capability set: code actions/resolve, code lenses/resolve, inlay
+  hints, document links, signature help, selection ranges,
+  declaration/typeDefinition/implementation, call hierarchy, range and
+  on-type formatting, pull diagnostics, rename file events, watched
+  files and workspace/configuration) — 63 examples, green on both the
+  native direct-model lane and the `EXPRESSIR_DISABLE_NATIVE=1`
+  fallback lane.
 
-### Latency receipts (expressir#981)
+### Latency receipts (expressir#981, re-measured for expressir#1002)
 
 `benchmark/lsp_latency.rb` measures the end-to-end Ruby Document/LSP
-path: `Document.new` cold open for one schema and for an SRL-scale
-schema set opened through `Workspace#open`, and `Document#update` for a
-small local edit (the byte-diff span the incremental session applies)
-and a full-replace update (whole-document text, as full-sync clients
-send). Samples record process CPU time (`CLOCK_PROCESS_CPUTIME_ID`)
-and wall time, best and median over N iterations after warmup; the
-receipt prints the active lane
-(`Expressir::Express::Core::NATIVE_AVAILABLE`,
-`Expressir::Express::Core.incremental_session_available?`) and the
-load average.
+path: `Document.new` cold open for one schema and `Document#update` for
+a small local edit and a full-replace update (whole-document text, as
+full-sync clients send). Samples record process CPU time
+(`CLOCK_PROCESS_CPUTIME_ID`) and wall time, best and median over N
+iterations after warmup; the receipt prints the active lane
+(`NATIVE_AVAILABLE`, the document lane selector
+`native_direct_model`/`ruby_from_exp`,
+`incremental_session_available?`) and the load average.
 
-Measured 2026-12-30 under `ruby -Ilib` (expressir 2.5.40 platform gem
-native extension + worktree `lib`; Ruby 4.0.7, arm64-darwin, 10 CPUs),
-native incremental-session lane (`NATIVE_AVAILABLE` true,
-`incremental_session_available?` true):
+Measured 2026-12-30 with `--skip-srl` (worktree lib 2.5.43 + installed
+2.5.41 platform gem native extension for the native lane; Ruby 4.0.7,
+arm64-darwin, 10 CPUs; `ITERATIONS=2 EDIT_ITERATIONS=2 WARMUP=1`):
+
+Native direct-model lane (`native=true document=native_direct_model`,
+load average 187.72 at start):
 
 [options="header"]
 |===
 | Benchmark | Files | Bytes | Best CPU | Median CPU | Best wall | Median wall
 
 | `Document.new` cold open, 186 KiB schema
-| 1 | 190,363 | 1.252 s | 1.281 s | 2.252 s | 2.437 s
-
-| `Workspace#open` cold open, SRL set
-| 140 | 2,475,524 | 25.709 s | 26.224 s | 30.263 s | 30.971 s
+| 1 | 190,363 | 0.719 s | 0.735 s | 9.099 s | 10.359 s
 
 | `Document#update` small byte-diff edit
-| 1 | 190,363 | 1.533 s | 1.540 s | 1.599 s | 1.670 s
+| 1 | 190,363 | 0.725 s | 0.728 s | 6.566 s | 6.813 s
 
 | `Document#update` full-replace edit
-| 1 | 190,363 | 1.534 s | 1.556 s | 1.784 s | 2.145 s
+| 1 | 190,363 | 0.727 s | 0.757 s | 6.881 s | 7.602 s
 |===
+
+Fallback lane (`EXPRESSIR_DISABLE_NATIVE=1`, `Document.new` and
+`Document#update` through `Parser.from_exp`; `native=false
+document=ruby_from_exp`, load average 169.57 at start):
+
+[options="header"]
+|===
+| Benchmark | Files | Bytes | Best CPU | Median CPU | Best wall | Median wall
+
+| `Document.new` cold open, 186 KiB schema
+| 1 | 190,363 | 0.768 s | 0.769 s | 6.652 s | 6.907 s
+
+| `Document#update` small byte-diff edit
+| 1 | 190,363 | 0.786 s | 0.805 s | 6.473 s | 7.288 s
+
+| `Document#update` full-replace edit
+| 1 | 190,363 | 0.804 s | 0.819 s | 7.262 s | 8.101 s
+|===
+
+The native direct-model lane is faster than the Ruby `from_exp` fallback
+on the cold open (0.719 s vs 0.768 s best CPU) and on both edits
+(0.725–0.727 s vs 0.786–0.804 s), fixing the inversion of expressir#1002.
+The previous incremental-session lane hydrated a JSON wire through
+`Model::ExpFile.from_hash` and measured 1.252 s cold / 1.533–1.534 s
+edit CPU against the 0.926 s / 0.864–0.877 s fallback in expressir#981.
 
 - Schema:
   `data/resources/geometric_model_schema/geometric_model_schema_annotated.exp`
   — the 186 KiB `geometric_model_schema.exp` of the issue (the stepmod
   tree keeps the annotated source at 190,363 bytes; the plain
   `geometric_model_schema.exp` beside it is 28,319 bytes).
-- SRL set: all 141 `data/resources/<schema>/<schema>.exp` files
-  (2,480,263 bytes); 140 open cleanly, `quantities_and_units_schema.exp`
-  fails to parse and is skipped (timed set 2,475,524 bytes, 0.18 s CPU
-  per file).
-- Fallback lane (`EXPRESSIR_DISABLE_NATIVE=1`, `Document.new` and
-  `Document#update` through `Parser.from_exp`; same benchmark with
-  `ITERATIONS=2 SRL_ITERATIONS=2 EDIT_ITERATIONS=2`, load average 40.0
-  at start): cold open 0.926 s best / 0.940 s median CPU (1.73 s /
-  2.04 s wall); SRL set 35.596 s / 37.083 s (41.4 s / 47.4 s wall);
-  small byte-diff edit 0.864 s / 0.879 s; full-replace edit 0.877 s /
-  0.881 s. The pure-Ruby `from_exp` fallback is faster than the native
-  incremental-session lane on the single-document cold open and edits
-  (0.86–0.93 s vs 1.25–1.56 s CPU) and 1.4× slower on the SRL set
-  (35.6 s vs 25.7 s): the native lane's wire →
-  `Model::ExpFile.from_hash` hydration costs more than it saves on
-  one document, which is the first thing to attack before incremental
-  edits pay off.
-- Load: shared box, 1-minute load average 48.6 at process start, 125.1
-  when the benchmark loop began (the row printed in the receipt), 224.6
-  at process exit (other sessions); best-of-N process CPU time is the
-  load-immune comparison, wall time is inflated by that contention.
+- SRL-scale workspace open (140 files, 2,475,524 bytes) was not
+  re-measured in this run (`--skip-srl`; the shared box was at load
+  ~180); the expressir#981 receipt recorded 25.709 s best / 26.224 s
+  median CPU on the incremental-session lane and 35.596 s / 37.083 s on
+  the Ruby fallback.
+- Load: shared box, 1-minute load averages 187.72 (native run) and
+  169.57 (fallback run) at process start; process CPU time is the
+  comparison unaffected by wall contention (wall time was ~7–10 s per
+  operation).
 
 Targets (process CPU seconds, this box):
-- Single 186 KiB cold open ≤ 1.5 s: met (1.25 s; ~7.5× faster than the
+- Single 186 KiB cold open ≤ 1.5 s: met (0.719 s; ~13× faster than the
   issue's ~9.4 s Ruby-path baseline).
-- SRL-scale set (140 files, 2.5 MB) workspace open ≤ 30 s (≤ 0.2 s per
-  file): met (25.7 s; 0.18 s per file).
-- Interactive edit ≤ 1.0 s: not met on the native incremental-session
-  lane (1.53–1.56 s); met on the Ruby `from_exp` fallback (0.86–0.88 s).
-  The session's `apply_edit` costs about a cold parse on EXPRESS today
-  (small and full-replace edits measure the same), so the byte-diff
-  path is not yet cheaper than a full parse; incremental edit speed-up
-  remains the expressir-rs core follow-up.
+- Interactive edit ≤ 1.0 s: met on the native direct-model lane
+  (0.725–0.727 s) as well as the fallback (0.786–0.804 s).
+- SRL-scale set (140 files, 2.5 MB) workspace open ≤ 30 s: not
+  re-measured here; met in expressir#981 at 25.7 s on the previous
+  native lane.

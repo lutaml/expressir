@@ -8,6 +8,7 @@ module Expressir
       Span = Struct.new(:kind, :start_byte, :end_byte, :text,
                         keyword_init: true)
       QUOTES = [39, 34].freeze
+      MASKED_KINDS = %i[line_comment block_comment string].freeze
 
       def initialize(text)
         @text = text.to_s
@@ -16,6 +17,21 @@ module Expressir
 
       def spans
         @spans ||= scan
+      end
+
+      # A same-length copy of the source with comments and string
+      # literals blanked to spaces: byte offsets stay identical while
+      # their punctuation never reads as syntax.
+      def masked_text
+        @masked_text ||= begin
+          bytes = @bytes.dup
+          spans.each do |span|
+            next unless MASKED_KINDS.include?(span.kind)
+
+            (span.start_byte...span.end_byte).each { |index| bytes.setbyte(index, 32) }
+          end
+          bytes
+        end
       end
 
       private

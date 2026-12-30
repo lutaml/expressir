@@ -1,0 +1,120 @@
+---
+title: UML/XMI Export
+parent: Interop Exports
+grand_parent: Guides
+nav_order: 4
+---
+
+= UML/XMI Export
+
+== Purpose
+
+`Expressir::Interop::UmlXmi` renders one EXPRESS schema as a UML 2.5.1
+model serialized in XMI 2.5.1. The mapping is a project contribution;
+this guide records every decision so consumers can depend on it.
+
+== Commands
+
+[source,shell]
+----
+expressir export-uml-xmi path/to/schema.exp -o schema.xmi
+----
+
+== Mapping decisions
+
+Document::
+The output is `<xmi:XMI>` in the XMI 2.5.1 namespace
+(`http://www.omg.org/spec/XMI/20131001`) with the UML 2.5.1 namespace
+(`http://www.omg.org/spec/UML/20161101`), an `xmi:Documentation`
+element carrying the exporter name and version, and one `uml:Model`
+named after the schema. All declarations are `packagedElement`
+children of the model (the schema is one flat package).
+
+Entities::
+Each entity becomes a `uml:Class` with `name` equal to the EXPRESS
+identifier. An `ABSTRACT` entity sets `isAbstract="true"`.
+
+Supertypes::
+Each `SUBTYPE OF` reference that resolves to an entity in the schema
+becomes a `uml:Generalization` child of the subtype class, with
+`general` pointing at the supertype class's `xmi:id`. Multiple
+supertypes produce multiple generalizations.
+
+Explicit attributes::
+Each explicit attribute becomes an `ownedAttribute` with
+`xmi:type="uml:Property"`, `name` equal to the attribute identifier,
+and `type` pointing at the classifier's `xmi:id` (entity class,
+enumeration, select data type, defined-type data type or primitive
+type). OPTIONAL attributes carry multiplicity `0..1`; required
+attributes carry `1..1`. Multiplicity is serialized the UML 2 way:
+`lowerValue` (`uml:LiteralInteger`) and `upperValue`
+(`uml:LiteralUnlimitedNatural`, `value="*"` when unbounded).
+
+Aggregates::
+`LIST`, `ARRAY`, `SET` and `BAG` attributes keep the element type as
+the property `type` and map the declared bounds to the property
+multiplicity (`1:?` → `1..*`; an `OPTIONAL` aggregate lowers the bound
+to `0`). Ordering and uniqueness follow EXPRESS semantics:
+`LIST`/`ARRAY` set `isOrdered="true"`, `SET`/`BAG` set
+`isOrdered="false"`; `SET`, `ARRAY` and `LIST ... OF UNIQUE` set
+`isUnique="true"`, `BAG` and plain `LIST` set `isUnique="false"`.
+Nested aggregates collapse to the outermost multiplicity and the
+innermost element classifier (documented loss).
+
+Derived and inverse attributes::
+`DERIVE` attributes become derived properties (`isDerived="true"`).
+`INVERSE` attributes become derived, read-only properties
+(`isDerived="true"`, `isReadOnly="true"`); the `FOR` target is not
+exported.
+
+Built-in types::
+The EXPRESS built-ins become `uml:PrimitiveType` packaged elements,
+emitted only for the primitives the schema uses, in fixed order:
+`Integer`, `Real`, `Number`, `String`, `Boolean`, `Logical`, `Binary`.
+EXPRESS `LOGICAL` is three-valued; the `UNKNOWN` value has no UML
+primitive counterpart and is a documented loss.
+
+Enumerations::
+An `ENUMERATION` type becomes a `uml:Enumeration` with one
+`ownedLiteral` (`uml:EnumerationLiteral`) per item. `BASED_ON` chains
+are folded into the full literal list, matching the JSON Schema and
+OWL exporters.
+
+SELECT::
+A `SELECT` type becomes a `uml:DataType` (UML has no union type) with
+an `ownedComment` whose body records the member list
+(`SELECT (edge, edge_logical_structure)`) plus one `uml:Dependency`
+packaged element per resolved member type, with `client` on the select
+data type and `supplier` on the member classifier. `BASED_ON` chains
+are folded. Members declared outside the schema stay in the comment
+only — no dangling `xmi:idref` is emitted.
+
+Defined types::
+A defined type over a primitive or another declaration becomes a
+`uml:DataType` carrying a `uml:Generalization` to that underlying
+classifier (the defined type is the specific classifier). A defined
+type over an aggregate carries an `ownedComment` recording the
+underlying type expression (`Underlying type: SET [1:?] OF INTEGER`);
+the aggregate itself is expressed on attributes referencing the type.
+
+Not exported::
+`WHERE` and `UNIQUE` rules, derived expressions, subtype constraint
+expressions, `GENERIC`/`GENERIC_ENTITY`, functions, rules and
+procedures. They have no direct UML/XMI counterpart and are left to
+the consumer's semantic layer. Cross-schema references (`USE FROM`,
+`REFERENCE FROM`) resolve to no declaration and are dropped.
+
+== Programmatic use
+
+[source,ruby]
+----
+schema = Expressir::Express::Parser.from_file("example.exp").schemas.first
+xmi = Expressir::Interop::UmlXmi.new(schema).export
+File.write("example.xmi", xmi)
+----
+
+== Building
+
+The XMI document is built with moxml's node API; the emitted XML is
+well-formed and carries the namespaces inline, so it is a standalone
+interchange file.

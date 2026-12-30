@@ -24,10 +24,10 @@ Expressir consists of 3 parts:
 
 . Converters. A converter transforms the EXPRESS Ruby data model into an interoperable export format, including:
 ** EXPRESS data modelling language (ISO 10303-11:2007)
-// ** W3C OWL
-// ** OMG SysML (XMI 2.1, XMI 2.5)
-// ** OMG UML 2 (XMI 2.1)
-// ** OMG UML 2 for Eclipse (XMI 2.1)
+** JSON Schema 2020-12
+** W3C OWL 2 (RDF Turtle)
+** OMG UML 2.5.1 (XMI 2.5.1)
+** EXPRESS-G (SVG)
 
 
 == Features

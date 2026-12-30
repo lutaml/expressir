@@ -79,14 +79,13 @@ See link:data-model.html[Data Model] for detailed information.
 Converters transform the EXPRESS Ruby data model into interoperable export formats:
 
 * **EXPRESS language output**: Pretty-print schemas in standard EXPRESS syntax
+* **JSON Schema 2020-12**: Render schemas as JSON Schema documents
+* **W3C OWL 2 / RDF Turtle**: Render schemas as ontologies
+* **OMG UML 2.5.1 / XMI 2.5.1**: Export schemas for UML tooling
+* **EXPRESS-G SVG**: Render schemas as standalone EXPRESS-G diagrams
+* **XML Schema**: Derive XSD from schemas
 * **Documentation formats**: Generate human-readable documentation
 * **Analysis formats**: Export for quality analysis and validation
-
-Future converters planned:
-
-* W3C OWL (Web Ontology Language)
-* OMG SysML (Systems Modeling Language)
-* OMG UML 2
 
 === When to Use Expressir
 

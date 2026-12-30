@@ -7,7 +7,9 @@ module Expressir
   # contributions, not ISO mappings; every decision is documented under
   # docs/interop/.
   module Interop
+    autoload :ExpressgSvg, "#{__dir__}/interop/expressg_svg"
     autoload :JsonSchema, "#{__dir__}/interop/json_schema"
     autoload :Owl, "#{__dir__}/interop/owl"
+    autoload :UmlXmi, "#{__dir__}/interop/uml_xmi"
   end
 end

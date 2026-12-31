@@ -34,13 +34,17 @@ rb-sys = { version = "0.9.130", default-features = false, features = ["bindgen-r
 # (expressir-rs#293) and wasm concat inline-source fallback; v2.5.32
 # carries the FFI expansion round 2 (remarks scan, P28 uos/document
 # parse, interop JSON Schema/OWL/interface DOT, evaluator, schema
-# compare/patch, incremental session handle; expressir-rs#294).
-expressir = { git = "https://github.com/expressir/expressir-rs", tag = "v2.5.32" }
-# The same parsanol the expressir crate pins (=1.8.40, parsanol-rs#1108):
+# compare/patch, incremental session handle; expressir-rs#294);
+# v2.5.33 carries parsanol 1.8.41 (LR-loop fix) and FFI expansion
+# round 3 (schema inventory, format options, wasm Session,
+# compiled-set/batch handles; expressir-rs#301); v2.5.34 carries the
+# linear span-scope remark attach (expressir-rs#302).
+expressir = { git = "https://github.com/expressir/expressir-rs", tag = "v2.5.34" }
+# The same parsanol the expressir crate pins (=1.8.41, parsanol-rs#1108):
 # the Ruby end proc registered in init calls
 # parsanol::shutdown_parser_worker() to join the reusable parser worker
 # before process teardown (parsanol-rs#1106).
-parsanol = "=1.8.40"
+parsanol = "=1.8.41"
 # Streaming wire hydration (expressir#1003) implements serde's
 # DeserializeSeed/Visitor directly, building the Ruby value tree from
 # the wire JSON text without an intermediate serde_json::Value tree.

@@ -55,29 +55,39 @@ pinned in `spec/expressir/commands/compare_spec.rb`.
   naming-convention/renames, targetNamespace and schema options, map,
   keep, use, notation, facet, uosElement/uosEntity/rootEntity/
   containerObject/additionalObject, schema namespace aliases and
-  includes, implementation and ref, single-supertype inheritance
-  mapping, generate-keys identity constraints, the clause 8.6 accessor
-  representations (attribute-content including sequence-of-elements
-  aggregates, attribute-tag, double-tag including aggregates, type-tag
-  on entity and named non-entity data types, no-tag, no-tag-simple),
-  tag-source/tag-values element naming, content value/ref (including
-  non-entity values), use-id, exp-type, nested-aggregate
-  flatten/aggregate-content and aggregate element configuration,
-  synthetic/new entity types, the explicit-attribute side of inverse,
-  and tagless list/sequence forms across the XSD derivation and the
-  clause 9 uos writer/reader. Residuals — map="xs:year" encoding (no
-  clause 9 encoding is defined and xs:year is not an XML Schema
-  built-in), uos encoding of inverse-created and kept INVERSE
-  attribute values (not in the Part 21 population model), new="true"
-  entity instances in uos (context-schema-only type), implementation/
-  ref instance encodings (schema-level directives), flatten="true"
-  over non-rectangular LIST aggregates (rectangular structure per
-  10.2.9), inheritance mapping with attribute redeclarations
-  (inheritance-free fallback), and containerObject implementation
-  interpretation — keep the stated boundaries (ISO 10303-28 clauses
-  8/10). Pinned in `spec/expressir/p28/configuration_spec.rb`,
-  `configured_uos_spec.rb`, `xsd_configured_spec.rb`,
-  `configured_uos_residuals_spec.rb`, and `xsd_configured_residuals_spec.rb`.
+  includes, implementation and ref (the referenced/implementation
+  accessor forms and nominal 9.4/9.5 value encodings in uos),
+  single-supertype inheritance mapping including attribute
+  redeclarations (class 1 ignores redeclarations per the 8.5.4
+  exception and extends the supertype; class 2 with generate-keys=true
+  derives the 8.5.4.3 restriction type and the 8.5.4.4 intermediate
+  -temp restriction plus extension), generate-keys identity
+  constraints, the clause 8.6 accessor representations (attribute-content
+  including sequence-of-elements aggregates, attribute-tag, double-tag
+  including aggregates, type-tag on entity and named non-entity data
+  types, no-tag, no-tag-simple), tag-source/tag-values element naming,
+  content value/ref (including non-entity values), use-id, exp-type,
+  nested-aggregate flatten/aggregate-content and aggregate element
+  configuration (ragged flatten=true values use the 9.8.5.3
+  multi-dimensional representation with pos indices), synthetic/new
+  entity types (new=true entity instances in uos use the new entity
+  name as the population record keyword), the explicit-attribute and
+  kept/created inverse attribute sides of inverse (inverse values are
+  derived from the population's explicit relationships in uos), and
+  tagless list/sequence forms across the XSD derivation and the clause
+  9 uos writer/reader. Residuals — the map="xs:year" lexical encoding
+  (10.2.13.2 NOTE says year affects the encoding, but the 9.5 hook
+  points at XML Schema Part 2, which defines no year datatype, and
+  clause 9 defines no lexical form; the 9.5.3 integer form is kept),
+  implementation instance content (10.2.21 replaces the complexType or
+  accessor type with an arbitrary user XML Schema construct; uos keeps
+  the nominal 9.3.1.1/9.4 encoding), an external ref declaration's
+  content model (10.2.19; uos applies the ref accessor form and nominal
+  9.4 encoding), and containerObject implementation interpretation —
+  keep the stated boundaries (ISO 10303-28 clauses 8/9/10). Pinned in
+  `spec/expressir/p28/configuration_spec.rb`, `configured_uos_spec.rb`,
+  `xsd_configured_spec.rb`, `configured_uos_residuals_spec.rb`, and
+  `xsd_configured_residuals_spec.rb`.
 
 | D-05
 | schema.changes classification

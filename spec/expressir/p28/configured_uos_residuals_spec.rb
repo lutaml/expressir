@@ -9,9 +9,11 @@ require "moxml"
 # (8.6.5/9.4.5), double-tag on aggregates (8.6.4.3/9.4.4), content="ref"
 # on non-entity values (9.4.1/9.10.2), attribute-content on
 # sequence-of-elements aggregates (8.6.3/9.4.2), nested aggregates and
-# their directives (10.2.4/10.2.9/10.3.6/9.8.5), synthetic entity types
-# (10.3.3.1/8.5.4.5), and the inverse directive's explicit-attribute
-# side (10.3.5/9.3.1.3).
+# their directives (10.2.4/10.2.9/10.3.6/9.8.5), ragged flatten
+# (9.8.5.3/9.8.5.4), synthetic/new entity types (10.3.3/8.5.4.5),
+# inverse values (10.3.5/9.3.1.3), ref and implementation (10.2.19/
+# 10.2.21), attribute redeclarations (8.6.2.4), and map=xs:year
+# (10.2.13.2/9.5.3).
 RSpec.describe Expressir::P28::ConfiguredUos do
   def parse_express(text)
     Expressir::Express::Parser.from_exp(text).schemas.first
@@ -569,7 +571,7 @@ RSpec.describe Expressir::P28::ConfiguredUos do
     end
   end
 
-  describe "inverse directive explicit-attribute side (10.3.5/9.3.1.3)" do
+  describe "inverse directives (10.3.5/9.3.1.3)" do
     let(:schema) do
       parse_express(<<~EXPRESS)
         SCHEMA inverse_demo;
@@ -587,7 +589,7 @@ RSpec.describe Expressir::P28::ConfiguredUos do
       parse_population(p21("#1=OWNER('n',#2);\n#2=ITEM('l');"))
     end
 
-    it "omits the inverted explicit attribute when keep is not true (10.5.9)" do
+    it "omits the inverted explicit attribute when keep is not true (10.5.9) and encodes the created inverse attribute (9.3.1.3)" do
       config = parse_config(<<~XML)
         <configuration xmlns="urn:iso10303-28:ex" id="c1">
           <entity select="item">
@@ -597,10 +599,12 @@ RSpec.describe Expressir::P28::ConfiguredUos do
       XML
       xml = emit(population, schema, config)
       expect(xml).not_to include("<Item>")
-      expect(xml).not_to include("<Has>")
+      expect(xml).to include("<Has>")
+      expect(xml).to include('<own:Owner ref="id1" xsi:nil="true"')
+      expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
     end
 
-    it "keeps the inverted explicit attribute and leaves created inverse attributes unencoded" do
+    it "keeps the inverted explicit attribute and encodes the created inverse attribute by reference (9.3.1.3)" do
       config = parse_config(<<~XML)
         <configuration xmlns="urn:iso10303-28:ex" id="c1">
           <entity select="item">
@@ -610,13 +614,324 @@ RSpec.describe Expressir::P28::ConfiguredUos do
       XML
       xml = emit(population, schema, config)
       expect(xml).to include("<Item>")
-      expect(xml).not_to include("<Has>")
+      expect(xml).to include('<own:Item ref="id2" xsi:nil="true"')
+      expect(xml).to include("<Has>")
+      expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
+    end
+
+    it "encodes an invert-created SET attribute when maxOccurs is not 1 (10.3.5)" do
+      config = parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <entity select="item">
+            <inverse name="has" invert="owner.item" maxOccurs="unbounded"/>
+          </entity>
+        </configuration>
+      XML
+      xml = emit(population, schema, config)
+      expect(xml).to match(
+        %r{<Has>\s*<own:Seq-Owner>.*<own:Owner ref="id1" xsi:nil="true"}m,
+      )
+      expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
+    end
+
+    it "omits an inverted explicit attribute whose related set is empty (9.3.1.3 NOTE)" do
+      empty_schema = parse_express(<<~EXPRESS)
+        SCHEMA inverse_empty_demo;
+          ENTITY owner;
+            name : STRING;
+            items : OPTIONAL LIST [0:?] OF item;
+          END_ENTITY;
+          ENTITY item;
+            label : STRING;
+          END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+      empty = parse_population(p21("#1=OWNER('n',$);\n#2=ITEM('l');"))
+      config = parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <entity select="item">
+            <inverse name="has" invert="owner.items" keep="true"/>
+          </entity>
+        </configuration>
+      XML
+      xml = emit(empty, empty_schema, config)
+      expect(xml).to include('<own:Owner id="id1">')
+      expect(xml).not_to include("<Items>")
+      expect(xml).to include('<own:Item id="id2">')
+    end
+  end
+
+  describe "kept declared INVERSE attributes (10.2.11/10.3.5/9.3.1.3)" do
+    let(:schema) do
+      parse_express(<<~EXPRESS)
+        SCHEMA kept_inverse_demo;
+          ENTITY owner;
+            name : STRING;
+            items : LIST [0:?] OF item;
+          END_ENTITY;
+          ENTITY item;
+            label : STRING;
+            INVERSE owners : SET [0:?] OF owner FOR items;
+            one : owner FOR items;
+          END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+    end
+    let(:population) do
+      parse_population(
+        p21("#1=OWNER('n',(#2,#3));\n#2=ITEM('a');\n#3=ITEM('b');"),
+      )
+    end
+
+    it "encodes a declared INVERSE selected by keep=true by reference (9.3.1.3)" do
+      config = parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <entity select="item">
+            <inverse select="owners" keep="true"/>
+          </entity>
+        </configuration>
+      XML
+      xml = emit(population, schema, config)
+      expect(xml).to include("<Owners")
+      expect(xml).to include('<own:Owner ref="id1" xsi:nil="true"')
+      expect(xml.scan('<own:Owner ref="id1" xsi:nil="true"').length).to eq(2)
+      expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
+    end
+
+    it "encodes kept INVERSE attributes under keep-all=inverse (10.2.12)" do
+      config = parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <option keep-all="inverse"/>
+        </configuration>
+      XML
+      xml = emit(population, schema, config)
+      expect(xml).to include("<Owners")
+      expect(xml).to include("<One>")
+      expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
+    end
+
+    it "honours the inverse directive name on a selected INVERSE (10.3.5)" do
+      config = parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <entity select="item">
+            <inverse select="owners" keep="true" name="holders"/>
+          </entity>
+        </configuration>
+      XML
+      xml = emit(population, schema, config)
+      expect(xml).to include("<Holders")
+      expect(xml).not_to include("<Owners")
+      expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
+    end
+  end
+
+  describe "new=true entity types in uos (10.3.3.2/9.3)" do
+    let(:schema) do
+      parse_express(<<~EXPRESS)
+        SCHEMA new_entity_demo;
+          ENTITY role;
+            name : STRING;
+            code : INTEGER;
+          END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+    end
+    let(:config) do
+      parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <entity select="role" new="true" name="NewRole" map="Role">
+            <attribute new="true" name="label"/>
+            <attribute select="name"/>
+          </entity>
+        </configuration>
+      XML
+    end
+    let(:population) do
+      parse_population(
+        p21("#1=NEWROLE('x','Ronald');\n#2=ROLE('y',7);"),
+      )
+    end
+
+    it "emits the new entity instance element without replacing the base entity (10.3.3.2)" do
+      xml = emit(population, schema, config)
+      expect(xml).to include('<own:NewRole id="id1">')
+      expect(xml).to include("<label>x</label>")
+      expect(xml).to include("<Name>Ronald</Name>")
+      expect(xml).to include('<own:Role id="id2">')
+      expect(xml).to include("<Name>y</Name>")
+      expect(xml).to include("<Code>7</Code>")
+    end
+
+    it "round-trips the new entity's configured attribute list (10.3.3.2)" do
+      xml = emit(population, schema, config)
+      parsed = parse(xml, schema, config)
+      expect(canonical(parsed)).to eq(canonical(population))
+      expect(parsed.instances["#1"].keyword).to eq("NEWROLE")
+      expect(parsed.instances["#1"].params).to eq(["x", "Ronald"])
+    end
+  end
+
+  describe "ragged nested LIST aggregates (10.2.9/9.8.5.3/9.8.5.4)" do
+    let(:schema) do
+      parse_express(<<~EXPRESS)
+        SCHEMA ragged_demo;
+          ENTITY box;
+            m : LIST [1:?] OF LIST [1:?] OF REAL;
+          END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+    end
+    let(:config) do
+      parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <entity select="box" name="Crate"/>
+        </configuration>
+      XML
+    end
+
+    it "uses 9.8.5.3 positions and maximum arraySize for a non-rectangular value" do
+      population = parse_population(
+        p21("#1=BOX(((1.0,2.0),(3.0,4.0,5.0)));"),
+      )
+      xml = emit(population, schema, config)
+      expect(xml).to include('<M arraySize="2 3">')
+      expect(xml).to include('<exp:double-wrapper pos="1 1">1.0</exp:double-wrapper>')
+      expect(xml).to include('<exp:double-wrapper pos="2 3">5.0</exp:double-wrapper>')
+      expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
+    end
+
+    it "keeps the 9.8.5.4 serialized-array form for rectangular values" do
+      population = parse_population(
+        p21("#1=BOX(((1.0,2.0),(3.0,4.0)));"),
+      )
+      xml = emit(population, schema, config)
+      expect(xml).to include('<M arraySize="2 2">')
+      expect(xml).not_to include("pos=")
+      expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
+    end
+  end
+
+  describe "ref and implementation in uos (10.2.19/10.2.21)" do
+    let(:schema) do
+      parse_express(<<~EXPRESS)
+        SCHEMA ref_demo;
+          TYPE code = STRING;
+          END_TYPE;
+          ENTITY role;
+            name : STRING;
+            c : code;
+          END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+    end
+    let(:population) do
+      parse_population(p21("#1=ROLE('Ronald','abc');"))
+    end
+
+    it "emits an element ref accessor under the referenced QName (10.2.19)" do
+      config = parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <schema>
+            <namespace alias="urn:ext" prefix="ext"/>
+          </schema>
+          <entity select="role">
+            <attribute select="name" ref="ext:foo"/>
+          </entity>
+        </configuration>
+      XML
+      xml = emit(population, schema, config)
+      expect(xml).to include('xmlns:ext="urn:ext"')
+      expect(xml).to include("<ext:foo>Ronald</ext:foo>")
+      expect(xml).not_to include("<Name>")
+      expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
+    end
+
+    it "emits an attribute ref accessor as a referenced XML attribute (10.2.19/9.4.2)" do
+      config = parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <schema>
+            <namespace alias="urn:ext" prefix="ext"/>
+          </schema>
+          <entity select="role">
+            <attribute select="c" exp-attribute="attribute-content"
+                       ref="ext:bar"/>
+          </entity>
+        </configuration>
+      XML
+      xml = emit(population, schema, config)
+      expect(xml).to include('xmlns:ext="urn:ext"')
+      expect(xml).to include('ext:bar="abc"')
+      expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
+    end
+
+    it "keeps the nominal 9.4 encoding for an attribute implementation (10.2.21)" do
+      config = parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <entity select="role">
+            <attribute select="c" implementation="&lt;xs:simpleType&gt;&lt;xs:restriction base=&quot;xs:integer&quot;/&gt;&lt;/xs:simpleType&gt;"/>
+          </entity>
+        </configuration>
+      XML
+      xml = emit(population, schema, config)
+      expect(xml).to include("<C>abc</C>")
+      expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
+    end
+
+    it "keeps the 9.3.1.1 attribute encoding for an entity implementation (10.2.21)" do
+      config = parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <entity select="role" implementation="&lt;xs:complexType name=&quot;Role&quot;&gt;&lt;xs:simpleContent&gt;&lt;xs:extension base=&quot;xs:string&quot;/&gt;&lt;/xs:simpleContent&gt;&lt;/xs:complexType&gt;"/>
+        </configuration>
+      XML
+      xml = emit(population, schema, config)
+      expect(xml).to include("<Name>Ronald</Name>")
+      expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
+    end
+  end
+
+  describe "attribute redeclarations in configured uos (8.6.2.4)" do
+    let(:schema) do
+      parse_express(<<~EXPRESS)
+        SCHEMA redecl_uos_demo;
+          TYPE code = STRING;
+          END_TYPE;
+          ENTITY base_e;
+            a : STRING;
+            b : INTEGER;
+          END_ENTITY;
+          ENTITY redecl_sub SUBTYPE OF (base_e);
+            SELF\\base_e.a : code;
+          END_ENTITY;
+          ENTITY rename_sub SUBTYPE OF (base_e);
+            SELF\\base_e.b RENAMED b2 : INTEGER;
+          END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+    end
+    let(:population) do
+      parse_population(
+        p21("#1=REDECL_SUB('x',5);\n#2=RENAME_SUB('y',6);"),
+      )
+    end
+
+    it "maps the redeclared attribute into its inherited slot (8.5.4.1/8.6.2.4)" do
+      config = parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <option naming-convention="camel-case"/>
+        </configuration>
+      XML
+      xml = emit(population, schema, config)
+      expect(xml).to include('<own:RedeclSub id="id1">')
+      expect(xml).to include("<A>x</A>")
+      expect(xml).to include("<B>5</B>")
+      expect(xml).to include('<own:RenameSub id="id2">')
+      expect(xml).to include("<B2>6</B2>")
       expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
     end
   end
 
   describe "map=xs:year" do
-    it "accepts xs:year for INTEGER and keeps the integer lexical encoding (10.2.13.2)" do
+    it "accepts xs:year for INTEGER and keeps the 9.5.3 integer lexical encoding (10.2.13.2, 9.5)" do
       schema = parse_express(<<~EXPRESS)
         SCHEMA year_demo;
           ENTITY thing;
@@ -634,6 +949,27 @@ RSpec.describe Expressir::P28::ConfiguredUos do
       XML
       xml = emit(population, schema, config)
       expect(xml).to include("<Year>2026</Year>")
+      expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
+    end
+
+    it "keeps the optional-hyphen integer form for negative years (9.5.3)" do
+      schema = parse_express(<<~EXPRESS)
+        SCHEMA year_neg_demo;
+          ENTITY thing;
+            year : INTEGER;
+          END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+      population = parse_population(p21("#1=THING(-5);"))
+      config = parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <entity select="thing">
+            <attribute select="year" map="xs:year"/>
+          </entity>
+        </configuration>
+      XML
+      xml = emit(population, schema, config)
+      expect(xml).to include("<Year>-5</Year>")
       expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
     end
   end

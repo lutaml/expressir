@@ -566,6 +566,123 @@ RSpec.describe Expressir::P28::Xsd do
     end
   end
 
+  describe "inheritance mapping with attribute redeclarations (8.5.4/8.6.2.4)" do
+    let(:schema) do
+      parse_express(<<~EXPRESS)
+        SCHEMA redecl_xsd;
+          TYPE code = STRING;
+          END_TYPE;
+          ENTITY base_e;
+            a : STRING;
+            b : INTEGER;
+          END_ENTITY;
+          ENTITY redecl_sub SUBTYPE OF (base_e);
+            SELF\\base_e.a : code;
+          END_ENTITY;
+          ENTITY add_sub SUBTYPE OF (base_e);
+            SELF\\base_e.a : code;
+            c : REAL;
+          END_ENTITY;
+          ENTITY rename_sub SUBTYPE OF (base_e);
+            SELF\\base_e.b RENAMED b2 : INTEGER;
+          END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+    end
+
+    def class_one_config
+      parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <option inheritance="true"/>
+        </configuration>
+      XML
+    end
+
+    def class_two_config
+      parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <option inheritance="true" generate-keys="true"/>
+        </configuration>
+      XML
+    end
+
+    it "ignores redeclared attributes in class 1 and extends the supertype (8.5.4 exception)" do
+      derived = derive(schema, class_one_config)
+      expect(derived).to match(
+        %r{<xs:complexType name="Redecl_sub">\s*<xs:complexContent>\s*<xs:extension base="p:Base_e">\s*<xs:sequence></xs:sequence>},
+      )
+      expect(derived).to match(
+        %r{<xs:complexType name="Add_sub">\s*<xs:complexContent>\s*<xs:extension base="p:Base_e">\s*<xs:sequence>\s*<xs:element name="C" type="xs:double">},
+      )
+      expect(derived).to match(
+        %r{<xs:complexType name="Rename_sub">\s*<xs:complexContent>\s*<xs:extension base="p:Base_e">\s*<xs:sequence></xs:sequence>},
+      )
+      expect(derived).not_to include('name="B2"')
+      expect(derived).to include(
+        '<xs:element name="Redecl_sub" type="p:Redecl_sub" substitutionGroup="p:Base_e" nillable="true" block="extension restriction">',
+      )
+    end
+
+    it "derives the 8.5.4.3 restriction type for redeclarations only in class 2" do
+      derived = derive(schema, class_two_config)
+      expect(derived).to match(
+        %r{<xs:complexType name="Redecl_sub">\s*<xs:complexContent>\s*<xs:restriction base="p:Base_e">\s*<xs:sequence>\s*<xs:element name="A" type="p:Code"></xs:element>\s*<xs:element name="B" type="xs:integer"></xs:element>\s*</xs:sequence>\s*</xs:restriction>},
+      )
+      expect(derived).not_to include('name="Redecl_sub-temp"')
+      expect(derived).to include(
+        '<xs:element name="Redecl_sub" type="p:Redecl_sub" substitutionGroup="p:Base_e" nillable="true" block="extension restriction">',
+      )
+    end
+
+    it "derives the 8.5.4.4 intermediate -temp restriction and extension for redeclarations plus additional attributes" do
+      derived = derive(schema, class_two_config)
+      expect(derived).to match(
+        %r{<xs:complexType name="Add_sub-temp" abstract="true">\s*<xs:complexContent>\s*<xs:restriction base="p:Base_e">\s*<xs:sequence>\s*<xs:element name="A" type="p:Code"></xs:element>\s*<xs:element name="B" type="xs:integer"></xs:element>\s*</xs:sequence>\s*</xs:restriction>},
+      )
+      expect(derived).to match(
+        %r{<xs:complexType name="Add_sub">\s*<xs:complexContent>\s*<xs:extension base="p:Add_sub-temp">\s*<xs:sequence>\s*<xs:element name="C" type="xs:double"></xs:element>\s*</xs:sequence>},
+      )
+      expect(derived).to include(
+        '<xs:element name="Add_sub" type="p:Add_sub" substitutionGroup="p:Base_e" nillable="true" block="extension restriction">',
+      )
+    end
+
+    it "omits the renamed supertype attribute from the restriction and adds the renamed accessor by extension (8.5.4.4)" do
+      derived = derive(schema, class_two_config)
+      expect(derived).to match(
+        %r{<xs:complexType name="Rename_sub-temp" abstract="true">\s*<xs:complexContent>\s*<xs:restriction base="p:Base_e">\s*<xs:sequence>\s*<xs:element name="A" type="xs:string"></xs:element>\s*</xs:sequence>},
+      )
+      expect(derived).to match(
+        %r{<xs:complexType name="Rename_sub">\s*<xs:complexContent>\s*<xs:extension base="p:Rename_sub-temp">\s*<xs:sequence>\s*<xs:element name="B2" type="xs:integer"></xs:element>\s*</xs:sequence>},
+      )
+      expect(derived).to include(
+        '<xs:element name="Rename_sub" type="p:Rename_sub" substitutionGroup="p:Base_e" nillable="true" block="extension restriction">',
+      )
+    end
+
+    it "nests the restriction sequence particles with the extension levels (8.5.4.3 NOTE)" do
+      chain_schema = parse_express(<<~EXPRESS)
+        SCHEMA redecl_chain_xsd;
+          TYPE code = STRING;
+          END_TYPE;
+          ENTITY base_e;
+            a : STRING;
+          END_ENTITY;
+          ENTITY mid_e SUBTYPE OF (base_e);
+            m : INTEGER;
+          END_ENTITY;
+          ENTITY leaf_e SUBTYPE OF (mid_e);
+            SELF\\base_e.a : code;
+          END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+      derived = derive(chain_schema, class_two_config)
+      expect(derived).to match(
+        %r{<xs:complexType name="Leaf_e">\s*<xs:complexContent>\s*<xs:restriction base="p:Mid_e">\s*<xs:sequence>\s*<xs:sequence>\s*<xs:element name="A" type="p:Code"></xs:element>\s*</xs:sequence>\s*<xs:sequence>\s*<xs:element name="M" type="xs:integer"></xs:element>\s*</xs:sequence>\s*</xs:sequence>},
+      )
+    end
+  end
+
   describe "generate-keys (10.2.23/8.4.6/8.5.9)" do
     let(:schema) do
       parse_express(<<~EXPRESS)

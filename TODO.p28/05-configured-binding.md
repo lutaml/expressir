@@ -110,22 +110,53 @@ parsed and validated:
 - nested aggregates (8.2.2.4/9.8.5): `flatten="false"` sequence of
   rows, default `flatten="true"` serialized array with `arraySize`;
   `aggregate-content` (10.2.4), `aggregate` element `name`, `content`,
-  `tagless`, `use-id` and `flatten` (10.3.6);
+  `tagless`, `use-id` and `flatten` (10.3.6); non-rectangular (ragged)
+  values under `flatten="true"` use the 9.8.5.3 multi-dimensional
+  representation: `arraySize` carries the maximum dimension sizes and
+  each deepest-value instance element carries the `pos` indices of its
+  position (9.8.5.3 deprecated ragged-`LIST` rule; 9.8.5.4 forbids
+  ragged rows by requiring equal `LIST` row sizes);
 - `synthetic` entity types (10.3.3.1/8.5.4.5): complexType over the
   union of accessors and the synthetic instance element; `new="true"`
   entity types (10.3.3.2): a new complexType and instance element
-  without replacing the base entity;
+  without replacing the base entity, and in uos a context-schema
+  instance element named by the `name` option whose population record
+  keyword is the new entity name and whose parameter list is the
+  configured `attribute` list (9.3);
 - `inverse` (10.3.5/8.6.2/9.3.1.3): kept declared INVERSE attributes
   (select/keep/keep-all), `invert` creates a new explicit attribute on
   the associated entity with minOccurs/maxOccurs, and the inverted
   explicit attribute is by-reference only and honours the inverse
-  `keep`;
-- `implementation` (10.2.21) and `ref` (10.2.19): verbatim XML Schema
-  type definitions and `xs:attribute`/`xs:element` refs;
+  `keep` (omitted altogether when its related set is empty, 9.3.1.3
+  NOTE). In uos the values of kept declared INVERSE attributes and of
+  invert-created attributes are derived from the population's explicit
+  relationships and encoded by-reference; the reader reconstructs an
+  omitted inverted explicit attribute from the encoded inverse values
+  (an inverted explicit aggregate is rebuilt as a set in
+  associated-instance order, per the 9.3.1.3 NOTE that it is
+  effectively `SET [0:?] OF`);
+- `ref` (10.2.19) and `implementation` (10.2.21): verbatim XML Schema
+  type definitions and `xs:attribute`/`xs:element` refs; in uos an
+  attribute/inverse `ref` replaces the accessor QName (XML attribute
+  form when `attribute-content` applies, element form otherwise) and
+  encodes the value by its nominal EXPRESS type (entity values
+  double-tag by reference, other values attribute-tag), with the
+  configuration's schema namespace declarations on the uos root;
+  attribute `implementation` keeps the nominal 9.4/9.5 encoding;
 - `inheritance="true"` (10.2.15/8.5.4): single-supertype extension
   chains with `xs:sequence`, supertype substitution groups and
-  redeclaration-free structures; multiple supertypes and redeclarations
-  fall back to the inheritance-free mapping;
+  inherited slot order; multiple supertypes fall back to the
+  inheritance-free mapping. Attribute redeclarations (8.5.4/8.6.2.4):
+  class 1 (default; `generate-keys="false"`, 4.2) ignores redeclared
+  attributes and derives the 8.5.4.2 extension; class 2
+  (`generate-keys="true"`) derives the 8.5.4.3 restriction type
+  (identifier = entity XML name, per the 8.5.4.3 form and example; the
+  bullet's `-temp` suffix conflicts with both and is treated as the
+  8.5.4.4 intermediate-type convention) for redeclarations-only and the
+  8.5.4.4 intermediate `-temp` restriction plus extension for
+  redeclarations with additional attributes or renamed redeclarations;
+  restriction particles nest to match the extension chain, and
+  redeclared accessor attributes are respecified;
 - `generate-keys="true"` (10.2.23/8.4.6/8.5.9/8.6.3.1/8.6.4.4):
   entity and defined-type `xs:key` definitions, `-allKey`/
   `-subtypesKey` and accessor/instance `xs:keyref` constraints;
@@ -146,32 +177,38 @@ no-tag-simple example shape).
 The remaining residuals are registered as divergence D-04 in
 `docs/_guides/compat/interchange.adoc`:
 
-- `map="xs:year"` encoding (10.2.13.2): the directive is accepted and
-  the derived XSD emits `xs:year` (8.2.1.3), but the standard defines
-  no clause 9 encoding for it and `xs:year` is not an XML Schema
-  built-in datatype, so the uos writer/reader keep the INTEGER lexical
-  encoding (9.5.3).
-- `inverse`-created attributes in uos: the new explicit attribute of
-  `invert` and kept declared INVERSE attributes are derived in the
-  configured XSD, but the Part 21 population model carries explicit
-  attributes only (its record slots come from the EXPRESS explicit
-  attribute order); inverse values are not part of the population, so
-  the clause 9.3.1.3 instance encoding of those attribute values has
-  no population source. The inverted explicit attribute side
-  (content=`ref`, `keep`) is applied in uos.
-- `new="true"` entity types in uos: the new data type exists only in
-  the context schema and has no EXPRESS keyword/instance in a Part 21
-  population; its XSD definition is derived.
-- `implementation`/`ref` in uos: these are XML-Schema-level directives
-  (10.2.19/10.2.21) whose instance representation is user-defined or
-  external; XSD derivation applies them, no clause 9 encoding exists.
-- `flatten="true"` over non-rectangular LIST aggregates (10.2.9):
-  affected aggregate structures should be rectangular; the
-  serialized-array form (9.8.5.4) carries `arraySize` only and cannot
-  recover ragged row boundaries.
-- `inheritance="true"` with attribute redeclarations (8.5.4.3/8.5.4.4):
-  the derivation falls back to the inheritance-free mapping; restriction
-  structures with redeclarations are not generated.
+- `map="xs:year"` lexical encoding (10.2.13.2): the directive is
+  accepted and the derived XSD emits `xs:year` (8.2.1.3), and the
+  10.2.13.2 NOTE states that choosing `year` also affects the
+  encoding. The standard's only encoding hook (9.5 preamble: "the value
+  shall be represented as specified in bibliography_11 for the XML
+  data type specified by the map directive") points at XML Schema Part
+  2 (bibliography_11), which defines no `year` datatype, and clause 9
+  defines no lexical form for `xs:year`; 9.5.3 covers values mapped to
+  `long` or the other XML Schema subtypes of `integer`, which
+  `xs:year` is not. The uos writer/reader keep the 9.5.3 integer
+  lexical encoding (optional hyphen followed by digits); the value
+  validates only against a schema that declares an `xs:year` type
+  accepting that form. Negative years keep the integer minus sign
+  (not an ISO 8601 expanded-year form).
+- `implementation` (10.2.21): the directive replaces the entity's
+  complexType or the accessor's XML Schema data type with an arbitrary
+  user-supplied XML Schema construct. Clause 9 encodes values by their
+  nominal EXPRESS type through the 8.6 mapping that `implementation`
+  replaces, so no instance encoding is derivable from the
+  configuration. The uos writer keeps the nominal encoding
+  (9.3.1.1 explicit attributes for an entity implementation, 9.4/9.5
+  for an attribute implementation); validity against the user type is
+  the user's responsibility (10.2.21 NOTE).
+- `ref` external declaration content model (10.2.19): the referenced
+  element/attribute declaration lives in an associated namespace
+  outside the derived schema, so its content model is external. The
+  uos faces apply the `ref` accessor form (XML attribute when
+  `attribute-content` applies, element otherwise) with the configured
+  schema namespace prefixes on the uos root and encode the value by its
+  nominal EXPRESS type (entity values double-tag by reference, other
+  values attribute-tag per 9.4); documents validate only when the
+  referenced declaration accepts that representation.
 - `containerObject` `implementation` (10.3.7.3): the implementation
   value is inserted verbatim as the replacement complexType and the
   context uos complexType extends it, adding the root-element choice;
@@ -180,11 +217,17 @@ The remaining residuals are registered as divergence D-04 in
 
 The following directives were previously listed here and are now
 applied (pinned in `spec/expressir/p28/configured_uos_residuals_spec.rb`
-and `xsd_configured_residuals_spec.rb`): `no-tag`, `inverse`,
-`synthetic`/`new` entity types, `tag-source`/`tag-values`,
-nested-aggregate `flatten`/`aggregate-content`, `aggregate` element
-configuration, `implementation`, `ref`, `generate-keys` key/keyref
-constraints, `inheritance` mapping derivation, `type-tag` on
+and `xsd_configured_residuals_spec.rb`): `no-tag`, `inverse` (including
+uos values of kept declared INVERSE attributes and invert-created
+attributes, 9.3.1.3), `synthetic`/`new` entity types (including uos
+instances of `new="true"` entity types, 10.3.3.2),
+`tag-source`/`tag-values`, nested-aggregate
+`flatten`/`aggregate-content` (including ragged `flatten="true"` values
+via the 9.8.5.3 multi-dimensional representation), `aggregate` element
+configuration, `ref` and attribute `implementation` in uos,
+`generate-keys` key/keyref constraints, `inheritance` mapping
+derivation (including 8.5.4.3/8.5.4.4 attribute redeclarations in
+class 2 and the class-1 redeclaration exception), `type-tag` on
 non-entity data types, `double-tag` on aggregates, `content="ref"` on
 non-entity values, `attribute-content` on sequence-of-elements
 aggregates, schema `namespace` aliases, schema `include`,
@@ -199,7 +242,7 @@ aggregates, schema `namespace` aliases, schema `include`,
 - Default binding writer/reader and XSD specs stay byte-identical for
   inactive configurations.
 
-## Status: done (#1006); D-04 residuals applied (#1032)
+## Status: done (#1006); D-04 residuals applied (#1032, #1049)
 
 - `Expressir::P28::Configuration`
   (`lib/expressir/p28/configuration.rb`): full clause 10 parse,

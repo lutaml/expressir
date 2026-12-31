@@ -35,8 +35,10 @@ module Expressir
     # elements, no-tag accessor expansion, type-tag on named non-entity
     # data types, nested aggregate forms, synthetic/new entity types,
     # inverse, implementation/ref, single-supertype inheritance
-    # mapping, generate-keys identity constraints and the schema/
-    # document directives; residuals are registered as D-04.
+    # mapping (including 8.5.4.3/8.5.4.4 attribute redeclarations in
+    # conformance class 2 and the class-1 redeclaration exception),
+    # generate-keys identity constraints and the schema/document
+    # directives; residuals are registered as D-04.
     #
     # v1 boundary, stated: constrained widths/precisions do not emit
     # facet restrictions; SELECT accessors map their declared members
@@ -329,8 +331,10 @@ module Expressir
               namespaces: fragment_namespaces(config, schema, prefix)
             )
           else
-            root.add_child(entity_type_node(doc, schema, prefix, entity,
-                                            inline_base, config))
+            nodes = entity_type_node(doc, schema, prefix, entity,
+                                     inline_base, config)
+            nodes = [nodes] unless nodes.is_a?(Array)
+            nodes.each { |type_node| root.add_child(type_node) }
           end
           root.add_child(entity_element_node(doc, schema, prefix, entity,
                                              inline_base, config))
@@ -859,12 +863,12 @@ module Expressir
       end
 
       # 10.2.15/8.5.4: the inheritance mapping applies to an entity when
-      # inheritance="true" and it has a single immediate supertype.
+      # inheritance="true" and it has at most one immediate supertype.
       def inheritance_applies?(entity, config)
         return false unless active_configuration(config)
         return false unless config.inheritance_for([entity.id])
 
-        immediate_supertypes(entity, entity.respond_to?(:schema) ? entity.schema : nil).length <= 1
+        immediate_supertype_ids(entity).length <= 1
       end
 
       def immediate_supertype_ids(entity)
@@ -1625,20 +1629,31 @@ module Expressir
 
       def configured_entity_type_node(doc, schema, prefix, entity, inline,
                                       config)
+        chain = inheritance_mapping_chain(schema, entity, config)
+        if chain.empty?
+          return configured_inheritance_free_entity_type_node(
+            doc, schema, prefix, entity, inline, config
+          )
+        end
+
+        configured_inheritance_entity_type_nodes(
+          doc, schema, prefix, entity, inline, config, chain
+        )
+      end
+
+      # 8.5.4.1: inheritance-free complexType (xs:all over the supertype
+      # closure), also used at a connection point whose immediate
+      # supertype is not inheritance-mapped (8.5.4).
+      def configured_inheritance_free_entity_type_node(doc, schema, prefix,
+                                                       entity, inline, config)
         node = doc.create_element("xs:complexType")
         node.set_attributes("name" => mapped(entity.id, config, :entity))
         node.set_attributes("abstract" => "true") if entity.abstract
         entity_ids = [entity.id] +
           Array(entity.supertype_closure).map(&:id)
-        inheritance_base = inheritance_mapping_base(schema, entity, config,
-                                                    prefix)
-        attribute_list = if inheritance_base
-                           direct_explicit_attributes(entity)
-                         else
-                           closure_attributes(entity)
-                         end
         specs = configured_entity_specs(doc, schema, prefix, entity, entity_ids,
-                                        attribute_list, inline, config)
+                                        closure_attributes(entity), inline,
+                                        config)
         specs.concat(
           configured_inverse_specs(doc, schema, prefix, entity, inline, config),
         )
@@ -1648,13 +1663,435 @@ module Expressir
         if simple
           configured_simple_content_body(doc, node, specs, simple)
         else
-          base = inheritance_base ||
-            entity_base_type_ref(entity, config, prefix, inline)
-          configured_complex_content_body(doc, prefix, node, specs, inline,
-                                          base: base,
-                                          sequence: !inheritance_base.nil?)
+          configured_complex_content_body(
+            doc, prefix, node, specs, inline,
+            base: entity_base_type_ref(entity, config, prefix, inline)
+          )
         end
         node
+      end
+
+      # 10.2.15/8.5.4: the ancestor chain (root first) of entities using
+      # the inheritance mapping; empty for the inheritance-free mapping
+      # (including a connection point whose immediate supertype does
+      # not use inheritance, 8.5.4).
+      def inheritance_mapping_chain(schema, entity, config)
+        return [] unless active_configuration(config)
+        return [] unless inheritance_applies?(entity, config)
+
+        ids = immediate_supertype_ids(entity)
+        return [entity] if ids.empty?
+        return [] if ids.length > 1
+
+        supertype = TypeInfo.find_entity(schema, ids.first)
+        return [] unless supertype
+
+        base = inheritance_mapping_chain(schema, supertype, config)
+        base.empty? ? [] : base + [entity]
+      end
+
+      # 4.2: conformance class 2 requires generate-keys="true"; the
+      # default (generate-keys="false") is class 1, where the 8.5.4
+      # exception ignores redeclared attributes.
+      def conformance_class2?(config)
+        active_configuration(config)&.generate_keys? == true
+      end
+
+      def configured_inheritance_entity_type_nodes(doc, schema, prefix, entity,
+                                                   inline, config, chain)
+        levels = []
+        chain[0...-1].each do |ancestor|
+          result = apply_entity_inheritance(levels, doc, schema, prefix,
+                                            ancestor, inline, config)
+          if result[:simple_content]
+            return configured_inheritance_free_entity_type_node(
+              doc, schema, prefix, entity, inline, config
+            )
+          end
+          levels = result[:levels]
+        end
+
+        result = apply_entity_inheritance(levels, doc, schema, prefix, entity,
+                                          inline, config)
+        if result[:simple_content]
+          return configured_inheritance_free_entity_type_node(
+            doc, schema, prefix, entity, inline, config
+          )
+        end
+
+        extension_specs = result[:extension_groups].flat_map { |g| g[:specs] }
+        case result[:kind]
+        when :extension
+          [build_extension_entity_type_node(
+            doc, schema, prefix, entity, inline, config, chain,
+            extension_specs
+          )]
+        when :restriction
+          restriction_entity_type_node(
+            doc, schema, prefix, entity, inline, config, chain,
+            result[:levels], result[:redeclared_groups]
+          )
+        when :restriction_extension
+          intermediate = doc.create_element("xs:complexType")
+          intermediate.set_attributes(
+            "name" => "#{mapped(entity.id, config, :entity)}-temp",
+            "abstract" => "true",
+          )
+          base = inheritance_supertype_ref(chain, config, prefix)
+          intermediate.add_child(
+            restriction_type_body(doc, result[:levels], base),
+          )
+          final_node = build_extension_entity_type_node(
+            doc, schema, prefix, entity, inline, config, chain,
+            extension_specs,
+            base_override: "#{prefix}:#{mapped(entity.id, config, :entity)}-temp"
+          )
+          [intermediate, final_node]
+        else
+          raise Expressir::Error,
+                "unknown inheritance derivation for '#{entity.id}'"
+        end
+      end
+
+      # 8.5.4.3: redeclarations-only type - a restriction of the
+      # supertype complexType containing all supertype accessor
+      # elements (unchanged and redeclared) and the redeclared
+      # accessor attributes. The restriction type carries the entity's
+      # identifier: the clause form and example name it "identifier"
+      # (the bullet's "-temp" suffix conflicts with both and is the
+      # 8.5.4.4 intermediate-type convention).
+      # rubocop:disable-next Metrics/ParameterLists
+      def restriction_entity_type_node(doc, _schema, prefix, entity, _inline,
+                                       config, chain, levels,
+                                       redeclared_groups)
+        node = doc.create_element("xs:complexType")
+        attrs = { "name" => mapped(entity.id, config, :entity) }
+        attrs["abstract"] = "true" if entity.abstract
+        node.set_attributes(attrs)
+        validate_configured_spec_names!(
+          redeclared_groups.flat_map { |g| g[:specs] }, entity
+        )
+        apply_facet(node, config.facet_for(entity.id))
+        base = inheritance_supertype_ref(chain, config, prefix)
+        node.add_child(restriction_type_body(doc, levels, base))
+        [node]
+      end
+
+      # rubocop:disable-next Metrics/ParameterLists
+      def build_extension_entity_type_node(doc, _schema, prefix, entity, inline,
+                                           config, chain, specs,
+                                           base_override: nil)
+        node = doc.create_element("xs:complexType")
+        attrs = { "name" => mapped(entity.id, config, :entity) }
+        attrs["abstract"] = "true" if entity.abstract
+        node.set_attributes(attrs)
+        validate_configured_spec_names!(specs, entity)
+        apply_facet(node, config.facet_for(entity.id))
+        base = base_override || inheritance_base_ref(chain, entity, config,
+                                                     prefix, inline)
+        configured_complex_content_body(doc, prefix, node, specs, inline,
+                                        base: base, sequence: true)
+        node
+      end
+
+      def inheritance_base_ref(chain, entity, config, prefix, inline)
+        if chain.length >= 2
+          supertype = chain[-2]
+          return "#{prefix}:#{mapped(supertype.id, config, :entity)}"
+        end
+
+        entity_base_type_ref(entity, config, prefix, inline)
+      end
+
+      def inheritance_supertype_ref(chain, config, prefix)
+        supertype = chain[-2]
+        "#{prefix}:#{mapped(supertype.id, config, :entity)}"
+      end
+
+      # 8.5.4.2/8.5.4.3/8.5.4.4 and the 8.5.4 class-1 exception: the
+      # levels contributed by one chain entity.
+      def apply_entity_inheritance(levels, doc, schema, prefix, entity,
+                                   inline, config)
+        data = inheritance_entity_entries(doc, schema, prefix, entity, inline,
+                                          config)
+        derivation = inheritance_derivation_case(data, config)
+        if derivation[:kind] == :extension
+          groups = extension_groups_for(doc, schema, prefix, entity, data,
+                                        derivation[:additional], inline, config)
+          return {
+            levels: levels + [{ entity: entity, groups: groups }],
+            kind: :extension,
+            extension_groups: groups,
+            redeclared_groups: [],
+            simple_content: groups.flat_map { |g| g[:specs] }
+                .any? { |spec| spec[:mode] == :simple_content },
+          }
+        end
+
+        substituted, redeclared_groups, orphans =
+          substitute_redeclared_groups(
+            levels, doc, schema, prefix, entity, data,
+            derivation[:redeclared], inline, config
+          )
+        removed = remove_renamed_groups(substituted, derivation[:renamed])
+        extension_entries = derivation[:renamed] +
+          derivation[:additional] + orphans
+        has_inverse = !data[:inverse_specs].empty?
+        pure_restriction = derivation[:kind] == :restriction &&
+          extension_entries.empty? && !has_inverse
+        if pure_restriction
+          specs = redeclared_groups.flat_map { |g| g[:specs] }
+          return {
+            levels: removed,
+            kind: :restriction,
+            extension_groups: [],
+            redeclared_groups: redeclared_groups,
+            simple_content: specs.any? { |s| s[:mode] == :simple_content },
+          }
+        end
+
+        groups = extension_groups_for(doc, schema, prefix, entity, data,
+                                      extension_entries, inline, config)
+        specs = groups.flat_map { |g| g[:specs] } +
+          redeclared_groups.flat_map { |g| g[:specs] }
+        {
+          levels: removed,
+          kind: :restriction_extension,
+          extension_groups: groups,
+          redeclared_groups: redeclared_groups,
+          simple_content: specs.any? { |s| s[:mode] == :simple_content },
+        }
+      end
+
+      def inheritance_entity_entries(doc, schema, prefix, entity, inline,
+                                     config)
+        entity_ids = [entity.id] +
+          Array(entity.supertype_closure).map(&:id)
+        tag_source = config.tag_source_for(entity.id)
+        entries = direct_explicit_attributes(entity).map do |attribute|
+          redeclaration = redeclaration_info(entity, attribute)
+          declaring = declaring_entity_for(entity, attribute)
+          declaring_id = declaring ? declaring.id : entity.id
+          mapped = config.attribute_kept?(
+            attribute_id: attribute.id, entity_ids: entity_ids,
+          ) && config.inverted_attribute_kept?(declaring_id, attribute.id)
+          {
+            attribute: attribute,
+            redeclaration: redeclaration,
+            mapped: mapped,
+            tag_source: tag_source&.casecmp?(attribute.id.to_s),
+          }
+        end
+        {
+          entity: entity,
+          entity_ids: entity_ids,
+          entries: entries,
+          inverse_specs: configured_inverse_specs(
+            doc, schema, prefix, entity, inline, config
+          ),
+        }
+      end
+
+      def inheritance_derivation_case(data, config)
+        entries = data[:entries]
+        mapped_redeclared = entries.select do |entry|
+          entry[:mapped] && entry[:redeclaration]
+        end
+        mapped_additional = entries.select do |entry|
+          entry[:mapped] && entry[:redeclaration].nil?
+        end
+        if mapped_redeclared.empty? || !conformance_class2?(config)
+          return {
+            kind: :extension,
+            additional: mapped_additional,
+            redeclared: [],
+            renamed: [],
+          }
+        end
+
+        renamed, same = mapped_redeclared.partition do |entry|
+          entry[:redeclaration][:renamed]
+        end
+        has_extra = mapped_additional.any? ||
+          !data[:inverse_specs].empty?
+        if !has_extra && renamed.empty?
+          { kind: :restriction, additional: [], redeclared: same,
+            renamed: [] }
+        else
+          { kind: :restriction_extension, additional: mapped_additional,
+            redeclared: same, renamed: renamed }
+        end
+      end
+
+      def extension_groups_for(doc, schema, prefix, entity, data, entries,
+                               inline, config)
+        groups = entries.filter_map do |entry|
+          inheritance_attribute_group(doc, schema, prefix, entity,
+                                      data[:entity_ids], entry, inline, config)
+        end
+        unless data[:inverse_specs].empty?
+          groups << {
+            attribute: nil,
+            owning_entity: entity,
+            specs: data[:inverse_specs],
+            redeclared: false,
+          }
+        end
+        groups
+      end
+
+      def inheritance_attribute_group(doc, schema, prefix, entity, entity_ids,
+                                      entry, inline, config)
+        attribute = entry[:attribute]
+        info = TypeInfo.resolve(schema, attribute.type)
+        declaring = declaring_entity_for(entity, attribute)
+        declaring_id = declaring ? declaring.id : entity.id
+        forced_content = if config.inversion_for(declaring_id, attribute.id)
+                           "ref"
+                         end
+        exp_attribute = config.exp_attribute_for(
+          type_kind: info.entity? ? :entity : :other,
+          entity_ids: entity_ids, attribute_id: attribute.id
+        )
+        representation = applied_representation(exp_attribute, info, config)
+        specs = []
+        if representation == "no-tag"
+          expanded = expand_no_tag_specs(doc, schema, prefix, entity,
+                                         attribute, info, inline, config)
+          if expanded
+            specs.concat(expanded)
+            representation = nil
+          else
+            representation = default_representation(info)
+          end
+        end
+        if representation
+          spec = configured_accessor_spec(
+            doc, schema, prefix, attribute, entity_ids, inline, config,
+            forced_content: forced_content,
+            forced_representation: representation,
+            tag_source: entry[:tag_source]
+          )
+          specs << spec if spec
+        end
+        return nil if specs.empty?
+
+        {
+          attribute: attribute,
+          owning_entity: entity,
+          specs: specs,
+          redeclared: false,
+        }
+      end
+
+      # rubocop:disable-next Metrics/ParameterLists
+      def substitute_redeclared_groups(levels, doc, schema, prefix, entity,
+                                       data, redeclared_entries, inline, config)
+        copied = levels.map do |level|
+          { entity: level[:entity], groups: level[:groups].dup }
+        end
+        replaced = []
+        orphans = []
+        redeclared_entries.each do |entry|
+          original_id = entry[:redeclaration][:original_id]
+          group = inheritance_attribute_group(
+            doc, schema, prefix, entity, data[:entity_ids], entry, inline,
+            config
+          )
+          next unless group
+
+          group[:redeclared] = true
+          slot = find_group_slot(copied, original_id)
+          if slot
+            level_index, group_index = slot
+            copied[level_index][:groups][group_index] = group
+            replaced << group
+          else
+            orphans << entry
+          end
+        end
+        [copied, replaced, orphans]
+      end
+
+      def find_group_slot(levels, attribute_id)
+        key = attribute_id&.safe_downcase
+        return nil unless key
+
+        levels.each_with_index do |level, level_index|
+          group_index = level[:groups].find_index do |group|
+            group[:attribute] &&
+              group[:attribute].id&.safe_downcase == key
+          end
+          return [level_index, group_index] if group_index
+        end
+        nil
+      end
+
+      def remove_renamed_groups(levels, renamed_entries)
+        original_ids = renamed_entries.filter_map do |entry|
+          entry[:redeclaration][:original_id]&.safe_downcase
+        end
+        return levels if original_ids.empty?
+
+        levels.map do |level|
+          groups = level[:groups].reject do |group|
+            group[:attribute] &&
+              original_ids.include?(group[:attribute].id&.safe_downcase)
+          end
+          { entity: level[:entity], groups: groups }
+        end
+      end
+
+      def restriction_type_body(doc, levels, base_ref)
+        content = doc.create_element("xs:complexContent")
+        restriction = doc.create_element("xs:restriction")
+        restriction.set_attributes("base" => base_ref)
+        model = effective_model_node(doc, levels, levels.length - 1)
+        restriction.add_child(model) if model
+        redeclared_attribute_specs(levels).each do |spec|
+          restriction.add_child(spec[:node])
+        end
+        content.add_child(restriction)
+        content
+      end
+
+      def redeclared_attribute_specs(levels)
+        levels.flat_map do |level|
+          level[:groups].select { |group| group[:redeclared] }.flat_map do |group|
+            group[:specs].select { |spec| spec[:mode] == :attribute }
+          end
+        end
+      end
+
+      # The supertype's effective content particle structure: one
+      # sequence per extension level, nested as XML Schema extension
+      # nests them (8.5.4.3/8.5.4.4 NOTE).
+      def effective_model_node(doc, levels, index)
+        return nil if index.negative?
+
+        own = level_particle(doc, levels[index])
+        return own if index.zero?
+
+        previous = effective_model_node(doc, levels, index - 1)
+        return own if previous.nil?
+        return previous if own.nil?
+
+        sequence = doc.create_element("xs:sequence")
+        sequence.add_child(previous)
+        sequence.add_child(own)
+        sequence
+      end
+
+      def level_particle(doc, level)
+        specs = level[:groups].flat_map { |group| group[:specs] }
+        elements = specs.select do |spec|
+          ELEMENT_SPEC_MODES.include?(spec[:mode])
+        end
+        return nil if elements.empty? && !specs.empty?
+
+        sequence = doc.create_element("xs:sequence")
+        elements.each { |spec| sequence.add_child(spec[:node]) }
+        sequence
       end
 
       # 10.5.1/8.6: accessor specs for an entity's attributes, expanding
@@ -1802,32 +2239,15 @@ module Expressir
         end
       end
 
-      # 10.2.15/8.5.4: the inheritance mapping applies when
-      # inheritance="true" and the entity has a single immediate
-      # supertype, with no redeclarations (redeclarations fall back to
-      # the inheritance-free mapping here).
+      # 10.2.15/8.5.4: the XML type of the inheritance-mapped
+      # supertype; nil for a root entity or a connection point. The
+      # supertype element is also the substitution-group head and the
+      # restriction/extension base.
       def inheritance_mapping_base(schema, entity, config, prefix)
-        return nil unless active_configuration(config)
-        return nil unless inheritance_applies?(entity, config)
+        chain = inheritance_mapping_chain(schema, entity, config)
+        return nil if chain.length < 2
 
-        ids = immediate_supertype_ids(entity)
-        return nil unless ids.length <= 1
-
-        direct = direct_explicit_attributes(entity)
-        closure_keys = Array(entity.supertype_closure).flat_map do |supertype|
-          direct_explicit_attributes(supertype).map { |a| a.id&.safe_downcase }
-        end
-        return nil if direct.any? do |attribute|
-          closure_keys.include?(attribute.id&.safe_downcase)
-        end
-
-        return nil if ids.empty?
-
-        supertype = TypeInfo.find_entity(schema, ids.first)
-        return nil unless supertype
-        return nil unless inheritance_applies?(supertype, config)
-
-        "#{prefix}:#{mapped(supertype.id, config, :entity)}"
+        "#{prefix}:#{mapped(chain[-2].id, config, :entity)}"
       end
 
       def configured_complex_content_body(doc, prefix, node, specs, inline,
@@ -2514,7 +2934,7 @@ module Expressir
         )
         if active
           node.set_attributes("nillable" => "true")
-          if inheritance_mapping_base(schema, entity, config, prefix)
+          if inheritance_applies?(entity, config)
             node.set_attributes("block" => "extension restriction")
           end
         end
@@ -2969,16 +3389,109 @@ module Expressir
         keyref
       end
 
+      # Explicit attributes of the supertype closure plus the entity's
+      # own, in clause 7 slot order; a redeclaration occupies the
+      # inherited slot (8.5.4.1/8.6.2.4).
       def closure_attributes(entity)
-        (entity.supertype_closure.to_a + [entity])
-          .flat_map { |decl| Array(decl.attributes) }
-          .select { |attr| attr.instance_of?(Model::Declarations::Attribute) }
-          .reject do |attr|
-            attr.respond_to?(:kind) &&
-              [Model::Declarations::Attribute::DERIVED,
-               Model::Declarations::Attribute::INVERSE].include?(attr.kind)
+        entries = []
+        index = {}
+        (entity.supertype_closure.to_a + [entity]).each do |decl|
+          Array(decl.attributes).each do |attr|
+            next unless attr.instance_of?(Model::Declarations::Attribute)
+
+            key = attr.id&.safe_downcase
+            original = redeclaration_original_id(attr)
+            if original && index.key?(original)
+              position = index.delete(original)
+              index[key] = position if key
+              entries[position] = attr
+            elsif key && index.key?(key)
+              entries[index[key]] = attr
+            else
+              index[key] = entries.length if key
+              entries << attr
+            end
           end
-          .uniq { |attr| attr.id&.safe_downcase }
+        end
+        entries
+      end
+
+      # The original attribute identifier named by a redeclaration
+      # (SELF\ENTITY.attr / RENAMED); nil for a plain declaration.
+      def redeclaration_original_id(attribute)
+        reference = attribute.respond_to?(:supertype_attribute) &&
+          attribute.supertype_attribute
+        return nil unless reference
+
+        if reference.respond_to?(:attribute)
+          nested = reference.attribute
+          return nested.id if nested.respond_to?(:id)
+        end
+
+        reference.respond_to?(:id) ? reference.id : nil
+      end
+
+      # 8.5.4/8.6.2.4: a redeclared attribute (SELF\ENTITY.attr or a
+      # same-named attribute in the entity declaration) and whether the
+      # redeclaration renames the supertype attribute.
+      def redeclaration_info(entity, attribute)
+        original_id = redeclaration_original_id(attribute)
+        original_attribute = if original_id
+                               find_inherited_attribute(entity, original_id,
+                                                        attribute)
+                             else
+                               find_inherited_attribute(entity, attribute.id,
+                                                        nil)
+                             end
+        return nil unless original_attribute
+
+        {
+          original_id: original_attribute.id,
+          original_attribute: original_attribute,
+          renamed: !!(attribute.id &&
+            !attribute.id.casecmp?(original_attribute.id.to_s)),
+        }
+      end
+
+      def find_inherited_attribute(entity, attribute_id, redeclaration)
+        return nil unless attribute_id
+
+        key = attribute_id.safe_downcase
+        supertypes = Array(entity.supertype_closure)
+        qualified = if redeclaration
+                      redeclaration_supertype_id(redeclaration)
+                    end
+        ordered = if qualified
+                    named = supertypes.find do |supertype|
+                      supertype.id&.safe_downcase == qualified.safe_downcase
+                    end
+                    if named
+                      [named] + supertypes.reject { |s| s.equal?(named) }
+                    else
+                      supertypes
+                    end
+                  else
+                    supertypes
+                  end
+        ordered.each do |supertype|
+          hit = Array(supertype.attributes).find do |attr|
+            attr.instance_of?(Model::Declarations::Attribute) &&
+              attr.id&.safe_downcase == key
+          end
+          return hit if hit
+        end
+        nil
+      end
+
+      def redeclaration_supertype_id(attribute)
+        reference = attribute.supertype_attribute
+        return nil unless reference
+
+        group = reference.respond_to?(:ref) ? reference.ref : nil
+        return nil unless group.respond_to?(:entity) &&
+          group.entity.respond_to?(:id)
+
+        group.entity.id
       end
 
       # 7.2/7.3 kind resolution over the type face.

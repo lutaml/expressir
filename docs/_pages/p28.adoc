@@ -58,16 +58,22 @@ back = Expressir::P28::Uos.parse(xml, schema, configuration: config)
 The configured faces cover naming-convention and renames, map, keep,
 use, notation, facet, schema/uosElement/uosEntity/rootEntity/
 containerObject/additionalObject options, namespace aliases and schema
-includes, implementation and ref, single-supertype inheritance
-mapping, generate-keys identity constraints, the clause 8.6 accessor
-representations (attribute-content including sequence-of-elements
-aggregates, attribute-tag, double-tag including aggregates, type-tag
-on entity and named non-entity data types, no-tag, no-tag-simple),
+includes, implementation and ref (including the uos ref accessor QName
+and nominal value encoding), single-supertype inheritance mapping
+including attribute redeclarations (8.5.4.3/8.5.4.4 in conformance
+class 2, the 8.5.4 class-1 redeclaration exception), generate-keys
+identity constraints, the clause 8.6 accessor representations
+(attribute-content including sequence-of-elements aggregates,
+attribute-tag, double-tag including aggregates, type-tag on entity and
+named non-entity data types, no-tag, no-tag-simple),
 tag-source/tag-values element naming, content/use-id/exp-type,
-nested-aggregate flatten/aggregate-content and aggregate element
-configuration, synthetic/new entity types, the explicit-attribute side
-of inverse, and the tagless list/sequence aggregate forms. Residuals
-and their boundaries are registered as divergence D-04.
+nested-aggregate flatten/aggregate-content (ragged flatten=true values
+in the 9.8.5.3 multi-dimensional form) and aggregate element
+configuration, synthetic/new entity types including new entity
+instances in uos, the inverted explicit attribute, kept INVERSE and
+invert-created inverse attribute encodings (9.3.1.3), and the tagless
+list/sequence aggregate forms. Residuals and their boundaries are
+registered as divergence D-04.
 
 === CLI
 

@@ -123,8 +123,10 @@ module Expressir
         @slots[entity] ||= Environment.new(schema: @schema).slots_for(entity)
       end
 
-      # 9.4 global rules: the FOR entities are bound, in the rule's
-      # scope, to the aggregates of all their instances.
+      # 9.4/9.6 global rules: the FOR entities are bound, in the rule's
+      # scope, to the aggregates of all their instances; the rule's
+      # CONSTANT declarations are visible through the algorithm scope
+      # (9.4, 10.3.3).
       def global_findings
         Array(@schema.rules).flat_map do |rule|
           env = global_environment(rule)
@@ -148,7 +150,8 @@ module Expressir
       end
 
       def global_environment(rule)
-        env = Environment.new(schema: @schema, population: @population)
+        env = Environment.new(schema: @schema, population: @population,
+                              algorithms: [rule])
         bound = 0
         Array(rule.applies_to).each do |reference|
           name = reference.respond_to?(:id) ? reference.id : nil

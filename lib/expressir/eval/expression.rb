@@ -56,6 +56,9 @@ module Expressir
         value = env.lookup(node.id)
         return value unless value.nil?
 
+        constant = env.constant(node.id)
+        return constant unless constant.nil?
+
         key = node.id.to_s.upcase
         return V::INDETERMINATE if key == "?"
         return BUILTIN_CONSTANTS[key] if BUILTIN_CONSTANTS.key?(key)
@@ -189,6 +192,8 @@ module Expressir
 
       # Evaluator values back to the plain Ruby shape a Part 21 record
       # stores (used when an assignment writes an entity attribute).
+      # A simple value's declaration identity is not Part 21 content:
+      # it is re-applied from the attribute declaration on read.
       def to_p21_value(value)
         case value
         when V::INDETERMINATE then :unset
@@ -198,6 +203,7 @@ module Expressir
         when V::Logical then Expressir::P21::Enumeration.new(logical_item(value))
         when V::Aggregate
           value.elements.map { |element| to_p21_value(element) }
+        when V::Simple then to_p21_value(value.value)
         else value
         end
       end
@@ -316,8 +322,13 @@ module Expressir
           apply_aggregate_type(value, :bag, type_node, schema, head, resolver)
         when Model::DataTypes::Aggregate
           apply_general_aggregate_type(value, type_node, schema, resolver)
+        when Model::DataTypes::Integer, Model::DataTypes::Real,
+             Model::DataTypes::Number, Model::DataTypes::String
+          attach_simple_type(value, head, simple_kind(type_node))
+        when Model::DataTypes::Binary
+          attach_binary_type(value, head)
         when Model::DataTypes::Boolean, Model::DataTypes::Logical
-          coerce_logical(value)
+          coerce_logical(value, head)
         when Model::DataTypes::Enumeration
           attach_declared_enumeration(value, head)
         when Model::DataTypes::Select
@@ -325,6 +336,64 @@ module Expressir
         else
           value
         end
+      end
+
+      # 15.25: simple values carry their declared type. A named defined
+      # type over a simple type supplies declaration identity; a declared
+      # simple type also records its own simple kind when it differs
+      # from the value's kind (assignment compatibility widens INTEGER
+      # to REAL/NUMBER, 12.11). Plain simple declarations matching the
+      # value kind leave the Ruby native untouched.
+      def simple_kind(node)
+        case node
+        when Model::DataTypes::Integer then :integer
+        when Model::DataTypes::Real then :real
+        when Model::DataTypes::Number then :number
+        when Model::DataTypes::String then :string
+        end
+      end
+
+      def simple_value_kind(value)
+        case value
+        when Integer then :integer
+        when Float then :real
+        when String then :string
+        end
+      end
+
+      # Assignment compatibility of the value's simple kind with the
+      # declared simple kind (12.11): INTEGER is compatible with REAL
+      # and NUMBER, REAL with NUMBER.
+      def simple_accepts?(declared_kind, value_kind)
+        return false if declared_kind.nil? || value_kind.nil?
+        return true if declared_kind == value_kind
+        return true if value_kind == :integer && %i[real number].include?(declared_kind)
+        return true if value_kind == :real && declared_kind == :number
+
+        false
+      end
+
+      def attach_simple_type(value, declaration, declared_kind)
+        raw = V.unwrap(value)
+        runtime = simple_value_kind(raw)
+        return value unless runtime
+
+        leaf = nil
+        if simple_accepts?(declared_kind, runtime) && declared_kind != runtime
+          leaf = declared_kind
+        end
+        if declaration.nil? && leaf.nil?
+          return value.is_a?(V::Simple) ? raw : value
+        end
+
+        V::Simple.of(raw, declaration, leaf)
+      end
+
+      def attach_binary_type(value, declaration)
+        return value unless value.is_a?(V::Binary)
+        return value if declaration.nil? && value.declared_type.nil?
+
+        V::Binary.new(bits: value.bits, declared_type: declaration)
       end
 
       def resolver_for_schema(schema, fallback)
@@ -366,6 +435,25 @@ module Expressir
 
           V::Aggregate.of(value.kind, value.elements,
                           bounds: value.bounds, declared_type: head)
+        else
+          attach_select_simple(value, head)
+        end
+      end
+
+      # A simple value selected by a SELECT type carries the SELECT
+      # declaration; TYPEOF expands the members actually instantiated
+      # by the value (15.25).
+      def attach_select_simple(value, declaration)
+        return value if declaration.nil?
+
+        raw = V.unwrap(value)
+        case raw
+        when Integer, Float, String
+          V::Simple.of(raw, declaration, nil)
+        when V::Binary
+          V::Binary.new(bits: raw.bits, declared_type: declaration)
+        when V::Logical
+          V::Logical.new(value: raw.value, declared_type: declaration)
         else value
         end
       end
@@ -392,15 +480,113 @@ module Expressir
 
       # 8.1.5/8.1.4 logical literals use .T./.F./.U., which the Part 21
       # reader produces as enumeration-like tokens; map them when the
-      # declared attribute type is BOOLEAN or LOGICAL.
-      def coerce_logical(value)
-        return value unless value.is_a?(V::Enumeration)
+      # declared attribute type is BOOLEAN or LOGICAL. A named type
+      # over BOOLEAN/LOGICAL carries its declaration identity (15.25).
+      def coerce_logical(value, declaration = nil)
+        logical = if value.is_a?(V::Logical)
+                    value
+                  elsif value.is_a?(V::Enumeration)
+                    logical_from_item(value)
+                  end
+        return value unless logical.is_a?(V::Logical)
+        return logical if declaration.nil? && logical.declared_type.nil?
 
+        V::Logical.new(value: logical.value, declared_type: declaration)
+      end
+
+      def logical_from_item(value)
         case value.item.to_s.upcase
         when "T" then V::Logical.true_value
         when "F" then V::Logical.false_value
         when "U" then V::Logical.unknown
         else value
+        end
+      end
+
+      # ---- declared type of a target expression (13.2/13.3) ----
+
+      # The declared type node behind an alias target expression
+      # (`general_ref {qualifier}`, 13.2), so the implicitly declared
+      # alias variable is appropriately typed (it re-applies its bounds
+      # and named-type identity when assigned). Returns
+      # [type_node, schema], or nil when the target has no declared
+      # type node available.
+      def declared_type_of(node, env)
+        case node
+        when Model::References::SimpleReference
+          simple_declared_type(node, env)
+        when Model::References::AttributeReference
+          attribute_declared_type(node, env)
+        when Model::References::IndexReference
+          index_declared_type(node, env)
+        end
+      end
+
+      def simple_declared_type(node, env)
+        type = env.declared_type(node.id)
+        return nil unless type
+
+        [type, TypeResolver.schema_of(type) || env.schema]
+      end
+
+      def attribute_declared_type(node, env)
+        owner = evaluate(node.ref, env)
+        return nil unless owner.is_a?(V::Instance)
+
+        record = owner.record
+        record = simple_record_of(record, node.attribute&.id, env) if
+          record.is_a?(Expressir::P21::ComplexRecord)
+        return nil unless record
+
+        entity = env.entity_for_keyword(record.keyword)
+        return nil unless entity
+
+        attribute = env.attribute_for(entity, node.attribute&.id)
+        return nil unless attribute&.type
+
+        schema = attribute_schema(attribute, entity, env)
+        [attribute.type, TypeResolver.schema_of(attribute.type) || schema]
+      end
+
+      def index_declared_type(node, env)
+        base = declared_type_of(node.ref, env)
+        return nil unless base
+
+        element_type = aggregate_element_type(base[0], base[1])
+        return nil unless element_type
+
+        schema = TypeResolver.schema_of(element_type) ||
+          TypeResolver.schema_of(base[0]) || base[1]
+        [element_type, schema]
+      end
+
+      # The element base type of an aggregate type node: follows
+      # defined-type chains (8.3.1) to the aggregation data type.
+      def aggregate_element_type(type_node, schema, seen = [])
+        current = type_node
+        resolver = TypeResolver.new(schema)
+        loop do
+          return nil if current.nil? || seen.include?(current.object_id)
+
+          seen += [current.object_id]
+          case current
+          when Model::DataTypes::Array, Model::DataTypes::List,
+               Model::DataTypes::Set, Model::DataTypes::Bag,
+               Model::DataTypes::Aggregate
+            return current.base_type
+          when Model::References::SimpleReference
+            resolved = resolver.resolve(current.id)
+            unless resolved&.declaration.is_a?(Model::Declarations::Type)
+              return nil
+            end
+
+            declaration = resolved.declaration
+            owner = TypeResolver.schema_of(declaration) || schema
+            resolver = TypeResolver.new(owner) unless owner.equal?(resolver.schema)
+            current = declaration.underlying_type
+          else
+            return nil
+          end
         end
       end
 
@@ -424,7 +610,7 @@ module Expressir
       def bound_integer(node, schema)
         return nil if node.nil?
 
-        value = evaluate(node, Environment.new(schema: schema))
+        value = V.unwrap(evaluate(node, Environment.new(schema: schema)))
         value.is_a?(Integer) ? value : nil
       rescue Error
         nil
@@ -432,10 +618,11 @@ module Expressir
 
       def evaluate_index(node, env)
         base = evaluate(node.ref, env)
-        index1 = evaluate(node.index1, env)
-        index2 = node.index2 ? evaluate(node.index2, env) : nil
+        index1 = V.unwrap(evaluate(node.index1, env))
+        index2 = node.index2 ? V.unwrap(evaluate(node.index2, env)) : nil
         return V::INDETERMINATE if indeterminate?(base, index1, index2)
 
+        base = V.unwrap(base)
         case base
         when String then string_slice(base, index1, index2)
         when V::Binary then V::Binary.new(bits: string_slice(base.bits, index1, index2))
@@ -452,6 +639,7 @@ module Expressir
       # otherwise indeterminate is returned. ARRAY indices run from the
       # declared lower index (12.6.1, 8.2.1).
       def aggregate_element(aggregate, index)
+        index = V.unwrap(index)
         unless index.is_a?(Integer)
           raise Error, "aggregate index shall be an integer (12.6.1)"
         end
@@ -558,10 +746,14 @@ module Expressir
       # ---- arithmetic (12.1) ----
 
       def numeric_pair?(left, right)
+        left = V.unwrap(left)
+        right = V.unwrap(right)
         left.is_a?(Numeric) && right.is_a?(Numeric)
       end
 
       def string_pair?(left, right)
+        left = V.unwrap(left)
+        right = V.unwrap(right)
         left.is_a?(String) && right.is_a?(String)
       end
 
@@ -579,17 +771,19 @@ module Expressir
       end
 
       def truncate(value)
+        value = V.unwrap(value)
         value.is_a?(Integer) ? value : to_number!(value).to_f.truncate
       end
 
       def to_number!(value)
+        value = V.unwrap(value)
         return value if value.is_a?(Numeric)
 
         raise Error, "expected a numeric operand, got #{describe(value)}"
       end
 
       def integer?(value)
-        value.is_a?(Integer)
+        V.unwrap(value).is_a?(Integer)
       end
 
       def both_integer?(left, right)
@@ -598,7 +792,7 @@ module Expressir
 
       def evaluate_addition(left, right)
         return arithmetic(left, right, :+) if numeric_pair?(left, right)
-        return left + right if string_pair?(left, right)
+        return V.unwrap(left) + V.unwrap(right) if string_pair?(left, right)
         return V::Binary.new(bits: left.bits + right.bits) if binary_pair?(left, right)
         return union(left, right) if left.is_a?(V::Aggregate) || right.is_a?(V::Aggregate)
 
@@ -725,6 +919,8 @@ module Expressir
       # logical (false < unknown < true), enumeration (item name;
       # declaration position is the caller's refinement).
       def order(left, right)
+        left = V.unwrap(left)
+        right = V.unwrap(right)
         return left <=> right if left.is_a?(Numeric) && right.is_a?(Numeric)
         return left <=> right if left.is_a?(String) && right.is_a?(String)
         return left.bits <=> right.bits if left.is_a?(V::Binary) && right.is_a?(V::Binary)
@@ -749,6 +945,8 @@ module Expressir
       # ---- LIKE (12.2.5, table 11) ----
 
       def like_match?(target, pattern)
+        target = V.unwrap(target)
+        pattern = V.unwrap(pattern)
         unless target.is_a?(String) && pattern.is_a?(String)
           raise Error, "like requires string operands (12.2.5)"
         end
@@ -892,6 +1090,8 @@ module Expressir
       end
 
       def values_equal?(one, other)
+        one = V.unwrap(one)
+        other = V.unwrap(other)
         return true if one.equal?(other)
         return false if one.class != other.class
 
@@ -913,6 +1113,8 @@ module Expressir
       end
 
       def describe(value)
+        return describe(value.value) if value.is_a?(V::Simple)
+
         case value
         when V::Logical then "LOGICAL"
         when V::Enumeration then "ENUMERATION"

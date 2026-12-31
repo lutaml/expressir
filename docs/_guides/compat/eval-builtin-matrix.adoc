@@ -44,7 +44,7 @@ Non-standard extensions are listed separately.
 | `SIZEOF` | 15.22 | implemented | declared element count (ARRAY) / actual element count |
 | `SQRT` | 15.23 | implemented |  |
 | `TAN` | 15.24 | implemented | odd multiples of pi/2 yield indeterminate |
-| `TYPEOF` | 15.25 | implemented | simple/aggregate, entity closure + SELECT membership, defined-type chains, extensible enumerations, USE/REFERENCE interface names |
+| `TYPEOF` | 15.25 | implemented | simple (incl. defined-type chains over simple types), aggregate, entity closure + SELECT membership, extensible enumerations, USE/REFERENCE interface names |
 | `USEDIN` | 15.26 | implemented | role filter SCHEMA.ENTITY.ATTRIBUTE (interface-chained); empty R reports every usage |
 | `VALUE` | 15.27 | implemented | 7.5.3 literal grammar; non-literals yield ? |
 | `VALUE_IN` | 15.28 | implemented | unknown on an indeterminate element |

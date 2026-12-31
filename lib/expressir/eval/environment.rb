@@ -8,20 +8,33 @@ module Expressir
     # instance-aware builtins. Each frame also remembers the declared
     # type node of its local variables (9.5.4), so assignments re-apply
     # declared aggregate bounds and named-type identity.
+    #
+    # Constants (9.4) live in the scope of the function, procedure,
+    # rule or schema in which they are declared (10.3.3). They are
+    # resolved lazily on first reference so interdependent declarations
+    # need not appear in evaluation order; a cycle is an error (9.4).
     class Environment
-      attr_reader :schema, :population
+      # Shared constant-resolution state across the environments derived
+      # from one evaluation root: resolved values keyed by declaration
+      # identity, and the declarations currently being initialized for
+      # acyclic-dependency detection.
+      ConstantState = Struct.new(:resolved, :resolving, keyword_init: true)
 
-      def initialize(schema:, population: nil, frames: [{}], declared: nil)
+      attr_reader :schema, :population, :algorithms
+
+      def initialize(schema:, population: nil, frames: [{}], declared: nil,
+                     algorithms: [], constant_state: nil)
         @schema = schema
         @population = population
         @frames = frames
         @declared = declared || Array.new(frames.length) { {} }
+        @algorithms = algorithms
+        @constant_state = constant_state ||
+          ConstantState.new(resolved: {}, resolving: {})
       end
 
       def push(frame)
-        Environment.new(schema: @schema, population: @population,
-                        frames: @frames + [frame],
-                        declared: @declared + [{}])
+        derived(frames: @frames + [frame], declared: @declared + [{}])
       end
 
       def define(name, value, type: nil)
@@ -30,13 +43,12 @@ module Expressir
         frame[key] = value
         declared = @declared.dup
         declared[-1] = declared.last.merge(key => type)
-        Environment.new(schema: @schema, population: @population,
-                        frames: @frames[0..-2] + [frame], declared: declared)
+        derived(frames: @frames[0..-2] + [frame], declared: declared)
       end
 
       # Assignment updates the innermost frame that already binds the
       # name (an outer-scope variable is modified, not shadowed), or
-      # the innermost frame when the name is not yet bound (13.2).
+      # the innermost frame when the name is not yet bound (13.3).
       def assign(name, value, type: nil)
         key = name.safe_downcase
         index = @frames.rindex { |frame| frame.key?(key) } ||
@@ -50,16 +62,27 @@ module Expressir
           declared[index] = declared[index].merge(key => type)
         end
         Environment.new(schema: @schema, population: @population,
-                        frames: frames, declared: declared)
+                        frames: frames, declared: declared,
+                        algorithms: @algorithms,
+                        constant_state: @constant_state)
       end
 
       # Drops the innermost scope frame (leaving a nested procedure's
-      # body while keeping its modifications of outer-scope variables).
+      # body or an alias block while keeping modifications of
+      # outer-scope variables).
       def drop_frame
         return self if @frames.length <= 1
 
-        Environment.new(schema: @schema, population: @population,
-                        frames: @frames[0..-2], declared: @declared[0..-2])
+        derived(frames: @frames[0..-2], declared: @declared[0..-2])
+      end
+
+      # The environment of an enclosing algorithm nested inside the
+      # current scope: its declarations (constants) are visible inside
+      # and shadow the outer algorithm's.
+      def with_algorithm(declaration)
+        return self if declaration.nil? || @algorithms.include?(declaration)
+
+        derived(algorithms: [declaration] + @algorithms)
       end
 
       # The declared type node (9.5.4) a local variable was bound with.
@@ -81,6 +104,18 @@ module Expressir
 
       def bound?(name)
         !lookup(name).nil? || @frames.any? { |f| f.key?(name.safe_downcase) }
+      end
+
+      # Resolves a constant identifier (9.4): algorithm-scoped
+      # declarations of the enclosing function/procedure/rule
+      # (innermost first, 10.2), then the schema's own CONSTANT
+      # declarations, then constants visible through REFERENCE
+      # interfaces (11.2). Returns nil when +name+ names no constant.
+      def constant(name)
+        key = name.to_s.safe_downcase
+        algorithm_constant(key) ||
+          schema_constant(key) ||
+          interface_constant(name)
       end
 
       def interpreter
@@ -147,6 +182,76 @@ module Expressir
       end
 
       private
+
+      def derived(frames: @frames, declared: @declared,
+                  algorithms: @algorithms)
+        Environment.new(schema: @schema, population: @population,
+                        frames: frames, declared: declared,
+                        algorithms: algorithms,
+                        constant_state: @constant_state)
+      end
+
+      def algorithm_constant(key)
+        @algorithms.each do |algorithm|
+          next unless algorithm.respond_to?(:constants)
+
+          declaration = Array(algorithm.constants).find do |constant|
+            constant.id&.safe_downcase == key
+          end
+          return resolve_constant(declaration, self) if declaration
+        end
+        nil
+      end
+
+      def schema_constant(key)
+        declaration = Array(@schema&.constants).find do |constant|
+          constant.id&.safe_downcase == key
+        end
+        return nil unless declaration
+
+        owner = TypeResolver.schema_of(declaration) || @schema
+        resolve_constant(declaration, constant_environment(owner))
+      end
+
+      # Constants interfaced by REFERENCE (11.2; USE does not expose
+      # constants) resolve in their declaring schema's scope.
+      def interface_constant(name)
+        resolved = resolver.resolve(name)
+        declaration = resolved&.declaration
+        return nil unless declaration.is_a?(Model::Declarations::Constant)
+
+        owner = TypeResolver.schema_of(declaration) || @schema
+        resolve_constant(declaration, constant_environment(owner))
+      end
+
+      def constant_environment(owner)
+        Environment.new(schema: owner, population: @population,
+                        algorithms: [],
+                        constant_state: @constant_state)
+      end
+
+      def resolve_constant(declaration, env)
+        key = declaration.object_id
+        resolved = @constant_state.resolved
+        return resolved[key] if resolved.key?(key)
+        if @constant_state.resolving[key]
+          raise Error, "constant '#{declaration.id}' initialization is " \
+                       "cyclic (9.4)"
+        end
+
+        @constant_state.resolving[key] = true
+        begin
+          owner = TypeResolver.schema_of(declaration) || env.schema
+          value = Expression.evaluate(declaration.expression, env)
+          if declaration.type
+            value = Expression.apply_declared_type(value, declaration.type,
+                                                   owner)
+          end
+          resolved[key] = value
+        ensure
+          @constant_state.resolving.delete(key)
+        end
+      end
 
       def attribute_entries_for(entity)
         entries = []

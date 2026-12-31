@@ -1,0 +1,170 @@
+name: "Expressir Schema Check"
+description: "Run Expressir's semantic EXPRESS checks and emit SARIF 2.1.0 for GitHub code scanning"
+inputs:
+  paths:
+    description: "EXPRESS files, directories, or glob patterns to check (one per line or comma-separated)"
+    required: false
+    default: "."
+  dialect:
+    description: "ISO 10303-11 edition for dialect diagnostics: '1994' or '2004' (empty: no edition notes)"
+    required: false
+    default: ""
+  format:
+    description: "Report format: sarif, json, or text"
+    required: false
+    default: "sarif"
+  output:
+    description: "Path to write the report to"
+    required: false
+    default: "expressir.sarif"
+  version:
+    description: "Expressir gem version to install ('latest' installs the newest release)"
+    required: false
+    default: "latest"
+  fail-on-error:
+    description: "Fail the step when the check reports error-severity findings"
+    required: false
+    default: "true"
+outputs:
+  sarif:
+    description: "Path to the SARIF report (set when format is 'sarif')"
+    value: ${{ steps.check.outputs.sarif }}
+  report:
+    description: "Path to the generated report"
+    value: ${{ steps.check.outputs.report }}
+runs:
+  using: "composite"
+  steps:
+    - name: Install Expressir
+      shell: bash
+      env:
+        EXPRESSIR_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        if ! command -v gem >/dev/null 2>&1; then
+          echo "::error::gem not found; add ruby/setup-ruby@v1 before this action"
+          exit 1
+        fi
+        if [ -z "${EXPRESSIR_VERSION:-}" ] || [ "${EXPRESSIR_VERSION}" = "latest" ]; then
+          gem install expressir --no-document
+        else
+          gem install expressir --no-document --version "${EXPRESSIR_VERSION}"
+        fi
+    - name: Run Expressir check
+      id: check
+      shell: bash
+      env:
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_DIALECT: ${{ inputs.dialect }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_OUTPUT: ${{ inputs.output }}
+        INPUT_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+      run: |
+        set -euo pipefail
+        format="$(printf '%s' "${INPUT_FORMAT}" | tr '[:upper:]' '[:lower:]')"
+        case "${format}" in
+          sarif|json|text) ;;
+          *)
+            echo "::error::Unsupported format '${INPUT_FORMAT}' (expected sarif, json, or text)"
+            exit 2
+            ;;
+        esac
+
+        output_path="${INPUT_OUTPUT}"
+        if [ -z "${output_path}" ]; then
+          case "${format}" in
+            sarif) output_path="expressir.sarif" ;;
+            json) output_path="expressir.json" ;;
+            text) output_path="expressir.txt" ;;
+          esac
+        fi
+        out_dir="$(dirname "${output_path}")"
+        [ -d "${out_dir}" ] || mkdir -p "${out_dir}"
+
+        # Expand the paths input: one entry per line or comma-separated.
+        shopt -s globstar nullglob
+        files=()
+        while IFS= read -r entry; do
+          entry="$(printf '%s' "${entry}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          [ -z "${entry}" ] && continue
+          matches=( ${entry} )
+          if [ "${#matches[@]}" -eq 0 ]; then
+            echo "::error::No EXPRESS files matched '${entry}'"
+            exit 2
+          fi
+          files+=("${matches[@]}")
+        done < <(printf '%s\n' "${INPUT_PATHS}" | tr ',' '\n')
+
+        if [ "${#files[@]}" -eq 0 ]; then
+          echo "::error::No EXPRESS files to check"
+          exit 2
+        fi
+
+        cmd=(expressir validate check --format "${format}" --output "${output_path}")
+        if [ -n "${INPUT_DIALECT:-}" ]; then
+          cmd+=(--dialect "${INPUT_DIALECT}")
+        fi
+        cmd+=("${files[@]}")
+
+        set +e
+        "${cmd[@]}"
+        status=$?
+        set -e
+
+        {
+          echo "report=${output_path}"
+          if [ "${format}" = "sarif" ]; then
+            echo "sarif=${output_path}"
+          else
+            echo "sarif="
+          fi
+        } >> "${GITHUB_OUTPUT}"
+
+        if [ "${format}" = "sarif" ] && [ -s "${output_path}" ]; then
+          ruby -rjson - "${output_path}" <<'RUBY'
+          path = ARGV.first
+          document = JSON.parse(File.read(path))
+          results = document.dig("runs", 0, "results") || []
+          errors = results.count { |r| r["level"] == "error" }
+          warnings = results.count { |r| r["level"] == "warning" }
+          data = ->(s) { s.to_s.gsub("%", "%25").gsub("\r", "%0D").gsub("\n", "%0A") }
+          prop = ->(s) { data.call(s).gsub(":", "%3A").gsub(",", "%2C") }
+          lines = [
+            "### Expressir schema check",
+            "",
+            "#{errors} error(s), #{warnings} warning(s), #{results.size} finding(s) — `#{path}`",
+            "",
+          ]
+          results.first(20).each do |r|
+            location = r.dig("locations", 0, "physicalLocation") || {}
+            uri = location.dig("artifactLocation", "uri").to_s
+            region = location["region"] || {}
+            line = region["startLine"]
+            lines << "- `#{r['level']}` `#{r['ruleId']}` #{uri}#{line ? ":#{line}" : ''} — #{r.dig('message', 'text')}"
+          end
+          lines << "- …and #{results.size - 20} more finding(s)" if results.size > 20
+          summary = ENV["GITHUB_STEP_SUMMARY"]
+          File.open(summary, "a") { |f| f.puts(lines.join("\n")) } if summary
+          # Annotations fallback when code scanning upload is unavailable.
+          results.first(10).each do |r|
+            location = r.dig("locations", 0, "physicalLocation") || {}
+            region = location["region"] || {}
+            props = ["file=#{prop.call(location.dig('artifactLocation', 'uri'))}"]
+            props << "line=#{region['startLine']}" if region["startLine"]
+            props << "col=#{region['startColumn']}" if region["startColumn"]
+            props << "endLine=#{region['endLine']}" if region["endLine"]
+            props << "endColumn=#{region['endColumn']}" if region["endColumn"]
+            kind = case r["level"]
+                   when "error" then "error"
+                   when "warning" then "warning"
+                   else "notice"
+                   end
+            puts "::#{kind} #{props.join(',')}::#{data.call("#{r['ruleId']}: #{r.dig('message', 'text')}")}"
+          end
+        RUBY
+        fi
+
+        if [ "${status}" -ne 0 ] && [ "${INPUT_FAIL_ON_ERROR}" = "true" ]; then
+          exit "${status}"
+        fi
+        exit 0

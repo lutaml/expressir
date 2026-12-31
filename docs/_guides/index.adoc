@@ -33,6 +33,7 @@ Learn to use Expressir's command-line tools effectively.
 * link:../cli/benchmark-performance.html[Benchmarking Performance] - Measure and optimize
 * link:../cli/coverage-analysis.html[Coverage Analysis] - Check documentation coverage
 * link:../cli/managing-changes.html[Managing Changes] - Work with change files
+* link:../cli/github-actions.html[CI with GitHub Actions] - SARIF output and schema checks in CI
 
 ---
 

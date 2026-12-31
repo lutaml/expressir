@@ -136,6 +136,7 @@ RSpec.describe Expressir::P28::Uos do
     it "rejects an element that matches no entity" do
       xml = <<~XML
         <uos id="u" express="car_ownership"
+            xmlns:own="URN:my_company.com:iso_10303_28/Car_ownership"
             xmlns:exp="urn:iso:std:iso:10303:-28:ed-2:tech:XMLschema:common">
           <own:Blob id="id1"/>
         </uos>

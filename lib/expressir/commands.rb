@@ -33,6 +33,7 @@ module Expressir
     autoload :Receipt, "#{__dir__}/commands/receipt"
     autoload :Manifest, "#{__dir__}/commands/manifest"
     autoload :MappingValidate, "#{__dir__}/commands/mapping_validate"
+    autoload :Mcp, "#{__dir__}/commands/mcp"
     autoload :P28, "#{__dir__}/commands/p28"
     autoload :Xsd, "#{__dir__}/commands/xsd"
     autoload :ExportJsonSchema, "#{__dir__}/commands/export_json_schema"

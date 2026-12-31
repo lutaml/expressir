@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "digest"
 require "json"
 
 module Expressir
@@ -9,6 +10,12 @@ module Expressir
     # callers fall back to the pure-Ruby parser otherwise.
     #
     module Core
+      # The embedded grammar source shipped beside the library; its
+      # SHA-256 is the grammar identity the core compiled-set header
+      # records (expressir-rs `grammar_digest`).
+      GRAMMAR_ASSET = File.expand_path(
+        "../../../grammar-parg/express-grammar.parg", __dir__
+      )
       # EXPRESSIR_DISABLE_NATIVE=1 forces the pure-Ruby fallback lanes
       # even when the extension is present: the no-native lane is a
       # supported configuration (issue #623) — CI runs the suite on
@@ -34,6 +41,17 @@ module Expressir
             false
           end
         end
+      end
+
+      # The SHA-256 of the embedded EXPRESS grammar: the same identity
+      # the Rust core compiles into its artifacts. Prefers a native
+      # bind when the extension exposes one and hashes the shipped
+      # grammar asset otherwise; nil when neither is available.
+      def self.grammar_digest
+        return ::Expressir::Core.grammar_digest if bind?(:grammar_digest)
+        return nil unless File.file?(GRAMMAR_ASSET)
+
+        Digest::SHA256.hexdigest(File.binread(GRAMMAR_ASSET))
       end
 
       # Whether the EXTENSION carries a bind. Every wrapper below is

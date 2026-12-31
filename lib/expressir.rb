@@ -36,6 +36,7 @@ module Expressir
   autoload :P21, "#{__dir__}/expressir/p21"
   autoload :P28, "#{__dir__}/expressir/p28"
   autoload :Receipt, "#{__dir__}/expressir/receipt"
+  autoload :ValidationReceipt, "#{__dir__}/expressir/validation_receipt"
   autoload :Reference, "#{__dir__}/expressir/reference"
 
   # Error classes — autoload the same errors.rb file from each name.
@@ -53,6 +54,7 @@ module Expressir
   autoload :SchemaValidationError, "#{__dir__}/expressir/errors"
   autoload :ReferentialIntegrityError, "#{__dir__}/expressir/errors"
   autoload :NoValidSchemaPathsError, "#{__dir__}/expressir/errors"
+  autoload :ReceiptError, "#{__dir__}/expressir/errors"
   autoload :CommandError, "#{__dir__}/expressir/errors"
   autoload :PackageBuildError, "#{__dir__}/expressir/errors"
   autoload :PackageReadError, "#{__dir__}/expressir/errors"

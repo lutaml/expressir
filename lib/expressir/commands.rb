@@ -31,6 +31,8 @@ module Expressir
     autoload :Patch, "#{__dir__}/commands/patch"
     autoload :Population, "#{__dir__}/commands/population"
     autoload :Receipt, "#{__dir__}/commands/receipt"
+    autoload :ValidationReceipt, "#{__dir__}/commands/validation_receipt"
+    autoload :VerifyReceipt, "#{__dir__}/commands/verify_receipt"
     autoload :Manifest, "#{__dir__}/commands/manifest"
     autoload :MappingValidate, "#{__dir__}/commands/mapping_validate"
     autoload :P28, "#{__dir__}/commands/p28"

@@ -423,6 +423,8 @@ Commands:
   expressir validate load *PATH                # validate EXPRESS schema located at PATH
   expressir validate ascii PATH                # Validate EXPRESS files for ASCII-only content (excluding remarks)
   expressir validate check *PATHS              # eeng check-p11 semantic checks
+  expressir receipt PATH...                    # canonical JSON clause-cited validation receipt (or workspace manifest receipt)
+  expressir verify-receipt RECEIPT [FILES...]  # verify digest, file digests, findings, optional Ed25519 signature
   expressir coverage *PATH                     # List EXPRESS entities and check documentation coverage
   expressir version                            # Expressir Version
 ----
@@ -915,6 +917,45 @@ the SARIF surface for reproducible CI.
 See link:docs/_guides/cli/github-actions.adoc[CI with GitHub Actions]
 for the full guide, the SARIF document shape, and the annotations
 fallback when code scanning upload is unavailable.
+=== Clause-cited validation receipts
+
+The `receipt` command emits a deterministic, portable canonical-JSON
+validation receipt for one or more EXPRESS files: engine and grammar
+digests, the dialect, the SHA-256 and byte size of each input, the
+clause-cited checker findings with source locations, summary counts, a
+`receipt_digest` over the canonical receipt, and an optional Ed25519
+signature. Identical inputs with `--no-timestamp` produce byte-identical
+receipts.
+
+`verify-receipt` verifies a receipt offline: it recomputes the digest,
+hashes the current files, re-runs the checker and compares the findings,
+and verifies the signature when present. It exits 0 only on a full
+match and 1 on any tamper, content change, missing file, or signature
+failure.
+
+[source, sh]
+----
+# Deterministic receipt on stdout (or -o receipt.json)
+expressir receipt --no-timestamp schema.exp
+
+# Record a dialect and sign with an Ed25519 private key PEM
+expressir receipt --no-timestamp --dialect 10303-11:2004 \
+  --sign private.pem -o receipt.json schema.exp
+
+# Verify digest, files, findings, and signature (public or private key PEM)
+expressir verify-receipt --verify-signature --key public.pem receipt.json
+
+# Current paths can override recorded paths
+expressir verify-receipt receipt.json /build/schema.exp
+
+# Workspace manifests still produce the unified manifest receipt
+expressir receipt workspace.yml
+----
+
+See the
+link:docs/_guides/cli/validation-receipts.adoc[validation receipts guide]
+for the receipt schema, canonicalization rules, signing keys, and the
+Ruby API (`Expressir::ValidationReceipt`).
 
 === Validate ASCII content
 

@@ -327,17 +327,20 @@ RSpec.describe Expressir::P28::Xsd do
     expect(derived).to include('<xs:complexType name="Organization">')
   end
 
-  it "leaves residual no-tag directives without effect (D-04)" do
+  it "derives no-tag attributes as the associated entity's accessors (8.6.6)" do
     config = parse_config(<<~XML)
       <configuration xmlns="urn:iso10303-28:ex" id="c1">
         <entity select="shipment" name="Consignment">
+          <attribute select="name" name="Title"/>
           <attribute select="mover" exp-attribute="no-tag"/>
         </entity>
       </configuration>
     XML
     derived = derive(schema, config)
+    expect(derived).not_to include('name="Mover"')
+    expect(derived).to include('<xs:element name="Title" type="xs:string">')
     expect(derived).to match(
-      %r{<xs:element name="Mover">\s*<xs:complexType>\s*<xs:sequence>\s*<xs:element ref="[^"]+:Person" minOccurs="0">},
+      %r{<xs:complexType name="Consignment">.*<xs:element name="Name" type="xs:string">.*</xs:complexType>}m,
     )
   end
 end

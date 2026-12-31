@@ -67,7 +67,7 @@ RSpec.describe Expressir::P28::Configuration do
       <configuration xmlns="urn:iso10303-28:ex" id="c1">
         <option naming-convention="initial-upper" inheritance="false"
                 entity-attribute="double-tag" concrete-attribute="attribute-tag"
-                tagless="unspecified" generate-keys="true"/>
+                tagless="unspecified" generate-keys="false"/>
         <schema elementFormDefault="unqualified"
                 attributeFormDefault="unqualified"
                 embed-schema-items="false"/>
@@ -242,7 +242,7 @@ RSpec.describe Expressir::P28::Configuration do
     # the widget's entity reference follows the rename
     expect(derived).to include(%(ref="vd:Crate"))
     # the accessor's enumeration type reference follows the rename
-    expect(derived).to include(%(type="Hue"))
+    expect(derived).to include(%(type="vd:Hue"))
   end
 
   it "matches a qualified attribute select through the declaring entity" do
@@ -658,6 +658,64 @@ RSpec.describe Expressir::P28::Configuration do
       XML
       expect { raw["c1"].resolve_includes(raw) }
         .to raise_error(Expressir::UsageError, /by-reference/)
+    end
+  end
+
+  describe "residual directive validation and defaults" do
+    it "defaults generate-keys to false (8.4.6) and treats true as configured" do
+      default_config = described_class.parse(
+        <<~XML,
+          <configuration xmlns="urn:iso10303-28:ex" id="c1">
+            <option naming-convention="camel-case"/>
+          </configuration>
+        XML
+      )
+      expect(default_config.generate_keys?).to be(false)
+
+      enabled = described_class.parse(
+        <<~XML,
+          <configuration xmlns="urn:iso10303-28:ex" id="c1">
+            <option generate-keys="true"/>
+          </configuration>
+        XML
+      )
+      expect(enabled.generate_keys?).to be(true)
+      expect(enabled).to be_configured
+    end
+
+    it "requires at least two entity names on a synthetic entity (10.3.3.1)" do
+      expect do
+        described_class.parse(
+          <<~XML,
+            <configuration xmlns="urn:iso10303-28:ex" id="c1">
+              <entity synthetic="box"/>
+            </configuration>
+          XML
+        )
+      end.to raise_error(Expressir::UsageError, /at least two/)
+    end
+
+    it "requires a single select entity for new=true (10.3.3.2)" do
+      expect do
+        described_class.parse(
+          <<~XML,
+            <configuration xmlns="urn:iso10303-28:ex" id="c1">
+              <entity select="box widget" new="true" name="NewBox"/>
+            </configuration>
+          XML
+        )
+      end.to raise_error(Expressir::UsageError, /single select/)
+    end
+
+    it "does not rename the base entity with a new=true directive name (10.3.3.2)" do
+      config = described_class.parse(
+        <<~XML,
+          <configuration xmlns="urn:iso10303-28:ex" id="c1">
+            <entity select="box" new="true" name="NewBox"/>
+          </configuration>
+        XML
+      )
+      expect(config.name_for("box", kind: :entity)).to eq("Box")
     end
   end
 end

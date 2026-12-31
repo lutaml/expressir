@@ -298,7 +298,7 @@ RSpec.describe Expressir::P28::ConfiguredUos do
         .to eq(canonical(population))
     end
 
-    it "rejects attribute-content on a sequence-of-elements aggregate (D-04)" do
+    it "encodes attribute-content on a sequence-of-elements aggregate as a by-reference instance id (9.4.2)" do
       schema = parse_express(<<~EXPRESS)
         SCHEMA tags_demo;
           ENTITY box;
@@ -322,8 +322,12 @@ RSpec.describe Expressir::P28::ConfiguredUos do
           <option concrete-attribute="attribute-content"/>
         </configuration>
       XML
-      expect { emit(population, schema, config) }
-        .to raise_error(Expressir::UsageError, /sequence-of-elements/)
+      xml = emit(population, schema, config, prefix: "own")
+      expect(xml).to match(
+        %r{<own:Box id="id1" Tags="id2">\s*</own:Box>\s*<own:Seq-string-wrapper id="id2">\s*<exp:string-wrapper>a</exp:string-wrapper>},
+      )
+      expect(canonical(parse(xml, schema, config)))
+        .to eq(canonical(population))
     end
 
     it "encodes tagless=false entity aggregates as component instance elements" do

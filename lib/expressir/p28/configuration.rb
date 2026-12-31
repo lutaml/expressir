@@ -23,14 +23,19 @@ module Expressir
     #
     # Applied in this implementation: naming-convention and name
     # renames (10.2.1/10.2.14), exp-attribute incl. attribute-content,
-    # attribute-tag, double-tag, type-tag and no-tag-simple
-    # (10.2.5/9.4), content and use-id (10.2.3/10.2.10/9.4.1), tagless
-    # (10.2.8/9.8), map (10.2.13), keep (10.2.11), exp-type (10.2.2),
-    # use (10.2.20), notation (10.2.16), facet (10.2.22), inheritance
-    # (10.2.15), flatten (parsed; nested aggregates outside the v1
-    # surface) and the schema/uosElement directives (10.3.7/10.3.8).
-    # Residual directives are registered as divergence D-04 in
-    # docs/_guides/compat/interchange.adoc.
+    # attribute-tag, double-tag (aggregates included), type-tag (named
+    # non-entity data types included), no-tag and no-tag-simple
+    # (10.2.5/9.4/10.5.1), content and use-id (10.2.3/10.2.10/9.4.1),
+    # tagless (10.2.8/9.8), map (10.2.13), keep/keep-all
+    # (10.2.11/10.2.12), exp-type (10.2.2), use (10.2.20), notation
+    # (10.2.16), facet (10.2.22), inheritance (10.2.15), flatten and
+    # aggregate-content incl. nested aggregates and the aggregate
+    # element (10.2.4/10.2.9/10.3.6), tag-source/tag-values (10.2.17),
+    # ref (10.2.19), implementation (10.2.21), generate-keys
+    # (10.2.23), inverse (10.3.5), synthetic/new entity types
+    # (10.3.3), and the schema/uosElement/uosEntity/rootEntity
+    # directives (10.3.7-10.3.10). Remaining residuals are registered
+    # as divergence D-04 in docs/_guides/compat/interchange.adoc.
     class Configuration
       CONFIG_NS = "urn:iso10303-28:ex"
       NAMING_CONVENTIONS = %w[initial-upper camel-case preserve-case].freeze
@@ -260,12 +265,20 @@ module Expressir
         directive&.name || xml_name(express_id)
       end
 
+      # Public identifier comparison matching the select pattern case
+      # rules (10.2.26).
+      def same_identifier?(left, right)
+        identifier_equal?(left, right)
+      end
+
       # -- scoping lookups (10.2, 10.2.26) -------------------------------
 
       def entity_directive_for(entity_id)
         return nil unless entity_id
 
         entities.reverse.find do |directive|
+          next if directive.new
+
           directive.select && select_matches?(directive.select, entity_id)
         end
       end
@@ -286,11 +299,22 @@ module Expressir
         matches = []
         entities.each do |entity_directive|
           next unless entity_directive.select
+          next if entity_directive.new &&
+            candidates.none? do |entity_id|
+              identifier_equal?(entity_directive.name, entity_id)
+            end
           next unless candidates.any? do |entity_id|
             select_matches?(entity_directive.select, entity_id)
           end
 
           entity_directive.attributes.each do |attribute_directive|
+            if attribute_directive.new
+              next unless attribute_directive.name &&
+                identifier_equal?(attribute_directive.name, attribute_id)
+
+              matches << attribute_directive
+              next
+            end
             next unless attribute_directive.select
             next unless attribute_select_matches?(
               attribute_directive.select, attribute_id, candidates
@@ -363,8 +387,21 @@ module Expressir
 
       # 10.2.8 / 10.5.5: tagless resolution; type_ids is the ordered
       # chain from the declared type to its fundamental primitive.
+      # +aggregate_depth+ selects a nested aggregate directive
+      # (10.3.6).
       def tagless_for(default:, type_ids: [], entity_ids: [], attribute_id: nil,
-                      declaring_entity: nil)
+                      declaring_entity: nil, aggregate_depth: 0)
+        if aggregate_depth.positive?
+          aggregate = aggregate_directive_for(
+            attribute_id: attribute_id, entity_ids: entity_ids,
+            declaring_entity: declaring_entity, type_ids: type_ids,
+            depth: aggregate_depth - 1
+          )
+          value = aggregate&.tagless
+          unless value.nil? || value == "unspecified"
+            return value == "true"
+          end
+        end
         value = attribute_option(
           attribute_id: attribute_id, entity_ids: entity_ids,
           declaring_entity: declaring_entity, &:tagless
@@ -377,14 +414,51 @@ module Expressir
         value == "true"
       end
 
-      # 10.2.9 / 10.5.6: flatten (default true).
+      # 10.2.10: use-id on a nested aggregate directive (10.3.6).
+      def aggregate_use_id?(attribute_id: nil, entity_ids: [],
+                               declaring_entity: nil, type_ids: [],
+                               depth: 0)
+        aggregate = aggregate_directive_for(
+          attribute_id: attribute_id, entity_ids: entity_ids,
+          declaring_entity: declaring_entity, type_ids: type_ids,
+          depth: depth
+        )
+        aggregate&.use_id == true
+      end
+
+      # 10.3.6: aggregate element name for the nested level.
+      def aggregate_name_for(attribute_id: nil, entity_ids: [],
+                             declaring_entity: nil, type_ids: [],
+                             depth: 0)
+        aggregate = aggregate_directive_for(
+          attribute_id: attribute_id, entity_ids: entity_ids,
+          declaring_entity: declaring_entity, type_ids: type_ids,
+          depth: depth
+        )
+        aggregate&.name
+      end
+
+      # 10.2.9 / 10.5.6: flatten (default true). +aggregate_depth+ 0 is
+      # the attribute/type occurrence; 1.. are the nested aggregate
+      # directives (10.3.6).
       def flatten_for(type_ids: [], entity_ids: [], attribute_id: nil,
-                      declaring_entity: nil)
+                      declaring_entity: nil, aggregate_depth: 0)
+        if aggregate_depth.positive?
+          aggregate = aggregate_directive_for(
+            attribute_id: attribute_id, entity_ids: entity_ids,
+            declaring_entity: declaring_entity, type_ids: type_ids,
+            depth: aggregate_depth - 1
+          )
+          return aggregate.flatten unless aggregate&.flatten.nil?
+        end
+
         value = attribute_option(
           attribute_id: attribute_id, entity_ids: entity_ids,
           declaring_entity: declaring_entity, &:flatten
         )
-        value = type_option(type_ids, &:flatten) if value.nil?
+        if value.nil? && aggregate_depth.zero?
+          value = type_option(type_ids, &:flatten)
+        end
         value.nil? || value
       end
 
@@ -484,9 +558,243 @@ module Expressir
         directive&.tag_source
       end
 
-      # 10.2.23: generate-keys (default true).
+      def tag_values_for(entity_id)
+        directive = entity_directive_for(entity_id)
+        directive&.tag_values
+      end
+
+      # 10.3.3.1: synthetic entity directives (select carries the
+      # instantiated entity list).
+      def synthetic_directives
+        entities.select(&:synthetic)
+      end
+
+      # 10.3.3.2: new entity directives (new="true").
+      def new_entity_directives
+        entities.select(&:new)
+      end
+
+      # 10.3.5: inverse directives scoped to an associated entity.
+      def inverse_directives_for(entity_id)
+        entities.select do |directive|
+          directive.select && select_matches?(directive.select, entity_id)
+        end.flat_map(&:inverses)
+      end
+
+      # 10.3.5/10.5.9: the inverse directive (and its scoping
+      # associated-entity directive) that inverts the explicit
+      # attribute +attribute_id+ of +owning_entity_id+, if any.
+      def inversion_for(owning_entity_id, attribute_id)
+        entities.each do |directive|
+          next unless directive.select
+
+          directive.inverses.each do |inverse|
+            next unless inverse.invert
+
+            owner, attribute = inverse.invert.split(".", 2)
+            next unless owner && attribute
+
+            if identifier_equal?(owner, owning_entity_id) &&
+                identifier_equal?(attribute, attribute_id)
+              return { inverse: inverse, associated: directive }
+            end
+          end
+        end
+        nil
+      end
+
+      # 10.5.9: keep on the inverse directive governs the inverted
+      # explicit attribute; an explicit attribute keep wins.
+      def inverted_attribute_kept?(owning_entity_id, attribute_id)
+        inversion = inversion_for(owning_entity_id, attribute_id)
+        return true unless inversion
+
+        attribute_keep = attribute_option(
+          attribute_id: attribute_id, entity_ids: [owning_entity_id],
+          declaring_entity: owning_entity_id, &:keep
+        )
+        return attribute_keep unless attribute_keep.nil?
+
+        inverse_keep = inversion[:inverse].keep
+        inverse_keep.nil? ? false : inverse_keep
+      end
+
+      # 10.2.19 / 10.5.10: explicit ref option for an attribute.
+      def ref_for_attribute(attribute_id:, entity_ids: [], declaring_entity: nil)
+        attribute_option(
+          attribute_id: attribute_id, entity_ids: entity_ids,
+          declaring_entity: declaring_entity, &:ref
+        )
+      end
+
+      # 10.2.21 / 10.5.12: implementation on entity or attribute.
+      def implementation_for_entity(entity_id)
+        entity_directive_for(entity_id)&.implementation
+      end
+
+      def implementation_for_attribute(attribute_id:, entity_ids: [],
+                                       declaring_entity: nil)
+        attribute_option(
+          attribute_id: attribute_id, entity_ids: entity_ids,
+          declaring_entity: declaring_entity, &:implementation
+        )
+      end
+
+      # 10.2.4 / 10.3.6: aggregate-content is equivalent to the
+      # innermost nested aggregate element carrying the content
+      # value; an explicit aggregate element content wins.
+      def aggregate_content_for(attribute_id:, entity_ids: [],
+                                declaring_entity: nil)
+        directive = attribute_directive_for(
+          attribute_id: attribute_id, entity_ids: entity_ids,
+          declaring_entity: declaring_entity
+        )
+        if directive
+          chain = aggregate_chain(directive.aggregates)
+          chain.reverse_each do |aggregate|
+            return aggregate.content if aggregate.content
+          end
+          return directive.aggregate_content if directive.aggregate_content
+        end
+        nil
+      end
+
+      # 10.3.6: the aggregate directive at +depth+ (0 = the first
+      # nested aggregate level) for an attribute or defined type.
+      def aggregate_directive_for(attribute_id: nil, entity_ids: [],
+                                  declaring_entity: nil, type_ids: [],
+                                  depth: 0)
+        if attribute_id
+          directive = attribute_directive_for(
+            attribute_id: attribute_id, entity_ids: entity_ids,
+            declaring_entity: declaring_entity
+          )
+          return aggregate_node(directive.aggregates, depth) if directive
+        end
+        Array(type_ids).compact.each do |type_id|
+          types.reverse_each do |type_directive|
+            next unless select_matches?(type_directive.select, type_id)
+
+            node = aggregate_node(type_directive.aggregates, depth)
+            return node if node
+          end
+        end
+        nil
+      end
+
+      # 10.3.7 / 10.3.8-10.3.10: schema-level object names.
+      def schema_namespaces
+        schema_directive ? schema_directive.namespaces : []
+      end
+
+      def schema_includes
+        schema_directive ? schema_directive.includes : []
+      end
+
+      def container_object
+        schema_directive&.container_object
+      end
+
+      def additional_objects
+        schema_directive ? schema_directive.additional_objects : []
+      end
+
+      def additional_object(name)
+        additional_objects.find { |object| identifier_equal?(object.name, name) }
+      end
+
+      def default_object_type
+        schema_directive&.default_object_type
+      end
+
+      def default_root_object_type
+        schema_directive&.default_root_object_type
+      end
+
+      # The generic entity data type/instance element name: 8.5.3.3
+      # (uosEntity) or the 10.3.7 defaultObjectType alias.
+      def generic_entity_name
+        uos_entity&.name || default_object_type
+      end
+
+      # The root entity data type/instance element name: 8.5.3.4
+      # (rootEntity) or the 10.3.7 defaultRootObjectType alias.
+      def root_entity_name
+        root_entity&.name || default_root_object_type
+      end
+
+      # 10.5.1 applicability shared by the uos and xsd faces: the
+      # effective exp-attribute value for a data-type face.
+      def applied_exp_attribute(exp_attribute, entity:, simple:, named:)
+        case exp_attribute
+        when "no-tag"
+          entity ? "no-tag" : "attribute-tag"
+        when "type-tag"
+          named ? "type-tag" : "attribute-tag"
+        when "no-tag-simple"
+          simple ? "no-tag-simple" : "attribute-tag"
+        when "double-tag"
+          "double-tag"
+        else
+          exp_attribute
+        end
+      end
+
+      def named_type?(info)
+        return true if info.entity? || info.enumeration?
+        return true if !info.defined_type.nil?
+        return named_type?(info.base) if info.aggregate? && info.base
+
+        false
+      end
+
+      # 10.2.23: generate-keys (8.4.6: false is the default).
       def generate_keys?
-        options.generate_keys.nil? || options.generate_keys
+        options.generate_keys == true
+      end
+
+      # 10.2.12: keep-all (derive, inverse, derive-inverse).
+      def keep_all_includes?(kind)
+        value = options.keep_all
+        return false unless value
+
+        value.to_s.split("-").include?(kind.to_s)
+      end
+
+      # 10.5.9/10.2.11: INVERSE attributes are excluded by default;
+      # an inverse directive select (or keep-all) keeps them.
+      def inverse_attribute_kept?(entity_id, inverse_id)
+        directive = inverse_directives_for(entity_id).find do |inverse|
+          inverse.select && select_matches?(inverse.select, inverse_id)
+        end
+        return directive.keep unless directive.nil? || directive.keep.nil?
+        return true if keep_all_includes?(:inverse)
+
+        false
+      end
+
+      def inverse_directive_for(entity_id, inverse_id)
+        inverse_directives_for(entity_id).find do |inverse|
+          inverse.select && select_matches?(inverse.select, inverse_id)
+        end
+      end
+
+      # 10.3.5: inverse directives that use invert="owner.attr".
+      def invert_directives
+        entities.flat_map do |directive|
+          directive.inverses.filter_map do |inverse|
+            next unless inverse.invert
+
+            { directive: directive, inverse: inverse }
+          end
+        end
+      end
+
+      def invert_directives_for(associated_entity_id)
+        invert_directives.select do |entry|
+          entry[:directive].select &&
+            select_matches?(entry[:directive].select, associated_entity_id)
+        end
       end
 
       # 10.3.7: schema element options.
@@ -777,6 +1085,14 @@ module Expressir
           if new_entity && attrs["name"].nil?
             raise Expressir::UsageError,
                   "entity new=\"true\" requires a name"
+          end
+          if new_entity && select && select.split(/\s+/).reject(&:empty?).length != 1
+            raise Expressir::UsageError,
+                  "entity new=\"true\" requires a single select entity"
+          end
+          if synthetic && synthetic.split(/\s+/).reject(&:empty?).length < 2
+            raise Expressir::UsageError,
+                  "entity synthetic requires at least two entity names"
           end
 
           attributes = []
@@ -1134,7 +1450,7 @@ module Expressir
           present_enum?(o.tagless, "unspecified") ||
           present_enum?(o.naming_convention, "initial-upper") ||
           !o.keep_all.nil? ||
-          o.generate_keys == false
+          o.generate_keys == true
       end
 
       def schema_non_default?
@@ -1204,6 +1520,33 @@ module Expressir
 
       # 10.2: attribute > type > entity > option. Each option lookup
       # skips directives where the option is absent or "unspecified".
+      def attribute_directive_for(attribute_id:, entity_ids: [],
+                                  declaring_entity: nil)
+        return nil unless attribute_id
+
+        attribute_directives_for(
+          attribute_id: attribute_id, entity_ids: entity_ids,
+          declaring_entity: declaring_entity
+        ).reverse.find(&:select)
+      end
+
+      # The leading aggregate directive chain (10.3.6): element 0
+      # configures the first nested aggregate level, its aggregates
+      # child the next, and so on.
+      def aggregate_chain(aggregates)
+        chain = []
+        current = aggregates
+        while current.is_a?(Array) && current.first
+          chain << current.first
+          current = current.first.aggregates
+        end
+        chain
+      end
+
+      def aggregate_node(aggregates, depth)
+        aggregate_chain(aggregates)[depth]
+      end
+
       def attribute_option(attribute_id:, entity_ids:, declaring_entity:)
         return nil unless attribute_id
 
@@ -1231,14 +1574,18 @@ module Expressir
       end
 
       def entity_option(entity_ids)
-        Array(entity_ids).compact.each do |entity_id|
-          entities.reverse_each do |directive|
-            next unless directive.select &&
-              select_matches?(directive.select, entity_id)
-
-            value = yield(directive)
-            return value if option_value?(value)
+        ids = Array(entity_ids).compact
+        entities.reverse_each do |directive|
+          next unless directive.select
+          next if directive.new && ids.none? do |entity_id|
+            identifier_equal?(directive.name, entity_id)
           end
+          next unless ids.any? do |entity_id|
+            select_matches?(directive.select, entity_id)
+          end
+
+          value = yield(directive)
+          return value if option_value?(value)
         end
         nil
       end

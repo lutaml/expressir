@@ -53,22 +53,31 @@ pinned in `spec/expressir/commands/compare_spec.rb`.
   (scoping elements, directives, select patterns, includes), and the
   configured binding applies over the clause 7 default binding:
   naming-convention/renames, targetNamespace and schema options, map,
-  keep, use, notation, facet, uosElement naming, the clause 8.6
-  accessor representations (attribute-content, attribute-tag,
-  double-tag, type-tag on entity values, no-tag-simple), content
-  value/ref, use-id, exp-type, and tagless list/sequence forms across
-  the XSD derivation and the clause 9 uos writer/reader. Directives
-  outside the applied subset — no-tag, inverse, synthetic/new entity
-  types, tag-source/tag-values, nested-aggregate flatten/aggregate-content,
-  the aggregate element, implementation, ref, generate-keys,
-  inheritance-mapping derivation, type-tag on non-entity data types,
-  double-tag on aggregates, content="ref" on non-entity values,
-  attribute-content on sequence-of-elements aggregates, map="xs:year"
-  encoding, schema namespace aliases/include/containerObject/
-  additionalObject, uosEntity/rootEntity and defaultObjectType — are
-  parsed and preserved without effect (ISO 10303-28 clauses 8/10).
-  Pinned in `spec/expressir/p28/configuration_spec.rb`,
-  `configured_uos_spec.rb`, and `xsd_configured_spec.rb`.
+  keep, use, notation, facet, uosElement/uosEntity/rootEntity/
+  containerObject/additionalObject, schema namespace aliases and
+  includes, implementation and ref, single-supertype inheritance
+  mapping, generate-keys identity constraints, the clause 8.6 accessor
+  representations (attribute-content including sequence-of-elements
+  aggregates, attribute-tag, double-tag including aggregates, type-tag
+  on entity and named non-entity data types, no-tag, no-tag-simple),
+  tag-source/tag-values element naming, content value/ref (including
+  non-entity values), use-id, exp-type, nested-aggregate
+  flatten/aggregate-content and aggregate element configuration,
+  synthetic/new entity types, the explicit-attribute side of inverse,
+  and tagless list/sequence forms across the XSD derivation and the
+  clause 9 uos writer/reader. Residuals — map="xs:year" encoding (no
+  clause 9 encoding is defined and xs:year is not an XML Schema
+  built-in), uos encoding of inverse-created and kept INVERSE
+  attribute values (not in the Part 21 population model), new="true"
+  entity instances in uos (context-schema-only type), implementation/
+  ref instance encodings (schema-level directives), flatten="true"
+  over non-rectangular LIST aggregates (rectangular structure per
+  10.2.9), inheritance mapping with attribute redeclarations
+  (inheritance-free fallback), and containerObject implementation
+  interpretation — keep the stated boundaries (ISO 10303-28 clauses
+  8/10). Pinned in `spec/expressir/p28/configuration_spec.rb`,
+  `configured_uos_spec.rb`, `xsd_configured_spec.rb`,
+  `configured_uos_residuals_spec.rb`, and `xsd_configured_residuals_spec.rb`.
 
 | D-05
 | schema.changes classification

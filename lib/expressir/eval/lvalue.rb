@@ -2,7 +2,7 @@
 
 module Expressir
   module Eval
-    # A writable location (ISO 10303-11 13.2 assignment targets and
+    # A writable location (ISO 10303-11 13.3 assignment targets and
     # 9.5.3 VAR procedure parameters): a scope variable, an aggregate
     # element, or an entity instance attribute over a Part 21 record.
     module LValue
@@ -17,7 +17,7 @@ module Expressir
         when Model::References::AttributeReference
           Attribute.new(node)
         else
-          raise Error, message || "assignment target is not a variable (13.2)"
+          raise Error, message || "assignment target is not a variable (13.3)"
         end
       end
 
@@ -70,7 +70,7 @@ module Expressir
             raise Error, "indexed assignment requires an aggregate (12.6.1)"
           end
 
-          index = Expression.evaluate(@node.index1, env)
+          index = Values.unwrap(Expression.evaluate(@node.index1, env))
           unless index.is_a?(Integer)
             raise Error, "aggregate index shall be an integer (12.6.1)"
           end
@@ -89,7 +89,7 @@ module Expressir
         end
       end
 
-      # An entity instance attribute (13.2: `p.x := 1.1`). The owning
+      # An entity instance attribute (13.3: `p.x := 1.1`). The owning
       # population record is updated in place, so entity argument
       # mutation reaches the caller (9.5.1 NOTE: instances are
       # assigned by reference).
@@ -105,7 +105,7 @@ module Expressir
         def write(value, env)
           owner = Expression.evaluate(@node.ref, env)
           unless owner.is_a?(Values::Instance)
-            raise Error, "attribute assignment requires an instance (13.2)"
+            raise Error, "attribute assignment requires an instance (13.3)"
           end
 
           name = @node.attribute&.id
@@ -130,7 +130,7 @@ module Expressir
           if record.is_a?(Expressir::P21::ComplexRecord)
             record = Expression.simple_record_of(record, name, env)
           end
-          raise Error, "attribute '#{name}' is not mapped (13.2)" unless record
+          raise Error, "attribute '#{name}' is not mapped (13.3)" unless record
 
           record
         end

@@ -59,6 +59,7 @@ module Expressir
 
       def encode(value)
         case value
+        when V::Simple then encode(value.value)
         when V::Logical then value.to_s
         when V::Aggregate
           {

@@ -57,7 +57,10 @@ reference_index: nil)
         @_schemas = []
 
         # Support direct schemas initialization
-        schemas&.each { |schema| @_schemas << schema }
+        schemas&.each do |schema|
+          schema.parent = self
+          @_schemas << schema
+        end
       end
 
       # Get all schemas (from both files and direct storage).
@@ -80,7 +83,9 @@ reference_index: nil)
       def add_schema(schema)
         return unless schema
 
+        schema.parent = self
         @_schemas << schema
+        reset_children_by_id
       end
 
       # @return [Array<Declarations::Schema>]
@@ -318,7 +323,10 @@ reference_index: nil)
                        end
 
         parsed_files.each do |parsed|
-          repo.files << parsed if parsed.is_a?(ExpFile)
+          next unless parsed.is_a?(ExpFile)
+
+          parsed.parent = repo
+          repo.files << parsed
         end
 
         repo.resolve_all_references

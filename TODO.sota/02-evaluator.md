@@ -59,7 +59,7 @@ implementation has this (eengine's --validate is the cautionary tale).
 - Step 2 (function interpreter + builtin set A): done — functions
   with parameter/local binding, assignment (incl. indexed), IF/CASE,
   WHILE/UNTIL/increment REPEAT with SKIP and env-carrying ESCAPE,
-  RETURN (falling off the end is an error per 13.7), recursion.
+  RETURN (falling off the end is an error per 13.10), recursion.
   Builtins: the clause 15 functions and clause 16 procedures (audited
   against ISO 10303-11:2004 below; issue #1005), plus the clause 14
   constants CONST_E/PI and the TRUE/FALSE/UNKNOWN/? literals. NOTE:
@@ -139,7 +139,7 @@ registered as non-standard extensions.
 | 15.22 | SIZEOF | implemented | declared element count (ARRAY) / actual element count |
 | 15.23 | SQRT | implemented | condition V >= 0 |
 | 15.24 | TAN | implemented | odd multiples of pi/2 yield `?` |
-| 15.25 | TYPEOF | implemented | simple/aggregate, entity closure + SELECT membership, defined-type chains, extensible enumerations, USE/REFERENCE interface names |
+| 15.25 | TYPEOF | implemented | simple (incl. defined-type chains over simple types), aggregate, entity closure + SELECT membership, extensible enumerations, USE/REFERENCE interface names |
 | 15.26 | USEDIN | implemented | role filter (SCHEMA.ENTITY.ATTRIBUTE, interface-chained); empty R reports every usage |
 | 15.27 | VALUE | implemented | 7.5.3 integer/real literal grammar; non-literals → ? |
 | 15.28 | VALUE_IN | implemented | signature (C, V); unknown rules incl. indeterminate elements |
@@ -203,23 +203,72 @@ atan2), `BOUNDS` (evaluated aggregates `[1, size]`), single-argument
 - User-defined procedure calls (13.8, 9.5.2, 9.5.3) are interpreted:
   local variables with declared types, non-VAR parameters by value, VAR
   parameters written back to variables, aggregate elements and instance
-  attributes, RETURN without expression (13.7), nested PROCEDUREs in an
+  attributes, RETURN without expression (13.10), nested PROCEDUREs in an
   enclosing algorithm scope (modifying outer-scope variables, 9.5.2), and
-  entity instance mutation through arguments (9.5.1 NOTE, 13.2).
+  entity instance mutation through arguments (9.5.1 NOTE, 13.3).
+
+### Implemented in issue #1048
+
+- Declared-type identity for simple values (8.1, 8.3.1, 12.11, 15.25).
+  `Values::Simple` wraps a NUMBER-family member or STRING with its
+  declared named-type chain (and a declared simple kind when it widens
+  the value's own, e.g. INTEGER assigned to REAL); `Values::Logical`
+  and `Values::Binary` carry `declared_type` directly. The declaration
+  is applied at every binding boundary — Part 21 attribute values
+  (including aggregate element types and typed parameters), local
+  variables and assignments, constants, function results and SELECT
+  over simple types (15.25 member expansion). Value semantics are
+  unchanged: arithmetic, ordering, equality, LIKE, indexing and
+  aggregate operations unwrap the native value; `to_p21_value` writes
+  plain Part 21 data and identity is re-applied on read. 15.25 NOTE is
+  preserved: a formal parameter keeps the actual argument's declaration
+  rather than the formal's. Spec:
+  `spec/expressir/eval/interpreter_simple_type_identity_spec.rb`.
+- Nested and algorithm-scoped CONSTANT declarations (9.4; algorithm
+  heads 9.5.1/9.5.2; scope/visibility 10.3.3; rules 9.6; REFERENCE
+  imports 11.2). Schema constants, function/procedure constants and
+  rule constants resolve lazily on first reference (declarations need
+  not appear in evaluation order; cycles raise (9.4)), see formals and
+  enclosing algorithm scopes (10.2), carry their declared type into
+  TYPEOF and resolve foreign constants in their declaring schema's
+  scope. Spec: `spec/expressir/eval/interpreter_constants_spec.rb`.
+- ALIAS statements (13.2 alias statement, 10.3.1 alias visibility, 13.3
+  assignment): the alias identifier is an implicitly declared variable
+  holding the target value for the ALIAS..END_ALIAS scope — entity
+  instances are references (attribute assignment through the alias
+  reaches the record), simple/aggregate values are copied, shadowed
+  outer bindings are restored at scope end, and outer-scope variable
+  modifications persist. Nested and sequential aliases, qualified
+  attribute/index targets, declared target types, and scope cleanup on
+  RETURN/ESCAPE/SKIP are handled. Spec:
+  `spec/expressir/eval/interpreter_alias_spec.rb`.
+- Interface targets in the loaded repository (11.1-11.3, 15.25 step
+  5): `Model::Repository` wires schema parent links for
+  `Repository.new(schemas:)`, `#add_schema` and `.from_files`, and the
+  LER package reader rewires parent links after JSON/YAML/Marshal
+  hydration, so `TypeResolver` resolves same-file, cross-file,
+  `Repository.new(files:)`, `Repository.from_files`, directly added and
+  package-loaded repository schemas (plus `from_compiled_set`). Missing
+  targets are covered in `spec/expressir/eval/type_resolver_spec.rb`.
 
 ### Documented residuals (out of scope, with reason)
 
-- Declared-type identity of simple values: NUMBER-family, STRING, BINARY
-  and LOGICAL values are Ruby natives with no declaration identity, so a
-  defined type over a simple type (`TYPE posint = INTEGER;`) is not named
-  by TYPEOF; aggregate, enumeration and entity-instance declaration chains
-  are tracked (the 15.25 worked examples are aggregate types).
-- Nested FUNCTION declarations and algorithm-scoped CONSTANT declarations
-  inside a function/procedure body are not resolved by the interpreter
-  (schema and imported functions, and nested PROCEDUREs, are callable);
-  ALIAS statements remain unimplemented.
-- Interface resolution locates foreign schemas through the model's parent
-  chain (same file / compiled repository); an interface whose target
-  schema is absent from the loaded model contributes no chain names.
+- Nested FUNCTION declarations (and other declarations inside an
+  algorithm head's `{ declaration }` list, 9.5.1) are not callable or
+  resolved by the interpreter; nested PROCEDUREs are callable and can
+  modify outer-scope variables (9.5.2). Algorithm-header CONSTANT
+  declarations are interpreted (above).
+- Interface targets absent from the loaded model (11.1, 11.2, 11.4):
+  the evaluator resolves interfaces over the model tree the schema
+  belongs to and never fetches external schema files. Clause 11 defines
+  visibility from a foreign schema declaration; when the target schema
+  is absent from the loaded model the interfaced declarations cannot be
+  resolved: they contribute no interface chain names to TYPEOF (15.25
+  step 5) and declared types leave the value's local/runtime type;
+  referencing an interfaced constant raises an unbound identifier error
+  and calling an interfaced function reaches the built-in dispatcher
+  and raises "is not implemented". Clause 11.4 implicit interfaces
+  require the implicitly referenced declarations to be loadable for the
+  same reason.
 
 ## Status: done

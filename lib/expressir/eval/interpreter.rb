@@ -11,7 +11,7 @@ module Expressir
       V = Expressir::Eval::Values
       EX = Expressir::Eval::Expression
 
-      # Thrown by RETURN (13.7): carries the value and the environment
+      # Thrown by RETURN (13.10): carries the value and the environment
       # at the point of return (a procedure's RETURN stops the
       # procedure, not an enclosing function).
       ReturnResult = Struct.new(:value, :env, keyword_init: true)
@@ -38,7 +38,8 @@ module Expressir
 
       def execute_function(function, arguments)
         function_schema = TypeResolver.schema_of(function) || @schema
-        env = Environment.new(schema: function_schema, population: @population)
+        env = Environment.new(schema: function_schema, population: @population,
+                              algorithms: [function])
         parameters = Array(function.parameters)
         parameters.each_with_index do |param, index|
           env = env.define(param.id, arguments.fetch(index, V::INDETERMINATE))
@@ -59,7 +60,7 @@ module Expressir
         return finish_function(function, result.value, env) if
           result.is_a?(ReturnResult)
 
-        raise Error, "function '#{function.id}' ended without RETURN (13.7)"
+        raise Error, "function '#{function.id}' ended without RETURN (13.10)"
       end
 
       # The expression type of a function call is its declared return
@@ -93,7 +94,7 @@ module Expressir
         when Model::Statements::ProcedureCall
           execute_procedure_call(owner, statement, env)
         when Model::Statements::Alias
-          raise Error, "ALIAS statements arrive with TODO.sota/02 step 3+"
+          execute_alias(owner, statement, env)
         else
           raise Error, "unsupported statement #{statement.class.name}"
         end
@@ -102,7 +103,7 @@ module Expressir
       def execute_return(owner, statement, env)
         if owner.is_a?(Model::Declarations::Procedure) && statement.expression
           raise Error, "RETURN in procedure '#{owner.id}' shall not specify " \
-                       "an expression (13.7)"
+                       "an expression (13.10)"
         end
 
         value = statement.expression ? EX.evaluate(statement.expression, env) : nil
@@ -112,6 +113,56 @@ module Expressir
       def execute_assignment(statement, env)
         value = EX.evaluate(statement.expression, env)
         LValue.of(statement.ref).write(value, env)
+      end
+
+      # 13.2 ALIAS variable_id FOR general_ref {qualifier}; ... END_ALIAS;
+      # The alias identifier is implicitly declared as an appropriately
+      # typed variable holding the value referenced by the qualified
+      # identifier (10.3.1: visible only inside the alias scope). Entity
+      # instance values are references, so attribute assignments through
+      # the alias reach the instance (13.3); simple and aggregate values
+      # are copies. The alias scope is a lexical frame: assignments to
+      # the alias identifier update the alias variable only, shadowed
+      # outer bindings are restored when the scope ends, and modifications
+      # of outer-scope variables or instance attributes persist.
+      def execute_alias(owner, statement, env)
+        target = EX.evaluate(statement.expression, env)
+        declared = EX.declared_type_of(statement.expression, env)&.first
+        alias_env = env.push({}).define(statement.id, target, type: declared)
+        run_alias_statements(owner, statement.statements, alias_env)
+      end
+
+      # Executes an alias body and drops the alias scope on every exit
+      # (normal completion, RETURN, or an ESCAPE/SKIP propagating to an
+      # enclosing repeat so the alias binding never leaks past END_ALIAS).
+      # The body's resulting environment is kept so modifications of
+      # outer-scope variables and instance attributes persist.
+      def run_alias_statements(owner, statements, alias_env)
+        outcome = catch(:eval_return) do
+          escaped = catch(:eval_escape) do
+            skipped = catch(:eval_skip) do
+              [:normal, execute_statements(owner, Array(statements), alias_env)]
+            end
+            throw(:eval_skip, skipped.drop_frame) unless normal_exit?(skipped)
+
+            skipped
+          end
+          throw(:eval_escape, escaped.drop_frame) unless normal_exit?(escaped)
+
+          escaped
+        end
+        if outcome.is_a?(ReturnResult)
+          throw(:eval_return,
+                ReturnResult.new(value: outcome.value,
+                                 env: outcome.env.drop_frame))
+        end
+
+        body_env = normal_exit?(outcome) ? outcome.last : alias_env
+        body_env.drop_frame
+      end
+
+      def normal_exit?(value)
+        value.is_a?(Array) && value.first == :normal
       end
 
       def execute_if(owner, statement, env)
@@ -170,10 +221,10 @@ module Expressir
       end
 
       def execute_increment(owner, statement, env)
-        first = EX.evaluate(statement.bound1, env)
-        last = EX.evaluate(statement.bound2, env)
-        step = statement.increment ? EX.evaluate(statement.increment, env) : 1
-        raise Error, "repeat increment must not be zero (13.6.1)" if step.zero?
+        first = V.unwrap(EX.evaluate(statement.bound1, env))
+        last = V.unwrap(EX.evaluate(statement.bound2, env))
+        step = statement.increment ? V.unwrap(EX.evaluate(statement.increment, env)) : 1
+        raise Error, "repeat increment must not be zero (13.9.1)" if step.zero?
 
         control = statement.id
         value = first
@@ -279,10 +330,11 @@ module Expressir
 
         procedure_schema = TypeResolver.schema_of(procedure) || @schema
         base_env = if nested
-                     env
+                     env.with_algorithm(procedure)
                    else
                      Environment.new(schema: procedure_schema,
-                                     population: @population)
+                                     population: @population,
+                                     algorithms: [procedure])
                    end
         proc_env = base_env.push({})
         var_bindings = []

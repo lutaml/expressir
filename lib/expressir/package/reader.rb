@@ -80,7 +80,9 @@ module Expressir
         entry = zip.find_entry("repository.marshal")
         raise "Serialized repository not found" unless entry
 
-        Marshal.load(entry.get_input_stream.read)
+        repository = Marshal.load(entry.get_input_stream.read)
+        repository.wire_parents
+        repository
       end
 
       # Load repository from JSON format
@@ -90,7 +92,9 @@ module Expressir
         entry = zip.find_entry("repository.json")
         raise "Serialized repository not found" unless entry
 
-        Model::Repository.from_json(entry.get_input_stream.read)
+        repository = Model::Repository.from_json(entry.get_input_stream.read)
+        repository.wire_parents
+        repository
       end
 
       # Load repository from YAML format
@@ -100,7 +104,9 @@ module Expressir
         entry = zip.find_entry("repository.yaml")
         raise "Serialized repository not found" unless entry
 
-        Model::Repository.from_yaml(entry.get_input_stream.read)
+        repository = Model::Repository.from_yaml(entry.get_input_stream.read)
+        repository.wire_parents
+        repository
       end
 
       # Load repository from EXPRESS files

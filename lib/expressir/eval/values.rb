@@ -19,7 +19,48 @@ module Expressir
       LOGICAL_FALSE = :false # rubocop:disable Lint/BooleanSymbol
       LOGICAL_UNKNOWN = :unknown
 
-      Logical = Struct.new(:value, keyword_init: true) do
+      # A NUMBER-family member or STRING carrying declaration identity
+      # (15.25): Ruby natives have no declaration identity, so a simple
+      # value declared through a defined type (`TYPE posint = INTEGER;`)
+      # or a SELECT over a simple type keeps the declaration here.
+      # declared_type is the named Type declaration; simple_type is the
+      # declared simple data type kind (:integer, :real, :number,
+      # :string) when it differs from the value's own kind. Value
+      # semantics are the wrapped native's: arithmetic, ordering,
+      # equality and hashing ignore the declaration metadata.
+      Simple = Struct.new(:value, :declared_type, :simple_type,
+                          keyword_init: true) do
+        def self.of(value, declared_type = nil, simple_type = nil)
+          new(value: value, declared_type: declared_type,
+              simple_type: simple_type).freeze
+        end
+
+        def ==(other)
+          other = other.value if other.is_a?(Simple)
+          value == other
+        end
+        alias eql? ==
+
+        def hash
+          value.hash
+        end
+
+        def to_s
+          value.to_s
+        end
+
+        def inspect
+          value.inspect
+        end
+      end
+
+      # 15.25: the simple value (or declared leaf kind) behind a
+      # wrapper; declaration metadata never changes value semantics.
+      def self.unwrap(value)
+        value.is_a?(Simple) ? value.value : value
+      end
+
+      Logical = Struct.new(:value, :declared_type, keyword_init: true) do
         # The logical values are ISO 10303-11 logical literals
         # (true/false/unknown as values), not Ruby booleans.
         def self.true_value # rubocop:disable Lint/BooleanSymbol
@@ -32,6 +73,17 @@ module Expressir
 
         def self.unknown
           new(value: LOGICAL_UNKNOWN).freeze
+        end
+
+        # Value equality is the logical value (12.2): declared_type
+        # carries TYPEOF identity (15.25), not value content.
+        def ==(other)
+          other.is_a?(Logical) && value == other.value
+        end
+        alias eql? ==
+
+        def hash
+          value.hash
         end
 
         def to_s
@@ -62,7 +114,18 @@ module Expressir
         end
       end
 
-      Binary = Struct.new(:bits, keyword_init: true) do
+      # declared_type carries the named-type declaration identity for
+      # TYPEOF (15.25); equality is the bit string (12.2).
+      Binary = Struct.new(:bits, :declared_type, keyword_init: true) do
+        def ==(other)
+          other.is_a?(Binary) && bits == other.bits
+        end
+        alias eql? ==
+
+        def hash
+          bits.hash
+        end
+
         def to_s
           "%#{bits}"
         end

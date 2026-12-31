@@ -65,8 +65,9 @@ module Expressir
         Row.new(name: "TAN", clause: "15.24", status: IMPLEMENTED,
                 note: "odd multiples of pi/2 yield indeterminate"),
         Row.new(name: "TYPEOF", clause: "15.25", status: IMPLEMENTED,
-                note: "simple/aggregate, entity closure + SELECT membership, defined-type " \
-                      "chains, extensible enumerations, USE/REFERENCE interface names"),
+                note: "simple (incl. defined-type chains over simple types), aggregate, " \
+                      "entity closure + SELECT membership, extensible enumerations, " \
+                      "USE/REFERENCE interface names"),
         Row.new(name: "USEDIN", clause: "15.26", status: IMPLEMENTED,
                 note: "role filter SCHEMA.ENTITY.ATTRIBUTE (interface-chained); empty R reports " \
                       "every usage"),

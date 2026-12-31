@@ -128,7 +128,7 @@ RSpec.describe Expressir::Eval::Interpreter do
     expect(Expressir::Eval::Expression.evaluate(expression, environment)).to eq(10.0)
   end
 
-  it "reports a function that falls off the end without RETURN (13.7)" do
+  it "reports a function that falls off the end without RETURN (13.10)" do
     broken = Expressir::Express::Parser.from_exp(<<~EXPRESS).schemas.first
       SCHEMA eval_broken;
         FUNCTION f(n : INTEGER) : INTEGER;

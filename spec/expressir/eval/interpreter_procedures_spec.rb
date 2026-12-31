@@ -7,7 +7,7 @@ require "expressir/eval"
 # Issue #1031 residual 4: user-defined procedure calls (ISO 10303-11
 # 13.8 procedure call statement, 9.5.2 procedure declarations, 9.5.3
 # parameters: VAR changes propagate to the point of invocation, non-VAR
-# changes do not; 13.7 RETURN). Entity instance mutation through an
+# changes do not; 13.10 RETURN). Entity instance mutation through an
 # argument is visible to the caller (9.5.1 NOTE: instances are assigned
 # by reference).
 RSpec.describe Expressir::Eval::Interpreter do
@@ -210,7 +210,7 @@ RSpec.describe Expressir::Eval::Interpreter do
     expect(interpreter.call("append_probe", [])).to eq(list(1, 7, 7))
   end
 
-  it "stops at a RETURN statement without an expression (13.7)" do
+  it "stops at a RETURN statement without an expression (13.10)" do
     expect(interpreter.call("early_probe", [])).to eq(1)
   end
 
@@ -218,13 +218,13 @@ RSpec.describe Expressir::Eval::Interpreter do
     expect(interpreter.call("nested_probe", [4])).to eq(5)
   end
 
-  it "mutates an entity argument instance by reference (9.5.1 NOTE, 13.2)" do
+  it "mutates an entity argument instance by reference (9.5.1 NOTE, 13.3)" do
     node = instance("1")
     expect(interpreter.call("set_label_probe", [node])).to eq("changed")
     expect(population.instances["#1"].params[0]).to eq("changed")
   end
 
-  it "mutates an entity instance passed as a VAR parameter (9.5.2, 13.2)" do
+  it "mutates an entity instance passed as a VAR parameter (9.5.2, 13.3)" do
     node = instance("1")
     expect(interpreter.call("set_label_var_probe", [node])).to eq("var-changed")
     expect(population.instances["#1"].params[0]).to eq("var-changed")
@@ -247,10 +247,10 @@ RSpec.describe Expressir::Eval::Interpreter do
                       /VAR parameter 'n' requires a variable actual \(13\.8\)/)
   end
 
-  it "rejects an expression on RETURN inside a procedure (13.7)" do
+  it "rejects an expression on RETURN inside a procedure (13.10)" do
     expect { interpreter.call("bad_return", []) }
       .to raise_error(Expressir::Eval::Error,
-                      /shall not specify an expression \(13\.7\)/)
+                      /shall not specify an expression \(13\.10\)/)
   end
 
   it "reports an unknown procedure name (13.8)" do

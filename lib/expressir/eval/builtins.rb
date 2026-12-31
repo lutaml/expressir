@@ -451,6 +451,7 @@ module Expressir
       # ---- 15.9 FORMAT: symbolic representation ----
 
       def format_standard(number)
+        number = V.unwrap(number)
         spec = number.is_a?(Integer) ? "7I" : "10.1E"
         format_symbolic(number, SYMBOLIC_FORMAT.match(spec))
       end
@@ -648,11 +649,12 @@ module Expressir
 
       def type_names(value)
         case value
+        when V::Simple then simple_type_names(value)
         when V::Instance then instance_type_names(value)
         when Integer then %w[INTEGER NUMBER]
         when Float then %w[REAL NUMBER]
         when String then ["STRING"]
-        when V::Binary then ["BINARY"]
+        when V::Binary then binary_type_names(value)
         when V::Logical then logical_type_names(value)
         when V::Aggregate then aggregate_type_names(value)
         when V::Enumeration then enumeration_type_names(value)
@@ -661,7 +663,133 @@ module Expressir
       end
 
       def logical_type_names(value)
-        value.value == V::LOGICAL_UNKNOWN ? ["LOGICAL"] : %w[BOOLEAN LOGICAL]
+        names = value.value == V::LOGICAL_UNKNOWN ? ["LOGICAL"] : %w[BOOLEAN LOGICAL]
+        leaf = value.value == V::LOGICAL_UNKNOWN ? :logical : :boolean
+        (names + named_simple_declared_names(value, leaf)).uniq
+      end
+
+      def binary_type_names(value)
+        (["BINARY"] + named_simple_declared_names(value, :binary)).uniq
+      end
+
+      # 15.25 for a simple value carrying declaration identity: the
+      # defined-type chain names (schema-qualified through the interface
+      # chain), the declared simple kind when it differs from the
+      # value's own kind, the value's own simple type and its
+      # generalizations; SELECT declarations in the chain add the
+      # member types actually instantiated by the value.
+      def simple_type_names(value)
+        leaf = simple_value_leaf(value)
+        names = named_simple_declared_names(value, leaf)
+        names.concat(simple_leaf_names(value.simple_type))
+        names.concat(simple_leaf_names(leaf))
+        names.uniq
+      end
+
+      def simple_value_leaf(value)
+        raw = V.unwrap(value)
+        case raw
+        when Integer then :integer
+        when Float then :real
+        when String then :string
+        when V::Binary then :binary
+        when V::Logical
+          raw.value == V::LOGICAL_UNKNOWN ? :logical : :boolean
+        end
+      end
+
+      # Simple simple-type names per 8.1: NUMBER generalizes INTEGER and
+      # REAL; LOGICAL generalizes BOOLEAN.
+      def simple_leaf_names(leaf)
+        case leaf
+        when :integer then %w[INTEGER NUMBER]
+        when :real then %w[REAL NUMBER]
+        when :number then %w[NUMBER]
+        when :string then %w[STRING]
+        when :binary then %w[BINARY]
+        when :boolean then %w[BOOLEAN LOGICAL]
+        when :logical then %w[LOGICAL]
+        else []
+        end
+      end
+
+      def named_simple_declared_names(value, leaf)
+        declaration = value.declared_type
+        return [] unless declaration
+
+        chain = type_chain(declaration)
+        names = chain.flat_map { |decl| resolver.names_for(decl) }
+        chain.each do |decl|
+          next unless select_declaration?(decl)
+
+          names.concat(select_simple_member_names(decl, leaf))
+        end
+        names.uniq
+      end
+
+      # 15.25: for a SELECT declaration, the names of the select-list
+      # types actually instantiated by the simple value: members whose
+      # underlying simple type accepts the value's simple kind (12.11),
+      # their defined-type chain names plus the member's simple data
+      # type and generalizations.
+      def select_simple_member_names(select_declaration, leaf)
+        return [] if leaf.nil?
+
+        select_member_declarations(select_declaration).flat_map do |member|
+          select_simple_member_names_for(member, leaf, [])
+        end.uniq
+      end
+
+      def select_simple_member_names_for(member, leaf, seen)
+        return [] unless member.is_a?(Model::Declarations::Type)
+        return [] if seen.include?(member)
+
+        if member.underlying_type.is_a?(Model::DataTypes::Select)
+          return select_member_declarations(member).flat_map do |inner|
+            select_simple_member_names_for(inner, leaf, seen + [member])
+          end
+        end
+
+        member_leaf = simple_leaf_of_declaration(member)
+        return [] unless simple_accepts_kind?(member_leaf, leaf)
+
+        type_chain(member).flat_map { |decl| resolver.names_for(decl) } +
+          simple_leaf_names(member_leaf)
+      end
+
+      # The terminal simple data type kind of a defined type chain, or
+      # nil when the chain does not reach a simple data type (8.1, 8.3.1).
+      def simple_leaf_of_declaration(declaration, seen = [])
+        return nil unless declaration.is_a?(Model::Declarations::Type)
+        return nil if seen.include?(declaration)
+
+        case declaration.underlying_type
+        when Model::DataTypes::Integer then :integer
+        when Model::DataTypes::Real then :real
+        when Model::DataTypes::Number then :number
+        when Model::DataTypes::String then :string
+        when Model::DataTypes::Binary then :binary
+        when Model::DataTypes::Boolean then :boolean
+        when Model::DataTypes::Logical then :logical
+        when Model::References::SimpleReference
+          owner = TypeResolver.schema_of(declaration) || @schema
+          resolved = resolver_for(owner).resolve(declaration.underlying_type.id)
+          return nil unless resolved
+
+          simple_leaf_of_declaration(resolved.declaration,
+                                     seen + [declaration])
+        end
+      end
+
+      # 12.11 assignment compatibility: INTEGER is compatible with REAL
+      # and NUMBER, REAL with NUMBER.
+      def simple_accepts_kind?(declared, value)
+        return false if declared.nil? || value.nil?
+        return true if declared == value
+        return true if value == :integer && %i[real number].include?(declared)
+        return true if value == :real && declared == :number
+
+        false
       end
 
       def aggregate_type_name(kind)
@@ -1173,19 +1301,22 @@ module Expressir
       end
 
       def expect_number(name, value, clause)
-        return value if value.is_a?(Numeric)
+        raw = V.unwrap(value)
+        return raw if raw.is_a?(Numeric)
 
         raise Error, "#{name}: expected NUMBER, got #{EX.describe(value)} (#{clause})"
       end
 
       def expect_integer(name, value, clause)
-        return value if value.is_a?(Integer)
+        raw = V.unwrap(value)
+        return raw if raw.is_a?(Integer)
 
         raise Error, "#{name}: expected INTEGER, got #{EX.describe(value)} (#{clause})"
       end
 
       def expect_string(name, value, clause)
-        return value if value.is_a?(String)
+        raw = V.unwrap(value)
+        return raw if raw.is_a?(String)
 
         raise Error, "#{name}: expected STRING, got #{EX.describe(value)} (#{clause})"
       end

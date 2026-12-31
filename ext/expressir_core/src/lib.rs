@@ -1079,9 +1079,23 @@ fn model_object_attached(
             format!("expressir-core: parse error: {e:?}"),
         )
     })?;
-    let mut wire = tree.to_model_json(&path).map_err(|e| parse_error(ruby, e))?;
-    expressir::attach::attach_tagged_remarks(&mut wire, &source, annotations);
-    expressir::attach::attach_untagged_remarks(&mut wire, &source, annotations);
+    let wire = tree.to_model_json(&path).map_err(|e| parse_error(ruby, e))?;
+    attached_model(ruby, wire, &source, annotations)
+}
+
+/// Build the attached Ruby model from a model wire — the shared tail of
+/// the attached-parse and incremental-attached lanes: remark attachment
+/// runs in the core, then the wire hydrates straight into Ruby objects
+/// through `value_to_ruby` (no JSON string round trip, no Ruby
+/// `from_hash`).
+fn attached_model(
+    ruby: &Ruby,
+    mut wire: Wire,
+    source: &str,
+    annotations: bool,
+) -> Result<magnus::Value, Error> {
+    expressir::attach::attach_tagged_remarks(&mut wire, source, annotations);
+    expressir::attach::attach_untagged_remarks(&mut wire, source, annotations);
     let mut cache = ClassCache::default();
     value_to_ruby(ruby, &mut cache, &wire)
 }
@@ -1411,6 +1425,62 @@ fn incremental_apply_edit(
     })
 }
 
+/// `attached`: the session's current tree hydrated straight into the
+/// Ruby model — the same attached object `parse_to_model_attached`
+/// builds for the session's source, with no wire JSON string and no
+/// Ruby `from_hash` (expressir#1030). A session seeded with a full
+/// parse (cold open or post-fallback) hydrates its model through this
+/// entry, leaving the tree warm for the edits that follow.
+fn incremental_attached(
+    ruby: &Ruby,
+    session: &IncrementalSession,
+) -> Result<magnus::Value, Error> {
+    let (source, wire) = {
+        let inner = session.inner.lock().expect("incremental session lock");
+        let wire = inner
+            .to_model_json(&session.path)
+            .map_err(|e| parse_error(ruby, e))?;
+        (inner.source().to_string(), wire)
+    };
+    attached_model(ruby, wire, &source, session.annotations)
+}
+
+/// `apply_edit_attached(offset, old_length, new_length, new_source)`:
+/// `apply_edit` returning the edited tree's hydrated Ruby model instead
+/// of the wire JSON (expressir#1030). The result has the same object
+/// shape as `parse_to_model_attached` on `new_source`; the Ruby
+/// post-parse passes (parents, reference resolution, source-slice
+/// extension, header remarks) run on it exactly as after a full parse.
+fn incremental_apply_edit_attached(
+    ruby: &Ruby,
+    session: &IncrementalSession,
+    offset: usize,
+    old_length: usize,
+    new_length: usize,
+    new_source: String,
+) -> Result<magnus::Value, Error> {
+    let wire = {
+        let mut inner = session.inner.lock().expect("incremental session lock");
+        inner
+            .apply_edit(offset, old_length, new_length, &new_source)
+            .map_err(|e| incremental_parse_error(ruby, &e, &new_source))?;
+        inner
+            .to_model_json(&session.path)
+            .map_err(|e| parse_error(ruby, e))?
+    };
+    attached_model(ruby, wire, &new_source, session.annotations)
+}
+
+/// Whether the session holds a tree: false after a failed edit (a syntax
+/// error), until the next edit re-parses the full text.
+fn incremental_has_tree(_ruby: &Ruby, session: &IncrementalSession) -> bool {
+    session
+        .inner
+        .lock()
+        .expect("incremental session lock")
+        .has_tree()
+}
+
 /// The #712 remark-aware slice extension, ported from
 /// `RemarkAttacher.extend_source_slices`: per wire node carrying
 /// `source_offset`/`source_length`, each attached untagged remark
@@ -1548,6 +1618,12 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     incremental_class.define_singleton_method("new", function!(incremental_new, 3))?;
     incremental_class.define_method("wire", method!(incremental_wire, 0))?;
     incremental_class.define_method("apply_edit", method!(incremental_apply_edit, 4))?;
+    incremental_class.define_method("attached", method!(incremental_attached, 0))?;
+    incremental_class.define_method(
+        "apply_edit_attached",
+        method!(incremental_apply_edit_attached, 4),
+    )?;
+    incremental_class.define_method("has_tree?", method!(incremental_has_tree, 0))?;
     let remark_unit_class = module.define_class("RemarkUnit", ruby.class_object())?;
     remark_unit_class.define_method("position", method!(remark_unit_position, 0))?;
     remark_unit_class.define_method("end_position", method!(remark_unit_end_position, 0))?;

@@ -71,3 +71,33 @@ warmup, shared loaded host): `lsp cold open` 1.137 s, `lsp edit`
 1.915 s, `warm hydrate` 0.240 s; the existing rows were re-measured in
 the same run. CI seeds/gates `scoreboard-ci-baseline.json` through
 `performance-release.yml` as before.
+
+## Baseline refresh (2026-12-31, expressir#1030)
+
+`scoreboard-baseline.json` re-measured on main plus the #1030 LSP
+incremental edit fast lane — Ruby 4.0.7, arm64-darwin23 shared host
+(load average 58.68 at measure time), CPU-time medians
+(`Expressir::Scoreboard.run`, 9 reps, 1 warmup), with the worktree
+extension built locally from the v2.5.32 pin
+(`ext/expressir_core/expressir_core.bundle`):
+
+| Row | Previous | Refreshed |
+| --- | --- | --- |
+| parse (native) | 0.000941 | 0.001028 |
+| parse (ruby) | 0.006337 | 0.004777 |
+| compare | 0.009892 | 0.009361 |
+| validate | 0.003532 | 0.004605 |
+| flatten | 0.002164 | 0.002848 |
+| lsp cold open | 1.137266 | 0.434668 |
+| lsp edit | 1.915404 | 0.342151 |
+| warm hydrate | 0.240114 | 0.090609 |
+
+Before the #1030 lane the same fixture measured `lsp cold open`
+0.4807 s and `lsp edit` 0.4804 s on this host (installed expressir
+2.5.47 extension, load average 66.69 at start); the refreshed baseline
+uses the locally built 2.5.32-pin extension for every row. The
+`lsp edit` row drops from 0.4804 s to 0.3422 s (-29%) on the generated
+600-entity fixture; the cold-open path is unchanged (the 0.4807 →
+0.4347 difference is run/ext-version variance) and the unrelated rows
+move only within loaded-box noise. Full receipts are in
+`TODO.sota/04-lsp.md`.

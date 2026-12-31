@@ -100,4 +100,44 @@ RSpec.describe Expressir::Express::Core do
     expect(wire)
       .to eq(Expressir::Core.parse_to_model_resolved_hash(edited, "demo.exp", false))
   end
+
+  it "hydrates the incremental session tree into the attached model" do
+    skip "incremental attached API unavailable" unless described_class.incremental_attached_available?
+
+    source = "SCHEMA demo;\n-- note\nENTITY point;\n  x : REAL;\nEND_ENTITY;\nEND_SCHEMA;\n"
+    session = Expressir::Core::IncrementalSession.new(source, "demo.exp", false)
+    expect(session.has_tree?).to be(true)
+    expect(session.attached.to_hash)
+      .to eq(Expressir::Core.parse_to_model_attached(source, "demo.exp", false).to_hash)
+
+    edited = source.sub("x : REAL;", "x : INTEGER;")
+    model = session.apply_edit_attached(source.index("x : REAL;"),
+                                        "x : REAL;".bytesize,
+                                        "x : INTEGER;".bytesize, edited)
+    expect(model.to_hash)
+      .to eq(Expressir::Core.parse_to_model_attached(edited, "demo.exp", false).to_hash)
+    expect(session.has_tree?).to be(true)
+  end
+
+  it "drops the session tree after a failed edit and recovers on the next" do
+    skip "incremental attached API unavailable" unless described_class.incremental_attached_available?
+
+    source = "SCHEMA demo;\nENTITY point;\n  x : REAL;\nEND_ENTITY;\nEND_SCHEMA;\n"
+    session = Expressir::Core::IncrementalSession.new(source, "demo.exp", false)
+    offset = source.index("x : REAL;")
+    broken = source.sub("x : REAL;", "x : ;")
+    expect do
+      session.apply_edit_attached(offset, "x : REAL;".bytesize,
+                                  "x : ;".bytesize, broken)
+    end.to raise_error(StandardError)
+    expect(session.has_tree?).to be(false)
+
+    fixed = broken.sub("x : ;", "x : INTEGER;")
+    model = session.apply_edit_attached(offset, "x : ;".bytesize,
+                                        "x : INTEGER;".bytesize, fixed)
+    expect(model.schemas.map(&:id)).to eq(["demo"])
+    expect(model.schemas.first.entities.first.attributes.first.type)
+      .to be_a(Expressir::Model::DataTypes::Integer)
+    expect(session.has_tree?).to be(true)
+  end
 end

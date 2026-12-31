@@ -470,6 +470,18 @@ RSpec.describe Expressir::P28::Xsd do
       expect(derive(schema, kept)).to include('<xs:element name="Owners"')
     end
 
+    it "replaces a selected inverse attribute with a ref (10.2.19)" do
+      config = parse_config(<<~XML)
+        <configuration xmlns="urn:iso10303-28:ex" id="c1">
+          <entity select="item">
+            <inverse select="owners" keep="true" ref="ext:owners"/>
+          </entity>
+        </configuration>
+      XML
+      derived = derive(schema, config)
+      expect(derived).to include('<xs:element ref="ext:owners" minOccurs="0">')
+    end
+
     it "creates the inverted attribute on the associated entity with its bounds" do
       config = parse_config(<<~XML)
         <configuration xmlns="urn:iso10303-28:ex" id="c1">

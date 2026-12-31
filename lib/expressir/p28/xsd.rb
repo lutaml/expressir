@@ -2112,19 +2112,34 @@ module Expressir
         directive = config.inverse_directive_for(
           entity_ids.first, inverse_attribute.id
         )
+        info = TypeInfo.resolve(schema, inverse_attribute.type)
+        attribute = synthetic_inverse_attribute(inverse_attribute, directive)
         exp_attribute = directive&.exp_attribute ||
           (if inverse_attribute.type.respond_to?(:entity?) &&
            inverse_attribute.type.entity?
              "double-tag"
            end)
-        configured_accessor_spec(
-          doc, schema, prefix, synthetic_inverse_attribute(inverse_attribute,
-                                                           directive),
-          entity_ids, inline, config,
-          forced_representation: exp_attribute && applied_representation(
-            exp_attribute, TypeInfo.resolve(schema, inverse_attribute.type),
-            config
+        representation = exp_attribute && applied_representation(
+          exp_attribute, info, config
+        )
+        if directive&.ref
+          context = AccessorContext.new(
+            doc: doc, schema: schema, prefix: prefix, inline: inline,
+            config: config, info: info,
+            name: mapped(attribute.id, config, :attribute,
+                         entity_ids: entity_ids, attribute_id: attribute.id),
+            map_type: nil, optional: attribute.optional, use: nil,
+            entity_ids: entity_ids, attribute_id: attribute.id,
+            content: directive.content
           )
+          return configured_ref_spec(
+            context, directive.ref,
+            representation || default_representation(info)
+          )
+        end
+        configured_accessor_spec(
+          doc, schema, prefix, attribute, entity_ids, inline, config,
+          forced_representation: representation
         )
       end
 

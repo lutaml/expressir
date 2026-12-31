@@ -94,13 +94,24 @@ module Expressir
 
       # Part 21 attribute slots for an entity: inherited explicit
       # attributes (supertype closure order) then the entity's own —
-      # the same order the P21 validator maps values by.
+      # the same order the P21 validator maps values by. A redeclared
+      # attribute (SELF\E.attr or a same-named attribute) occupies the
+      # inherited slot instead of adding a new one (ISO 10303-11
+      # 9.2.1.4); a renaming redeclaration keeps the slot position
+      # under the new identifier.
       def slots_for(entity)
         @slots ||= {}
-        @slots[entity] ||= attribute_entries_for(entity)
+        @slots[entity] ||= explicit_attribute_entries(entity)
           .each_with_index.to_h do |attribute, index|
             [attribute.id&.safe_downcase, index]
           end
+      end
+
+      # The ordered explicit attribute declarations mapped by
+      # +slots_for+: redeclarations replace their inherited slot.
+      def explicit_attribute_entries(entity)
+        @attribute_entries ||= {}
+        @attribute_entries[entity] ||= attribute_entries_for(entity)
       end
 
       def explicit_attributes(entity)
@@ -138,10 +149,40 @@ module Expressir
       private
 
       def attribute_entries_for(entity)
-        inherited = entity.supertype_closure.flat_map do |supertype|
-          explicit_attributes(supertype)
+        entries = []
+        index = {}
+        (entity.supertype_closure + [entity]).each do |declaration|
+          explicit_attributes(declaration).each do |attribute|
+            key = attribute.id&.safe_downcase
+            original = redeclaration_original_id(attribute)
+            if original && index.key?(original)
+              position = index.delete(original)
+              index[key] = position if key
+              entries[position] = attribute
+            elsif key && index.key?(key)
+              entries[index[key]] = attribute
+            else
+              index[key] = entries.length if key
+              entries << attribute
+            end
+          end
         end
-        inherited + explicit_attributes(entity)
+        entries
+      end
+
+      # The original attribute identifier named by a redeclaration
+      # (SELF\ENTITY.attr / RENAMED); nil for a plain declaration.
+      def redeclaration_original_id(attribute)
+        reference = attribute.respond_to?(:supertype_attribute) &&
+          attribute.supertype_attribute
+        return nil unless reference
+
+        if reference.respond_to?(:attribute)
+          nested = reference.attribute
+          return nested.id.safe_downcase if nested.respond_to?(:id)
+        end
+
+        reference.respond_to?(:id) ? reference.id&.safe_downcase : nil
       end
     end
   end

@@ -56,11 +56,18 @@ back = Expressir::P28::Uos.parse(xml, schema, configuration: config)
 ----
 
 The configured faces cover naming-convention and renames, map, keep,
-use, notation, facet, schema/uosElement options, the clause 8.6
-accessor representations (attribute-content, attribute-tag,
-double-tag, type-tag on entity values, no-tag-simple), content/use-id/
-exp-type and the tagless list/sequence aggregate forms. Residual
-directives are parsed and preserved without effect (divergence D-04).
+use, notation, facet, schema/uosElement/uosEntity/rootEntity/
+containerObject/additionalObject options, namespace aliases and schema
+includes, implementation and ref, single-supertype inheritance
+mapping, generate-keys identity constraints, the clause 8.6 accessor
+representations (attribute-content including sequence-of-elements
+aggregates, attribute-tag, double-tag including aggregates, type-tag
+on entity and named non-entity data types, no-tag, no-tag-simple),
+tag-source/tag-values element naming, content/use-id/exp-type,
+nested-aggregate flatten/aggregate-content and aggregate element
+configuration, synthetic/new entity types, the explicit-attribute side
+of inverse, and the tagless list/sequence aggregate forms. Residuals
+and their boundaries are registered as divergence D-04.
 
 === CLI
 

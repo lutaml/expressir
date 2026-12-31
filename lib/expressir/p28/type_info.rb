@@ -209,14 +209,53 @@ module Expressir
         return base_wrapper_name(info, map) if info.simple?
 
         # Anonymous aggregate instance elements use Seq-<base>
-        # (7.2.2.3.1/7.4.2.1/7.4.2.2); the base name is the local part
-        # of the base instance element.
+        # (7.2.2.3.1/7.4.2.1/7.4.2.2/8.4.2); the base name is the
+        # element name of the base instance element.
         if info.aggregate?
-          base_name = instance_element_name(info.base, config)
-          return "Seq-#{base_name.split(':').last}"
+          return aggregate_instance_element_name(info, config, map: map)
         end
 
         nil
+      end
+
+      # 8.4.2: anonymous aggregate instance element name. Sequence-of-rows
+      # nests the inner row name with a lowercase "seq-": Seq-seq-<base>.
+      def aggregate_instance_element_name(info, config, map: nil)
+        return config.name_for(info.defined_type.id, kind: :type) if
+          info.defined_type
+
+        base = info.base
+        return "Seq-#{config.name_for(base.entity.id, kind: :entity)}" if
+          base&.entity?
+
+        if base&.aggregate?
+          inner = aggregate_instance_element_name(base, config, map: map)
+          return "Seq-#{inner.sub(/\ASeq-/, 'seq-')}"
+        end
+        if base&.defined_type
+          name = config.name_for(base.defined_type.id, kind: :type)
+          return "Seq-#{name}-wrapper" if base.simple? || base.enumeration?
+
+          return "Seq-#{name}"
+        end
+
+        base_map = map ||
+          (base&.simple? ? config.map_for(type_ids: base.type_ids) : nil)
+        "Seq-#{base_wrapper_name(base, base_map)}"
+      end
+
+      # 8.2.2.4: nested aggregate structure helpers.
+      def array_of_array?(info)
+        return false unless info.aggregate? && info.base&.aggregate?
+
+        info.aggregate.is_a?(Model::DataTypes::Array) &&
+          info.base.aggregate.is_a?(Model::DataTypes::Array)
+      end
+
+      def deepest_base_info(info)
+        return info unless info.aggregate?
+
+        deepest_base_info(info.base)
       end
 
       def base_wrapper_name(info, map)

@@ -30,6 +30,14 @@ module Expressir
     #   substitution group headed by exp:Entity.
     # - 7.8: a context-schema specific uos element declaration.
     #
+    # Configured derivation (clause 8/10, TODO.p28/05) applies the
+    # clause 8.6 accessor representations, tag-source dynamic subtype
+    # elements, no-tag accessor expansion, type-tag on named non-entity
+    # data types, nested aggregate forms, synthetic/new entity types,
+    # inverse, implementation/ref, single-supertype inheritance
+    # mapping, generate-keys identity constraints and the schema/
+    # document directives; residuals are registered as D-04.
+    #
     # v1 boundary, stated: constrained widths/precisions do not emit
     # facet restrictions; SELECT accessors map their declared members
     # as a choice (the full 7.4 select machinery, including
@@ -257,10 +265,14 @@ module Expressir
         target_namespace ||= config.target_namespace ||
           P28.default_target_namespace(schema.id)
         inline_base ||= active ? config.embed_schema_items? : false
+        aliases = namespace_aliases(active)
+        xs_prefix = aliases.fetch(XS, "xs")
+        exp_prefix = aliases.fetch(COMMON_NS, "exp")
+        target_prefix = aliases.fetch(target_namespace, prefix)
         ctx = Moxml::Context.new
         doc = ctx.create_document
         root = doc.create_element("xs:schema")
-        root.set_attributes(
+        attributes = {
           "targetNamespace" => target_namespace,
           "xmlns:#{prefix}" => target_namespace,
           "xmlns:xs" => XS,
@@ -269,7 +281,8 @@ module Expressir
             active ? config.element_form_default : "unqualified",
           "attributeFormDefault" =>
             active ? config.attribute_form_default : "unqualified",
-        )
+        }
+        root.set_attributes(attributes)
         root.set_attributes("version" => config.schema_version) if
           active && config.schema_version
         doc.add_child(root)
@@ -282,25 +295,607 @@ module Expressir
         else
           root.add_child(import_node(doc, COMMON_NS, base_schema_location))
         end
+        if active
+          config.schema_includes.each do |include|
+            root.add_child(schema_include_node(doc, include))
+          end
+        end
         schema.types.to_a.each do |type|
           next if active && !config.type_kept?(type.id)
 
           node = defined_type_node(doc, schema, prefix, type, inline_base,
                                    config)
           root.add_child(node) if node
+          if active
+            instance_node = defined_type_instance_element_node(
+              doc, schema, prefix, type, inline_base, config
+            )
+            root.add_child(instance_node) if instance_node
+          end
+        end
+        if active
+          emit_configured_object_types(doc, schema, prefix, inline_base, config,
+                                       root)
+          emit_anonymous_aggregate_elements(doc, schema, prefix, inline_base,
+                                            config, root)
         end
         schema.entities.to_a.each do |entity|
           next if active && !config.entity_kept?(entity.id)
 
-          root.add_child(entity_type_node(doc, schema, prefix, entity,
-                                          inline_base, config))
-          root.add_child(entity_element_node(doc, prefix, entity, inline_base,
-                                             config))
+          implementation = active && config.implementation_for_entity(entity.id)
+          if implementation
+            append_xml_fragment(
+              doc, root, implementation,
+              namespaces: fragment_namespaces(config, schema, prefix)
+            )
+          else
+            root.add_child(entity_type_node(doc, schema, prefix, entity,
+                                            inline_base, config))
+          end
+          root.add_child(entity_element_node(doc, schema, prefix, entity,
+                                             inline_base, config))
+          if active && config.tag_values_for(entity.id)
+            tag_source_elements(doc, prefix, entity, inline_base, config, root)
+          end
+        end
+        if active
+          emit_synthetic_entity_nodes(doc, schema, prefix, inline_base, config,
+                                      root)
+          emit_new_entity_nodes(doc, schema, prefix, inline_base, config, root)
         end
         uos_node(doc, schema, prefix, inline_base, config).each do |node|
           root.add_child(node)
         end
-        doc.to_xml
+        apply_namespace_alias_renames(doc.to_xml, prefix, target_namespace,
+                                      target_prefix, xs_prefix, exp_prefix,
+                                      aliases)
+      end
+
+      # 10.2.18/8.7: namespace directives as URI => prefix aliases.
+      def namespace_aliases(active)
+        return {} unless active
+
+        active.schema_namespaces.each_with_object({}) do |directive, result|
+          next unless directive.uri && !directive.uri.empty?
+
+          result[directive.uri] = directive.prefix.to_s
+        end
+      end
+
+      # 8.7.1/8.7.3: namespace prefix aliases — rewrite generated xs:/
+      # exp:/target prefixes and QName attribute values when a
+      # namespace directive overrides them.
+      # 8.7.1/8.7.3: namespace alias declarations plus prefix rewriting of
+      # element tags and QName attribute values. The rewrite runs over the
+      # serialized document because the leptris adapter crashes on
+      # namespace mutation after element creation.
+      QNAME_ATTRIBUTES = %w[
+        type base ref itemType refer substitutionGroup fixed xpath
+      ].freeze
+
+      def apply_namespace_alias_renames(xml, prefix, target_namespace,
+                                        target_prefix, xs_prefix, exp_prefix,
+                                        aliases)
+        extra = aliases.except(XS, COMMON_NS, target_namespace)
+        mapping = {}
+        mapping["xs"] = xs_prefix if xs_prefix != "xs"
+        mapping["exp"] = exp_prefix if exp_prefix != "exp"
+        mapping[prefix] = target_prefix if target_prefix != prefix &&
+          prefix && !prefix.empty?
+        return xml if mapping.empty? && extra.empty?
+
+        result = xml.dup
+        mapping.each do |old_prefix, new_prefix|
+          uri = case old_prefix
+                when "xs" then XS
+                when "exp" then COMMON_NS
+                else target_namespace
+                end
+          declaration = %(xmlns:#{old_prefix}="#{uri}")
+          if new_prefix.empty? && uri == target_namespace
+            result.sub!(declaration, %(xmlns="#{uri}"))
+          elsif new_prefix.empty? ||
+              result.include?(%(xmlns:#{new_prefix}="#{uri}"))
+            result.sub!(/\s*#{Regexp.escape(declaration)}/, "")
+          else
+            result.sub!(declaration, %(xmlns:#{new_prefix}="#{uri}"))
+          end
+        end
+        unless extra.empty?
+          extra_decl = extra.map do |uri, ns_prefix|
+            key = ns_prefix.empty? ? "xmlns" : "xmlns:#{ns_prefix}"
+            %(#{key}="#{uri}")
+          end.join(" ")
+          result.sub!(/\A(<[^>]+?)(\s*\/?>)/m) { "#{Regexp.last_match(1)} #{extra_decl}#{Regexp.last_match(2)}" }
+        end
+        mapping.each do |old_prefix, new_prefix|
+          replacement_prefix = new_prefix.empty? ? "" : "#{new_prefix}:"
+          result.gsub!(/<(\/)?#{Regexp.escape(old_prefix)}:/) do
+            "<#{Regexp.last_match(1)}#{replacement_prefix}"
+          end
+        end
+        unless mapping.empty?
+          pattern = /(\s(?:#{QNAME_ATTRIBUTES.join('|')})=")([^"]*)(")/
+          result.gsub!(pattern) do
+            head = Regexp.last_match(1)
+            value = Regexp.last_match(2)
+            tail = Regexp.last_match(3)
+            "#{head}#{rewrite_qname_value(value, mapping)}#{tail}"
+          end
+        end
+        result
+      end
+
+      def rewrite_qname_value(value, mapping)
+        updated = value.to_s.dup
+        mapping.each do |old_prefix, new_prefix|
+          pattern = /(\A|[\s(\/|])#{Regexp.escape(old_prefix)}:/
+          updated = updated.gsub(pattern) do
+            "#{Regexp.last_match(1)}#{new_prefix}:"
+          end
+        end
+        updated
+      end
+
+      def schema_include_node(doc, include)
+        node = doc.create_element("xs:include")
+        attributes = {}
+        attributes["namespace"] = include.urn if include.urn
+        attributes["schemaLocation"] = include.schema_location if
+          include.schema_location
+        node.set_attributes(attributes)
+        node
+      end
+
+      # 8.5.3.3/8.5.3.4/10.3.7: generic (uosEntity/defaultObjectType)
+      # and root (rootEntity/defaultRootObjectType) entity definitions,
+      # additional objects and the container object carrier (10.3.7.3).
+      def emit_configured_object_types(doc, schema, prefix, inline, config,
+                                       root)
+        config.additional_objects.each do |object|
+          next if (config.generic_entity_name &&
+            config.same_identifier?(object.name, config.generic_entity_name)) ||
+            (config.root_entity_name &&
+              config.same_identifier?(object.name, config.root_entity_name))
+
+          if object.implementation
+            append_xml_fragment(
+              doc, root, object.implementation,
+              namespaces: fragment_namespaces(config, schema, prefix)
+            )
+          else
+            complex = doc.create_element("xs:complexType")
+            complex.set_attributes("name" => object.name,
+                                   "abstract" => "true")
+            root.add_child(complex)
+            element = doc.create_element("xs:element")
+            element.set_attributes(
+              "name" => object.name,
+              "type" => "#{prefix}:#{object.name}",
+              "abstract" => "true",
+            )
+            root.add_child(element)
+          end
+        end
+        emit_generic_entity_node(doc, schema, prefix, inline, config, root)
+        emit_root_entity_node(doc, schema, prefix, inline, config, root)
+        if config.container_object
+          emit_container_object_node(doc, schema, prefix, inline, config,
+                                     root)
+        end
+      end
+
+      def emit_generic_entity_node(doc, schema, prefix, inline, config, root)
+        name = config.generic_entity_name
+        return unless name
+
+        additional = config.additional_object(name)
+        if additional&.implementation
+          append_xml_fragment(
+            doc, root, additional.implementation,
+            namespaces: fragment_namespaces(config, schema, prefix)
+          )
+        else
+          complex = doc.create_element("xs:complexType")
+          complex.set_attributes("name" => name)
+          content = doc.create_element("xs:complexContent")
+          extension = doc.create_element("xs:extension")
+          extension.set_attributes("base" => exp_name("Entity", inline, prefix))
+          added = if config.uos_entity&.name == name
+                    config.uos_entity.added_attributes
+                  else
+                    []
+                  end
+          append_added_attributes(doc, extension, added)
+          content.add_child(extension)
+          complex.add_child(content)
+          root.add_child(complex)
+        end
+        element = doc.create_element("xs:element")
+        element.set_attributes(
+          "name" => name,
+          "type" => "#{prefix}:#{name}",
+          "abstract" => "true",
+          "substitutionGroup" => exp_name("Entity", inline, prefix),
+        )
+        root.add_child(element)
+      end
+
+      def emit_root_entity_node(doc, _schema, prefix, inline, config, root)
+        name = config.root_entity_name
+        return unless name
+        return if name == config.generic_entity_name
+
+        complex = doc.create_element("xs:complexType")
+        complex.set_attributes("name" => name)
+        content = doc.create_element("xs:complexContent")
+        extension = doc.create_element("xs:extension")
+        extension.set_attributes(
+          "base" => generic_entity_type_ref(inline, prefix, config),
+        )
+        added = if config.root_entity&.name == name
+                  config.root_entity.added_attributes
+                else
+                  []
+                end
+        append_added_attributes(doc, extension, added)
+        content.add_child(extension)
+        complex.add_child(content)
+        root.add_child(complex)
+        element = doc.create_element("xs:element")
+        element.set_attributes(
+          "name" => name,
+          "type" => "#{prefix}:#{name}",
+          "abstract" => "true",
+          "substitutionGroup" => generic_entity_element_ref(inline, prefix,
+                                                            config),
+        )
+        root.add_child(element)
+      end
+
+      def emit_container_object_node(doc, schema, prefix, inline, config, root)
+        object = config.container_object
+        name = object.name
+        if object.implementation
+          append_xml_fragment(
+            doc, root, object.implementation,
+            namespaces: fragment_namespaces(config, schema, prefix)
+          )
+        else
+          complex = doc.create_element("xs:complexType")
+          complex.set_attributes("name" => name)
+          content = doc.create_element("xs:complexContent")
+          extension = doc.create_element("xs:extension")
+          extension.set_attributes(
+            "base" => inline ? "#{prefix}:uos_base" : "exp:uos",
+          )
+          content.add_child(extension)
+          complex.add_child(content)
+          root.add_child(complex)
+        end
+        element = doc.create_element("xs:element")
+        element.set_attributes(
+          "name" => name,
+          "type" => "#{prefix}:#{name}",
+          "abstract" => "true",
+          "substitutionGroup" => inline ? "#{prefix}:uos_base" : "exp:uos",
+        )
+        root.add_child(element)
+      end
+
+      def append_added_attributes(doc, extension, added_attributes)
+        Array(added_attributes).each do |added|
+          attribute = doc.create_element("xs:attribute")
+          attributes = (added.attributes || {}).dup
+          attributes["name"] ||= added.name if added.name
+          attribute.set_attributes(attributes)
+          extension.add_child(attribute)
+        end
+      end
+
+      # 8.5.3.3/10.3.7: the generic entity type/element refs used as
+      # extension bases and substitution group heads.
+      def generic_entity_type_ref(inline, prefix, config)
+        name = active_configuration(config)&.generic_entity_name
+        return exp_name("Entity", inline, prefix) unless name
+
+        "#{prefix}:#{name}"
+      end
+
+      def generic_entity_element_ref(inline, prefix, config)
+        name = active_configuration(config)&.generic_entity_name
+        return exp_name("Entity", inline, prefix) unless name
+
+        "#{prefix}:#{name}"
+      end
+
+      # The unit-of-serialization carrier: containerObject name (10.3.7.3)
+      # when configured, otherwise exp:uos (inline uos_base).
+      def carrier_ref(inline, prefix, config)
+        object = active_configuration(config)&.container_object
+        return "#{prefix}:#{object.name}" if object
+
+        inline ? "#{prefix}:uos_base" : "exp:uos"
+      end
+
+      # 7.4.3/8.4.3: the instance element declaration for a defined
+      # data type (wrapper element for simple/enum, extension of the
+      # complexType for aggregates).
+      def defined_type_instance_element_node(doc, _schema, prefix, type,
+                                            inline, config)
+        info = TypeInfo.resolve(_schema, type.underlying_type,
+                                type_ids: [type.id]).dup
+        info.defined_type = type
+        name = mapped(type.id, config, :type)
+        node = doc.create_element("xs:element")
+        group_ref = lambda do |parent|
+          group = doc.create_element("xs:attributeGroup")
+          group.set_attributes(
+            "ref" => exp_name("instanceAttributes", inline, prefix),
+          )
+          parent.add_child(group)
+        end
+        if info.simple? || info.enumeration?
+          node.set_attributes("name" => "#{name}-wrapper", "nillable" => "true")
+          complex = doc.create_element("xs:complexType")
+          simple_content = doc.create_element("xs:simpleContent")
+          extension = doc.create_element("xs:extension")
+          extension.set_attributes("base" => "#{prefix}:#{name}")
+          group_ref.call(extension)
+          simple_content.add_child(extension)
+          complex.add_child(simple_content)
+          node.add_child(complex)
+          node
+        elsif info.aggregate?
+          node.set_attributes("name" => name, "nillable" => "true")
+          complex = doc.create_element("xs:complexType")
+          content = doc.create_element("xs:complexContent")
+          extension = doc.create_element("xs:extension")
+          extension.set_attributes("base" => "#{prefix}:#{name}")
+          group_ref.call(extension)
+          content.add_child(extension)
+          complex.add_child(content)
+          node.add_child(complex)
+          node
+        end
+      end
+
+      # 8.5.11: dynamic subtype elements for tag-source/tag-values.
+      def tag_source_elements(doc, prefix, entity, _inline, config, root)
+        entity_name = mapped(entity.id, config, :entity)
+        config.tag_values_for(entity.id).each do |value|
+          element = doc.create_element("xs:element")
+          attributes = {
+            "name" => value,
+            "type" => "#{prefix}:#{entity_name}",
+            "nillable" => "true",
+          }
+          if inheritance_applies?(entity, config)
+            attributes["block"] = "extension restriction"
+            attributes["substitutionGroup"] = "#{prefix}:#{entity_name}"
+          else
+            attributes["block"] = "#all"
+          end
+          element.set_attributes(attributes)
+          root.add_child(element)
+        end
+      end
+
+      # 10.3.3.1/8.5.4.5: synthetic entity types.
+      def emit_synthetic_entity_nodes(doc, schema, prefix, inline, config,
+                                      root)
+        config.synthetic_directives.each do |directive|
+          entities = directive.synthetic.to_s.split(/\s+/).reject(&:empty?)
+            .filter_map { |id| TypeInfo.find_entity(schema, id) }
+          next if entities.empty?
+
+          name = directive.name || entities.map do |entity|
+            mapped(entity.id, config, :entity)
+          end.join("-")
+          specs = synthetic_attribute_specs(doc, schema, prefix, entities,
+                                            inline, config)
+          complex = doc.create_element("xs:complexType")
+          complex.set_attributes("name" => name)
+          configured_complex_content_body(
+            doc, prefix, complex, specs, inline,
+            base: generic_entity_type_ref(inline, prefix, config)
+          )
+          root.add_child(complex)
+          element = doc.create_element("xs:element")
+          element.set_attributes(
+            "name" => name,
+            "type" => "#{prefix}:#{name}",
+            "nillable" => "true",
+            "block" => "#all",
+            "substitutionGroup" => generic_entity_element_ref(inline, prefix,
+                                                              config),
+          )
+          root.add_child(element)
+        end
+      end
+
+      def synthetic_attribute_specs(doc, schema, prefix, entities, inline, config)
+        seen = {}
+        specs = []
+        entities.each do |entity|
+          entity_ids = [entity.id] +
+            Array(entity.supertype_closure).map(&:id)
+          closure_attributes(entity).each do |attribute|
+            key = attribute.id&.safe_downcase
+            next if key && seen[key]
+
+            seen[key] = true
+            next unless config.attribute_kept?(
+              attribute_id: attribute.id, entity_ids: entity_ids,
+            )
+
+            spec = configured_accessor_spec(doc, schema, prefix, attribute,
+                                            entity_ids, inline, config)
+            specs << spec if spec
+          end
+        end
+        specs
+      end
+
+      # 10.3.3.2: new entity types (new="true").
+      def emit_new_entity_nodes(doc, schema, prefix, inline, config, root)
+        config.new_entity_directives.each do |directive|
+          select = directive.select.to_s.split(/\s+/).reject(&:empty?)
+          base_entity = select.length == 1 &&
+            TypeInfo.find_entity(schema, select.first)
+          unless base_entity
+            raise Expressir::UsageError,
+                  "entity new=\"true\" name '#{directive.name}' requires a " \
+                  "single select entity (10.3.3.2)"
+          end
+
+          base_entity_ids = [base_entity.id] +
+            Array(base_entity.supertype_closure).map(&:id)
+          specs = directive.attributes.filter_map do |attribute_directive|
+            attribute = new_entity_attribute(
+              schema, base_entity, directive, attribute_directive
+            )
+            next unless attribute
+
+            configured_accessor_spec(doc, schema, prefix, attribute,
+                                     base_entity_ids + [directive.name],
+                                     inline, config)
+          end
+          complex = doc.create_element("xs:complexType")
+          complex.set_attributes("name" => directive.name)
+          base = if directive.map
+                   if directive.map.include?(":")
+                     directive.map
+                   else
+                     "#{prefix}:#{directive.map}"
+                   end
+                 else
+                   generic_entity_type_ref(inline, prefix, config)
+                 end
+          configured_complex_content_body(doc, prefix, complex, specs, inline,
+                                          base: base)
+          root.add_child(complex)
+          element = doc.create_element("xs:element")
+          element.set_attributes(
+            "name" => directive.name,
+            "type" => "#{prefix}:#{directive.name}",
+            "nillable" => "true",
+            "substitutionGroup" => generic_entity_element_ref(inline, prefix,
+                                                              config),
+          )
+          root.add_child(element)
+        end
+      end
+
+      def new_entity_attribute(_schema, base_entity, _entity_directive,
+                               attribute_directive)
+        if attribute_directive.new
+          return Model::Declarations::Attribute.new(
+            id: attribute_directive.name,
+            kind: Model::Declarations::Attribute::EXPLICIT,
+            optional: false,
+            type: Model::DataTypes::String.new,
+          )
+        end
+
+        token = attribute_directive.select.to_s.split(".").last
+        closure_attributes(base_entity).find do |attribute|
+          attribute.id&.safe_downcase == token&.safe_downcase
+        end
+      end
+
+      # implementation / ref fragments (10.2.19/10.2.21): verbatim XML
+      # Schema fragments copied from the configuration value.
+      def append_xml_fragment(doc, parent, fragment, namespaces: {})
+        ns = { "xs" => XS, "exp" => COMMON_NS }.merge(namespaces || {})
+        declarations = ns.map do |prefix, uri|
+          "xmlns:#{prefix}=\"#{uri}\""
+        end.join(" ")
+        wrapped = Moxml::Context.new.parse(
+          "<__fragment #{declarations}>#{fragment}</__fragment>",
+        )
+        wrapped.root.children.grep(Moxml::Element).each do |child|
+          parent.add_child(clone_element(doc, child))
+        end
+      end
+
+      def fragment_namespaces(config, schema, prefix)
+        active = active_configuration(config)
+        namespaces = {}
+        target = active&.target_namespace ||
+          (schema ? P28.default_target_namespace(schema.id) : nil)
+        namespaces[prefix] = target if prefix && !prefix.empty? && target
+        active&.schema_namespaces&.each do |directive|
+          next unless directive.prefix && !directive.prefix.empty? &&
+            directive.uri
+
+          namespaces[directive.prefix] = directive.uri
+        end
+        namespaces
+      end
+
+      def clone_element(doc, source)
+        name = if source.namespace_prefix
+                 "#{source.namespace_prefix}:#{source.name}"
+               else
+                 source.name
+               end
+        node = doc.create_element(name)
+        attributes = source.attributes.each_with_object({}) do |attribute, result|
+          prefix = attribute.namespace&.prefix
+          key = if prefix && !prefix.empty?
+                  "#{prefix}:#{attribute.name}"
+                else
+                  attribute.name
+                end
+          result[key] = attribute.value
+        end
+        node.set_attributes(attributes) unless attributes.empty?
+        elements = source.children.grep(Moxml::Element)
+        text = source.children.grep_v(Moxml::Element).map(&:text).join
+        node.content = text unless text.empty?
+        elements.each { |child| node.add_child(clone_element(doc, child)) }
+        node
+      end
+
+      # 10.2.15/8.5.4: the inheritance mapping applies to an entity when
+      # inheritance="true" and it has a single immediate supertype.
+      def inheritance_applies?(entity, config)
+        return false unless active_configuration(config)
+        return false unless config.inheritance_for([entity.id])
+
+        immediate_supertypes(entity, entity.respond_to?(:schema) ? entity.schema : nil).length <= 1
+      end
+
+      def immediate_supertype_ids(entity)
+        Array(entity.subtype_of).filter_map do |reference|
+          if reference.respond_to?(:id)
+            reference.id
+          elsif reference.respond_to?(:base_path) && reference.base_path
+            reference.base_path.to_s.split(".").last
+          else
+            reference.to_s
+          end
+        end
+      end
+
+      def immediate_supertypes(entity, schema)
+        ids = immediate_supertype_ids(entity)
+        return ids if schema.nil?
+
+        ids.filter_map { |id| TypeInfo.find_entity(schema, id) }
+      end
+
+      def effective_inheritance_base(doc_schema, entity, config, prefix, _inline)
+        ids = immediate_supertype_ids(entity)
+        return nil if ids.empty?
+
+        supertype = TypeInfo.find_entity(doc_schema, ids.first)
+        return nil unless supertype
+        return nil unless inheritance_applies?(entity, config)
+        return nil unless inheritance_applies?(supertype, config)
+
+        "#{prefix}:#{mapped(supertype.id, config, :entity)}"
       end
 
       def active_configuration(config)
@@ -559,7 +1154,7 @@ module Expressir
         notation = config.notation_for(type_ids: info.type_ids)
         if notation && info.simple? && info.kind == :string
           base = configured_simple_type_name(schema, underlying_info, inline,
-                                             config)
+                                             config, prefix: prefix)
           return notation_type_node(doc, name, base, notation)
         end
 
@@ -581,7 +1176,7 @@ module Expressir
                 "configured derivation (TODO.p28/05 boundary)"
         else
           base = configured_simple_type_name(schema, underlying_info, inline,
-                                             config)
+                                             config, prefix: prefix)
           simple_type_node(doc, prefix, name, base)
         end
       end
@@ -596,6 +1191,12 @@ module Expressir
       def configured_aggregate_type_node(doc, schema, prefix, name, info,
                                          inline, config)
         base = info.base
+        if base&.aggregate?
+          return configured_nested_aggregate_type_node(
+            doc, schema, prefix, name, info, inline, config
+          )
+        end
+
         tagless = config.tagless_for(
           type_ids: info.type_ids,
           default: default_tagless?(info, config),
@@ -603,12 +1204,272 @@ module Expressir
         if tagless
           return entity_refs_type_node(doc, name) if base.entity?
 
-          item_type = configured_simple_type_name(schema, base, inline, config)
+          item_type = configured_simple_type_name(schema, base, inline,
+                                                  config, prefix: prefix)
           return simple_list_node(doc, name, item_type)
         end
 
         sequence_of_elements_type_node(doc, schema, prefix, name, base,
                                        inline, config)
+      end
+
+      # 8.2.2.4: nested aggregate data types (sequence-of-rows or
+      # multi-dimensional array).
+      # rubocop:disable-next Metrics/ParameterLists
+      def configured_nested_aggregate_type_node(doc, schema, prefix, name,
+                                                info, inline, config,
+                                                entity_ids: [],
+                                                attribute_id: nil)
+        flatten = config.flatten_for(
+          type_ids: info.type_ids, entity_ids: entity_ids,
+          attribute_id: attribute_id
+        )
+        node = doc.create_element("xs:complexType")
+        node.set_attributes("name" => name) if name
+        ref = if flatten || TypeInfo.array_of_array?(info)
+                instance_element_ref(schema, TypeInfo.deepest_base_info(info),
+                                     prefix, inline, config)
+              else
+                custom = config.aggregate_name_for(
+                  attribute_id: attribute_id, entity_ids: entity_ids, depth: 0,
+                )
+                if custom
+                  "#{prefix}:#{custom}"
+                else
+                  instance_element_ref(schema, info.base, prefix, inline,
+                                       config)
+                end
+              end
+        sequence = doc.create_element("xs:sequence")
+        component = doc.create_element("xs:element")
+        component.set_attributes(
+          "ref" => ref, "minOccurs" => "0", "maxOccurs" => "unbounded",
+        )
+        sequence.add_child(component)
+        node.add_child(sequence)
+        add_aggregate_attributes(doc, node, ref)
+        node
+      end
+
+      def add_aggregate_attributes(doc, node, item_ref)
+        ref_attr = doc.create_element("xs:attribute")
+        ref_attr.set_attributes("name" => "ref", "type" => "xs:IDREF",
+                                "use" => "optional")
+        node.add_child(ref_attr)
+        size_attr = doc.create_element("xs:attribute")
+        size_attr.set_attributes("name" => "arraySize", "type" => "xs:string",
+                                 "use" => "optional")
+        node.add_child(size_attr)
+        item_attr = doc.create_element("xs:attribute")
+        item_attr.set_attributes("name" => "itemType", "fixed" => item_ref)
+        node.add_child(item_attr)
+      end
+
+      # 8.4.2: anonymous aggregate instance element declarations
+      # (Seq-*) referenced by double-tag, type-tag, attribute-content
+      # and nested aggregate occurrences.
+      def emit_anonymous_aggregate_elements(doc, schema, prefix, inline,
+                                            config, root)
+        collect_anonymous_aggregates(schema, config).each do |info|
+          node = anonymous_aggregate_element_node(doc, schema, prefix, info,
+                                                  inline, config)
+          root.add_child(node) if node
+        end
+        collect_named_aggregates(schema, config).each do |entry|
+          name, info, entity_ids, attribute_id, depth = entry
+          node = anonymous_aggregate_element_node(
+            doc, schema, prefix, info, inline, config,
+            name_override: name, entity_ids: entity_ids,
+            attribute_id: attribute_id, aggregate_depth: depth + 1
+          )
+          root.add_child(node) if node
+        end
+      end
+
+      def collect_named_aggregates(schema, config)
+        result = []
+        Array(schema.entities).each do |entity|
+          next unless config.entity_kept?(entity.id)
+
+          entity_ids = [entity.id] +
+            Array(entity.supertype_closure).map(&:id)
+          closure_attributes(entity).each do |attribute|
+            next unless config.attribute_kept?(
+              attribute_id: attribute.id, entity_ids: entity_ids,
+            )
+
+            info = TypeInfo.resolve(schema, attribute.type)
+            collect_named_aggregate_chain(
+              config, info, result, entity_ids: entity_ids,
+                                    attribute_id: attribute.id
+            )
+          end
+        end
+        Array(schema.types).each do |type|
+          next unless config.type_kept?(type.id)
+
+          info = TypeInfo.resolve(schema, type.underlying_type,
+                                  type_ids: [type.id]).dup
+          info.defined_type = type
+          next unless info.aggregate?
+
+          collect_named_aggregate_chain(config, info, result,
+                                        type_ids: [type.id])
+        end
+        result.uniq { |entry| entry[0].downcase }
+      end
+
+      def collect_named_aggregate_chain(config, info, result, entity_ids: [],
+                                        attribute_id: nil, type_ids: [])
+        depth = 0
+        loop do
+          name = config.aggregate_name_for(
+            attribute_id: attribute_id, entity_ids: entity_ids,
+            type_ids: type_ids, depth: depth
+          )
+          break unless name
+
+          inner = info
+          (depth + 1).times { inner = inner.base if inner&.aggregate? }
+          break unless inner&.aggregate?
+
+          result << [name, inner, entity_ids, attribute_id, depth]
+          depth += 1
+        end
+      end
+
+      def collect_anonymous_aggregates(schema, config)
+        infos = []
+        Array(schema.entities).each do |entity|
+          next unless config.entity_kept?(entity.id)
+
+          entity_ids = [entity.id] +
+            Array(entity.supertype_closure).map(&:id)
+          closure_attributes(entity).each do |attribute|
+            next unless config.attribute_kept?(
+              attribute_id: attribute.id, entity_ids: entity_ids,
+            )
+
+            collect_aggregate_infos(TypeInfo.resolve(schema, attribute.type),
+                                    infos)
+          end
+        end
+        Array(schema.types).each do |type|
+          next unless config.type_kept?(type.id)
+
+          info = TypeInfo.resolve(schema, type.underlying_type,
+                                  type_ids: [type.id]).dup
+          info.defined_type = type
+          collect_aggregate_infos(info&.base, infos) if info&.aggregate?
+        end
+        Array(schema.entities).each do |entity|
+          next unless config.entity_kept?(entity.id)
+
+          inverse_attributes(entity).each do |inverse_attribute|
+            next unless config.inverse_attribute_kept?(
+              entity.id, inverse_attribute.id
+            )
+
+            collect_aggregate_infos(
+              TypeInfo.resolve(schema, inverse_attribute.type), infos
+            )
+          end
+        end
+        config.invert_directives.each do |entry|
+          inverse = entry[:inverse]
+          next unless inverse.max_occurs != 1
+
+          owner = TypeInfo.find_entity(schema, inverse.invert.to_s.split(".").first)
+          next unless owner
+
+          type = Model::DataTypes::Set.new(
+            base_type: Model::References::SimpleReference.new(id: owner.id),
+          )
+          collect_aggregate_infos(TypeInfo.resolve(schema, type), infos)
+        end
+        infos.uniq do |info|
+          TypeInfo.aggregate_instance_element_name(info, config)
+        end
+      end
+
+      def collect_aggregate_infos(info, infos)
+        return unless info&.aggregate?
+
+        infos << info unless info.defined_type
+        collect_aggregate_infos(info.base, infos)
+      end
+
+      # rubocop:disable-next Metrics/ParameterLists
+      def anonymous_aggregate_element_node(doc, schema, prefix, info, inline,
+                                           config, name_override: nil,
+                                           entity_ids: [], attribute_id: nil,
+                                           aggregate_depth: 0)
+        name = name_override ||
+          TypeInfo.aggregate_instance_element_name(info, config)
+        base = info.base
+        element = doc.create_element("xs:element")
+        element.set_attributes("name" => name, "nillable" => "true")
+        complex = doc.create_element("xs:complexType")
+        group = lambda do |parent|
+          group_node = doc.create_element("xs:attributeGroup")
+          group_node.set_attributes(
+            "ref" => exp_name("instanceAttributes", inline, prefix),
+          )
+          parent.add_child(group_node)
+        end
+        if base.aggregate?
+          flatten = config.flatten_for(
+            type_ids: info.type_ids, entity_ids: entity_ids,
+            attribute_id: attribute_id, aggregate_depth: aggregate_depth
+          )
+          target = if flatten || TypeInfo.array_of_array?(info)
+                     TypeInfo.deepest_base_info(info)
+                   else
+                     base
+                   end
+          ref = instance_element_ref(schema, target, prefix, inline, config)
+          add_ref_sequence(doc, complex, ref)
+          group.call(complex)
+          add_aggregate_attributes(doc, complex, ref)
+        elsif config.tagless_for(
+          type_ids: info.type_ids, entity_ids: entity_ids,
+          attribute_id: attribute_id, aggregate_depth: aggregate_depth,
+          default: default_tagless?(info, config)
+        )
+          simple_content = doc.create_element("xs:simpleContent")
+          extension = doc.create_element("xs:extension")
+          extension.set_attributes("base" => "xs:string")
+          group.call(extension)
+          if base.entity?
+            add_aggregate_attributes(
+              doc, extension,
+              instance_element_ref(schema, base, prefix, inline, config)
+            )
+          else
+            item = configured_simple_type_name(schema, base, inline, config,
+                                               prefix: prefix)
+            add_aggregate_attributes(doc, extension, item)
+          end
+          simple_content.add_child(extension)
+          complex.add_child(simple_content)
+        else
+          ref = instance_element_ref(schema, base, prefix, inline, config)
+          add_ref_sequence(doc, complex, ref)
+          group.call(complex)
+          add_aggregate_attributes(doc, complex, ref)
+        end
+        element.add_child(complex)
+        element
+      end
+
+      def add_ref_sequence(doc, complex, ref)
+        sequence = doc.create_element("xs:sequence")
+        component = doc.create_element("xs:element")
+        component.set_attributes(
+          "ref" => ref, "minOccurs" => "0", "maxOccurs" => "unbounded",
+        )
+        sequence.add_child(component)
+        complex.add_child(sequence)
       end
 
       def default_tagless?(info, config)
@@ -629,11 +1490,13 @@ module Expressir
 
       def configured_aggregate_tagless(_schema, config, info, entity_ids: [],
                                        attribute_id: nil,
-                                       declaring_entity: nil)
+                                       declaring_entity: nil,
+                                       aggregate_depth: 0)
         config.tagless_for(
           type_ids: info.type_ids, entity_ids: entity_ids,
           attribute_id: attribute_id,
           declaring_entity: declaring_entity,
+          aggregate_depth: aggregate_depth,
           default: default_tagless?(info, config)
         )
       end
@@ -678,8 +1541,9 @@ module Expressir
       def instance_element_ref(_schema, info, prefix, inline, config)
         if info.entity?
           "#{prefix}:#{mapped(info.entity.id, config, :entity)}"
-        elsif info.defined_type
-          name = TypeInfo.instance_element_name(info, config)
+        elsif info.defined_type || info.aggregate? || info.enumeration?
+          map = info.simple? ? config.map_for(type_ids: info.type_ids) : nil
+          name = TypeInfo.instance_element_name(info, config, map: map)
           "#{prefix}:#{name}"
         else
           map = info.simple? ? config.map_for(type_ids: info.type_ids) : nil
@@ -766,36 +1630,221 @@ module Expressir
         node.set_attributes("abstract" => "true") if entity.abstract
         entity_ids = [entity.id] +
           Array(entity.supertype_closure).map(&:id)
-        specs = closure_attributes(entity).filter_map do |attribute|
-          next unless config.attribute_kept?(
-            attribute_id: attribute.id, entity_ids: entity_ids,
-          )
-
-          configured_accessor_spec(doc, schema, prefix, attribute,
-                                   entity_ids, inline, config)
-        end
+        inheritance_base = inheritance_mapping_base(schema, entity, config,
+                                                    prefix)
+        attribute_list = if inheritance_base
+                           direct_explicit_attributes(entity)
+                         else
+                           closure_attributes(entity)
+                         end
+        specs = configured_entity_specs(doc, schema, prefix, entity, entity_ids,
+                                        attribute_list, inline, config)
+        specs.concat(
+          configured_inverse_specs(doc, schema, prefix, entity, inline, config),
+        )
+        validate_configured_spec_names!(specs, entity)
         apply_facet(node, config.facet_for(entity.id))
         simple = specs.find { |spec| spec[:mode] == :simple_content }
         if simple
           configured_simple_content_body(doc, node, specs, simple)
         else
-          configured_complex_content_body(doc, prefix, node, specs, inline)
+          base = inheritance_base ||
+            entity_base_type_ref(entity, config, prefix, inline)
+          configured_complex_content_body(doc, prefix, node, specs, inline,
+                                          base: base,
+                                          sequence: !inheritance_base.nil?)
         end
         node
       end
 
-      def configured_complex_content_body(doc, prefix, node, specs, inline)
+      # 10.5.1/8.6: accessor specs for an entity's attributes, expanding
+      # no-tag attributes into the associated entity's accessors.
+      def configured_entity_specs(doc, schema, prefix, entity, entity_ids,
+                                  attribute_list, inline, config)
+        tag_source = config.tag_source_for(entity.id)
+        specs = []
+        attribute_list.each do |attribute|
+          declaring = declaring_entity_for(entity, attribute)
+          declaring_id = declaring ? declaring.id : entity.id
+          next unless config.attribute_kept?(
+            attribute_id: attribute.id, entity_ids: entity_ids,
+          )
+          next unless config.inverted_attribute_kept?(declaring_id,
+                                                      attribute.id)
+
+          info = TypeInfo.resolve(schema, attribute.type)
+          forced_content = if config.inversion_for(declaring_id, attribute.id)
+                             "ref"
+                           end
+          exp_attribute = config.exp_attribute_for(
+            type_kind: info.entity? ? :entity : :other,
+            entity_ids: entity_ids, attribute_id: attribute.id
+          )
+          representation = applied_representation(exp_attribute, info, config)
+          if representation == "no-tag"
+            expanded = expand_no_tag_specs(doc, schema, prefix, entity,
+                                           attribute, info, inline, config)
+            if expanded
+              specs.concat(expanded)
+              next
+            end
+            representation = default_representation(info)
+          end
+          spec = configured_accessor_spec(
+            doc, schema, prefix, attribute, entity_ids, inline, config,
+            forced_content: forced_content,
+            forced_representation: representation,
+            tag_source: tag_source && tag_source.casecmp?(attribute.id.to_s)
+          )
+          specs << spec if spec
+        end
+        specs
+      end
+
+      # 10.5.1.5/8.6.6: no-tag replaces the accessor by the accessors of
+      # the associated entity data type. A polymorphic value is an
+      # error (10.2.5); OPTIONAL falls back to the default double-tag.
+      def expand_no_tag_specs(doc, schema, prefix, _entity, attribute, info,
+                              inline, config)
+        associated = info.entity
+        return nil unless associated
+
+        if entity_has_subtypes?(schema, associated)
+          raise Expressir::UsageError,
+                "exp-attribute=\"no-tag\" on attribute '#{attribute.id}' " \
+                "requires an entity data type without subtypes (10.2.5)"
+        end
+        return nil if attribute.respond_to?(:optional) && attribute.optional
+
+        associated_ids = [associated.id] +
+          Array(associated.supertype_closure).map(&:id)
+        closure_attributes(associated).filter_map do |assoc_attribute|
+          next unless config.attribute_kept?(
+            attribute_id: assoc_attribute.id, entity_ids: associated_ids,
+          )
+          next unless config.inverted_attribute_kept?(associated.id,
+                                                      assoc_attribute.id)
+
+          assoc_info = TypeInfo.resolve(schema, assoc_attribute.type)
+          exp_attribute = config.exp_attribute_for(
+            type_kind: assoc_info.entity? ? :entity : :other,
+            entity_ids: associated_ids, attribute_id: assoc_attribute.id
+          )
+          representation = applied_representation(exp_attribute, assoc_info,
+                                                  config)
+          configured_accessor_spec(
+            doc, schema, prefix, assoc_attribute, associated_ids, inline,
+            config, forced_representation: representation,
+                    tag_source: config.tag_source_for(associated.id)&.casecmp?(
+                      assoc_attribute.id.to_s,
+                    )
+          )
+        end
+      end
+
+      def entity_has_subtypes?(schema, entity)
+        Array(schema.entities).any? do |candidate|
+          candidate.id != entity.id &&
+            Array(candidate.supertype_closure).any? do |supertype|
+              supertype.id == entity.id
+            end
+        end
+      end
+
+      def validate_configured_spec_names!(specs, entity)
+        seen = {}
+        specs.each do |spec|
+          name = spec[:name]
+          if name.nil? && spec[:node]
+            name = spec[:node].attribute("name")&.value
+          end
+          next unless name && !name.empty?
+
+          key = name.downcase
+          if seen.key?(key)
+            raise Expressir::UsageError,
+                  "configured accessors for entity '#{entity.id}' " \
+                  "conflict on '#{name}' (10.2.5)"
+          end
+          seen[key] = spec
+        end
+      end
+
+      def declaring_entity_for(entity, attribute)
+        ([entity] + Array(entity.supertype_closure)).find do |candidate|
+          Array(candidate.attributes).any? { |attr| attr.equal?(attribute) } ||
+            Array(candidate.attributes).any? do |attr|
+              attr.instance_of?(Model::Declarations::Attribute) &&
+                attr.id&.safe_downcase == attribute.id&.safe_downcase
+            end
+        end
+      end
+
+      def direct_explicit_attributes(entity)
+        Array(entity.attributes).select do |attribute|
+          attribute.instance_of?(Model::Declarations::Attribute) &&
+            !derived_or_inverse?(attribute)
+        end
+      end
+
+      def derived_or_inverse?(attribute)
+        attribute.respond_to?(:kind) &&
+          [Model::Declarations::Attribute::DERIVED,
+           Model::Declarations::Attribute::INVERSE].include?(attribute.kind)
+      end
+
+      def entity_base_type_ref(entity, config, prefix, inline)
+        root_name = active_configuration(config)&.root_entity_name
+        if root_name && immediate_supertype_ids(entity).empty?
+          "#{prefix}:#{root_name}"
+        else
+          generic_entity_type_ref(inline, prefix, config)
+        end
+      end
+
+      # 10.2.15/8.5.4: the inheritance mapping applies when
+      # inheritance="true" and the entity has a single immediate
+      # supertype, with no redeclarations (redeclarations fall back to
+      # the inheritance-free mapping here).
+      def inheritance_mapping_base(schema, entity, config, prefix)
+        return nil unless active_configuration(config)
+        return nil unless inheritance_applies?(entity, config)
+
+        ids = immediate_supertype_ids(entity)
+        return nil unless ids.length <= 1
+
+        direct = direct_explicit_attributes(entity)
+        closure_keys = Array(entity.supertype_closure).flat_map do |supertype|
+          direct_explicit_attributes(supertype).map { |a| a.id&.safe_downcase }
+        end
+        return nil if direct.any? do |attribute|
+          closure_keys.include?(attribute.id&.safe_downcase)
+        end
+
+        return nil if ids.empty?
+
+        supertype = TypeInfo.find_entity(schema, ids.first)
+        return nil unless supertype
+        return nil unless inheritance_applies?(supertype, config)
+
+        "#{prefix}:#{mapped(supertype.id, config, :entity)}"
+      end
+
+      def configured_complex_content_body(doc, prefix, node, specs, inline,
+                                          base: nil, sequence: false)
         content = doc.create_element("xs:complexContent")
         extension = doc.create_element("xs:extension")
-        extension.set_attributes("base" => exp_name("Entity", inline, prefix))
+        extension.set_attributes(
+          "base" => base || exp_name("Entity", inline, prefix),
+        )
         elements = specs.select do |spec|
           ELEMENT_SPEC_MODES.include?(spec[:mode])
         end
         attributes = specs.select { |spec| spec[:mode] == :attribute }
         if !elements.empty? || specs.empty?
-          all_node = doc.create_element("xs:all")
-          elements.each { |spec| all_node.add_child(spec[:node]) }
-          extension.add_child(all_node)
+          group = doc.create_element(sequence ? "xs:sequence" : "xs:all")
+          elements.each { |spec| group.add_child(spec[:node]) }
+          extension.add_child(group)
         end
         attributes.each { |spec| extension.add_child(spec[:node]) }
         content.add_child(extension)
@@ -834,11 +1883,15 @@ module Expressir
 
       AccessorContext = Struct.new(
         :doc, :schema, :prefix, :inline, :config, :info, :name, :map_type,
-        :optional, :use, :entity_ids, :attribute_id, keyword_init: true
+        :optional, :use, :entity_ids, :attribute_id, :content,
+        keyword_init: true
       )
 
+      # rubocop:disable-next Metrics/ParameterLists
       def configured_accessor_spec(doc, schema, prefix, attribute, entity_ids,
-                                   inline, config)
+                                   inline, config, forced_content: nil,
+                                   forced_representation: nil,
+                                   tag_source: false)
         info = TypeInfo.resolve(schema, attribute.type)
         type_kind = info.entity? ? :entity : :other
         exp_attribute = config.exp_attribute_for(
@@ -854,11 +1907,18 @@ module Expressir
                    else
                      config.exp_type_for_type(info.type_ids)
                    end
-        content = effective_content(content, use_id, exp_type)
+        content = if info.entity?
+                    effective_content(content, use_id, exp_type)
+                  else
+                    effective_content_for_non_entity(content, use_id, exp_type)
+                  end
+        content = forced_content if forced_content
         notation = config.notation_for(
           type_ids: info.type_ids, entity_ids: entity_ids,
           attribute_id: attribute.id
         )
+        optional = attribute.respond_to?(:optional) && attribute.optional
+        optional = true if tag_source
         context = AccessorContext.new(
           doc: doc, schema: schema, prefix: prefix, inline: inline,
           config: config, info: info,
@@ -866,12 +1926,27 @@ module Expressir
                                                          attribute_id: attribute.id),
           map_type: configured_attribute_map(config, info, entity_ids,
                                              attribute.id),
-          optional: attribute.respond_to?(:optional) && attribute.optional,
+          optional: optional,
           use: config.use_for(entity_ids: entity_ids,
                               attribute_id: attribute.id),
-          entity_ids: entity_ids, attribute_id: attribute.id
+          entity_ids: entity_ids, attribute_id: attribute.id,
+          content: content
         )
-        representation = applied_representation(exp_attribute, info)
+        representation = forced_representation ||
+          applied_representation(exp_attribute, info, config)
+
+        ref = config.ref_for_attribute(
+          attribute_id: attribute.id, entity_ids: entity_ids,
+        )
+        return configured_ref_spec(context, ref, representation) if ref
+
+        implementation = config.implementation_for_attribute(
+          attribute_id: attribute.id, entity_ids: entity_ids,
+        )
+        if implementation
+          return configured_implementation_spec(context, implementation,
+                                                representation)
+        end
 
         case representation
         when "attribute-content"
@@ -885,7 +1960,8 @@ module Expressir
             mode: :simple_content,
             info: info,
             base_type: configured_simple_type_name(
-              schema, info, inline, config, attr_map: context.map_type
+              context.schema, info, inline, config, attr_map: context.map_type,
+                                                    prefix: context.prefix
             ),
             attribute: attribute,
           }
@@ -895,10 +1971,17 @@ module Expressir
         end
       end
 
-      # Directives outside the v1 configured surface (no-tag, type-tag
-      # on non-entity data types, double-tag on aggregates) keep the
-      # default representation (D-04).
-      def applied_representation(exp_attribute, info)
+      # 10.5.1 exp-attribute applicability (the shared Configuration
+      # rule).
+      def applied_representation(exp_attribute, info, config = nil)
+        if config
+          return config.applied_exp_attribute(
+            exp_attribute,
+            entity: info.entity?, simple: info.simple?,
+            named: config.named_type?(info)
+          )
+        end
+
         case exp_attribute
         when "no-tag"
           info.entity? ? "double-tag" : "attribute-tag"
@@ -907,10 +1990,14 @@ module Expressir
         when "no-tag-simple"
           info.simple? ? "no-tag-simple" : "attribute-tag"
         when "double-tag"
-          info.entity? || info.simple? ? "double-tag" : "attribute-tag"
+          "double-tag"
         else
           exp_attribute
         end
+      end
+
+      def default_representation(info)
+        info.entity? ? "double-tag" : "attribute-tag"
       end
 
       def effective_content(content, use_id, exp_type)
@@ -920,6 +2007,202 @@ module Expressir
         return "value" if exp_type == "value"
 
         "ref"
+      end
+
+      # 9.4.1 for non-entity values: by-value unless content=ref or
+      # exp-type=root.
+      def effective_content_for_non_entity(content, use_id, exp_type)
+        return "value" if use_id
+        return "value" if content == "value"
+        return "ref" if content == "ref"
+        return "value" if exp_type == "value"
+        return "ref" if exp_type == "root"
+
+        "value"
+      end
+
+      # 10.2.19: ref replaces the accessor mapping with a reference.
+      def configured_ref_spec(context, ref, representation)
+        if representation == "attribute-content"
+          node = context.doc.create_element("xs:attribute")
+          node.set_attributes(
+            "ref" => ref,
+            "use" => context.optional ? "optional" : "required",
+          )
+          { mode: :attribute, node: node }
+        else
+          node = context.doc.create_element("xs:element")
+          node.set_attributes(
+            "ref" => ref,
+            "minOccurs" => context.optional ? "0" : "1",
+          )
+          { mode: :ref, node: node }
+        end
+      end
+
+      # 10.2.21: implementation inserts the XML Schema type
+      # specification verbatim as the accessor's data type.
+      def configured_implementation_spec(context, implementation,
+                                         representation)
+        if representation == "attribute-content"
+          node = context.doc.create_element("xs:attribute")
+          node.set_attributes("name" => context.name)
+          node.set_attributes(
+            "use" => accessor_use(context.use, context.optional),
+          )
+          append_xml_fragment(
+            context.doc, node, implementation,
+            namespaces: fragment_namespaces(context.config, context.schema,
+                                            context.prefix)
+          )
+          { mode: :attribute, node: node }
+        else
+          node = context.doc.create_element("xs:element")
+          node.set_attributes("name" => context.name)
+          apply_element_occurrence!(node, context.optional, context.use)
+          append_xml_fragment(
+            context.doc, node, implementation,
+            namespaces: fragment_namespaces(context.config, context.schema,
+                                            context.prefix)
+          )
+          { mode: :element, node: node }
+        end
+      end
+
+      # 10.3.5/8.6.2: INVERSE attributes kept by an inverse directive
+      # or keep-all, and new explicit attributes created by invert.
+      def configured_inverse_specs(doc, schema, prefix, entity, inline, config)
+        specs = []
+        entity_ids = [entity.id] +
+          Array(entity.supertype_closure).map(&:id)
+        inverse_attributes(entity).each do |inverse_attribute|
+          declaring = declaring_entity_for(entity, inverse_attribute)
+          declaring_id = declaring ? declaring.id : entity.id
+          next unless config.inverse_attribute_kept?(declaring_id,
+                                                     inverse_attribute.id)
+
+          spec = configured_inverse_attribute_spec(
+            doc, schema, prefix, inverse_attribute, entity_ids, inline, config
+          )
+          specs << spec if spec
+        end
+        config.invert_directives_for(entity.id).each do |entry|
+          inverse = entry[:inverse]
+          spec = configured_inverted_attribute_spec(
+            doc, schema, prefix, entity, inverse, entity_ids, inline, config
+          )
+          specs << spec if spec
+        end
+        specs
+      end
+
+      def inverse_attributes(entity)
+        ([entity] + Array(entity.supertype_closure)).flat_map do |decl|
+          Array(decl.attributes).select do |attribute|
+            attribute.is_a?(Model::Declarations::InverseAttribute) ||
+              (attribute.respond_to?(:kind) &&
+               attribute.kind == Model::Declarations::Attribute::INVERSE)
+          end
+        end.uniq { |attribute| attribute.id&.safe_downcase }
+      end
+
+      def configured_inverse_attribute_spec(doc, schema, prefix,
+                                            inverse_attribute, entity_ids,
+                                            inline, config)
+        directive = config.inverse_directive_for(
+          entity_ids.first, inverse_attribute.id
+        )
+        exp_attribute = directive&.exp_attribute ||
+          (if inverse_attribute.type.respond_to?(:entity?) &&
+           inverse_attribute.type.entity?
+             "double-tag"
+           end)
+        configured_accessor_spec(
+          doc, schema, prefix, synthetic_inverse_attribute(inverse_attribute,
+                                                           directive),
+          entity_ids, inline, config,
+          forced_representation: exp_attribute && applied_representation(
+            exp_attribute, TypeInfo.resolve(schema, inverse_attribute.type),
+            config
+          )
+        )
+      end
+
+      def synthetic_inverse_attribute(inverse_attribute, directive)
+        Model::Declarations::Attribute.new(
+          id: directive&.name || inverse_attribute.id,
+          kind: Model::Declarations::Attribute::EXPLICIT,
+          optional: inverse_attribute.optional != false,
+          type: inverse_attribute.type,
+        )
+      end
+
+      # 10.3.5: invert creates a new explicit attribute on the
+      # associated entity whose data type is the owning entity (or a
+      # SET with the minOccurs/maxOccurs bounds).
+      def configured_inverted_attribute_spec(doc, schema, prefix, _entity,
+                                             inverse, entity_ids, inline,
+                                             config)
+        owner_id, attribute_id = inverse.invert.to_s.split(".", 2)
+        owner = TypeInfo.find_entity(schema, owner_id)
+        unless owner && attribute_id
+          raise Expressir::UsageError,
+                "inverse invert='#{inverse.invert}' does not name an " \
+                "owning entity attribute (10.3.5)"
+        end
+        type = Model::References::SimpleReference.new(id: owner.id)
+        optional = inverse.min_occurs.to_i.zero?
+        if inverse.max_occurs != 1
+          type = Model::DataTypes::Set.new(base_type: type)
+        end
+        attribute = Model::Declarations::Attribute.new(
+          id: inverse.name,
+          kind: Model::Declarations::Attribute::EXPLICIT,
+          optional: optional,
+          type: type,
+        )
+        info = TypeInfo.resolve(schema, type)
+        exp_attribute = inverse.exp_attribute || "double-tag"
+        spec = if inverse.ref
+                 context = AccessorContext.new(
+                   doc: doc, schema: schema, prefix: prefix, inline: inline,
+                   config: config, info: info,
+                   name: mapped(inverse.name, config, :attribute,
+                                entity_ids: entity_ids,
+                                attribute_id: inverse.name),
+                   map_type: nil, optional: optional, use: nil,
+                   entity_ids: entity_ids, attribute_id: inverse.name,
+                   content: inverse.content
+                 )
+                 configured_ref_spec(
+                   context, inverse.ref,
+                   applied_representation(exp_attribute, info, config)
+                 )
+               else
+                 configured_accessor_spec(
+                   doc, schema, prefix, attribute, entity_ids, inline, config,
+                   forced_representation: applied_representation(
+                     exp_attribute, info, config
+                   ),
+                   forced_content: inverse.content
+                 )
+               end
+        apply_inverse_occurrence!(spec, inverse)
+        spec
+      end
+
+      def apply_inverse_occurrence!(spec, inverse)
+        node = spec[:node]
+        return unless node
+        return if spec[:mode] == :attribute
+
+        node.set_attributes("minOccurs" => inverse.min_occurs.to_s) if
+          inverse.min_occurs
+        if inverse.max_occurs == "unbounded"
+          node.set_attributes("maxOccurs" => "unbounded")
+        elsif inverse.max_occurs && inverse.max_occurs != 1
+          node.set_attributes("maxOccurs" => inverse.max_occurs.to_s)
+        end
       end
 
       def configured_attribute_map(config, info, entity_ids, attribute_id)
@@ -940,7 +2223,9 @@ module Expressir
         node.set_attributes(
           "use" => accessor_use(context.use, context.optional),
         )
-        if context.info.entity?
+        if context.info.entity? ||
+            (context.content == "ref" && !context.info.aggregate?) ||
+            (context.content == "ref" && context.info.aggregate?)
           node.set_attributes("type" => "xs:IDREF")
         elsif context.info.aggregate?
           configured_attribute_content_aggregate(context, node)
@@ -948,7 +2233,7 @@ module Expressir
           node.set_attributes(
             "type" => configured_simple_type_name(
               context.schema, context.info, context.inline, context.config,
-              attr_map: context.map_type
+              attr_map: context.map_type, prefix: context.prefix
             ),
           )
         end
@@ -965,7 +2250,8 @@ module Expressir
           node.add_child(entity_refs_type_node(context.doc, nil))
         elsif tagless
           item = configured_simple_type_name(
-            context.schema, info.base, context.inline, context.config
+            context.schema, info.base, context.inline, context.config,
+            prefix: context.prefix
           )
           node.add_child(simple_list_node(context.doc, nil, item))
         else
@@ -990,21 +2276,47 @@ module Expressir
       end
 
       def double_tag_inner_ref(context)
-        if context.info.entity?
-          entity_name = mapped(context.info.entity.id, context.config, :entity)
-          "#{context.prefix}:#{entity_name}"
-        else
-          instance_element_ref(
-            context.schema, context.info, context.prefix, context.inline,
-            context.config
-          )
-        end
+        instance_element_ref(
+          context.schema, context.info, context.prefix, context.inline,
+          context.config
+        )
       end
 
+      # 8.6.5/9.4.5: type-tag for entity and named non-entity data
+      # types (defined simple/enumeration types and aggregates of named
+      # types).
       def configured_type_tag_spec(context)
+        info = context.info
         node = context.doc.create_element("xs:element")
-        entity_name = mapped(context.info.entity.id, context.config, :entity)
-        node.set_attributes("ref" => "#{context.prefix}:#{entity_name}")
+        if info.entity?
+          entity_name = mapped(info.entity.id, context.config, :entity)
+          node.set_attributes("ref" => "#{context.prefix}:#{entity_name}")
+          apply_element_occurrence!(node, context.optional, context.use)
+          return { mode: :ref, node: node }
+        end
+        if info.aggregate?
+          base = info.base
+          ref = if base.entity?
+                  "#{context.prefix}:#{mapped(base.entity.id, context.config, :entity)}"
+                else
+                  name = TypeInfo.instance_element_name(
+                    base, context.config,
+                    map: if base.simple?
+                           context.config.map_for(type_ids: base.type_ids)
+                         end
+                  )
+                  "#{context.prefix}:#{name}"
+                end
+          node.set_attributes(
+            "ref" => ref, "minOccurs" => "0",
+            "maxOccurs" => "unbounded"
+          )
+          return { mode: :ref, node: node }
+        end
+
+        name = TypeInfo.instance_element_name(info, context.config,
+                                              map: context.map_type)
+        node.set_attributes("ref" => "#{context.prefix}:#{name}")
         apply_element_occurrence!(node, context.optional, context.use)
         { mode: :ref, node: node }
       end
@@ -1033,7 +2345,7 @@ module Expressir
           node.set_attributes("type" => "#{context.prefix}:#{entity_name}")
         else
           node.add_child(ref_form_node(context.doc, context.inline,
-                                       context.prefix))
+                                       context.prefix, context.config))
         end
       end
 
@@ -1041,7 +2353,7 @@ module Expressir
         info = context.info
         type_name = configured_simple_type_name(
           context.schema, info, context.inline, context.config,
-          attr_map: context.map_type
+          attr_map: context.map_type, prefix: context.prefix
         )
         if notation && info.simple? && info.kind == :string &&
             info.defined_type.nil?
@@ -1059,6 +2371,17 @@ module Expressir
           raise Expressir::Error,
                 "unresolved aggregate base type in configured derivation"
         end
+        if base.aggregate?
+          node.add_child(
+            configured_nested_aggregate_type_node(
+              context.doc, context.schema, context.prefix, nil, info,
+              context.inline, context.config,
+              entity_ids: context.entity_ids,
+              attribute_id: context.attribute_id
+            ),
+          )
+          return
+        end
         tagless = configured_aggregate_tagless(
           context.schema, context.config, info,
           entity_ids: context.entity_ids, attribute_id: context.attribute_id
@@ -1075,7 +2398,8 @@ module Expressir
           end
         elsif tagless
           item = configured_simple_type_name(
-            context.schema, base, context.inline, context.config
+            context.schema, base, context.inline, context.config,
+            prefix: context.prefix
           )
           node.add_child(simple_list_node(context.doc, nil, item))
         else
@@ -1120,13 +2444,14 @@ module Expressir
       end
 
       def configured_simple_type_name(_schema, info, inline, config,
-                                      attr_map: nil)
+                                      attr_map: nil, prefix: nil)
         if info.defined_type
           if attr_map
             config.validate_map!(attr_map, info.map_fundamental)
             return attr_map
           end
-          return mapped(info.defined_type.id, config, :type)
+          name = mapped(info.defined_type.id, config, :type)
+          return prefix ? "#{prefix}:#{name}" : name
         end
 
         map = attr_map ||
@@ -1136,12 +2461,12 @@ module Expressir
 
         case info.kind
         when :boolean then "xs:boolean"
-        when :logical then exp_name("logical", inline)
+        when :logical then exp_name("logical", inline, prefix || "exp")
         when :binary
           if map == "xs:base64Binary"
-            exp_name("base64Binary", inline)
+            exp_name("base64Binary", inline, prefix || "exp")
           else
-            exp_name("hexBinary", inline)
+            exp_name("hexBinary", inline, prefix || "exp")
           end
         when :integer then map || "xs:integer"
         when :real, :number then map || "xs:double"
@@ -1155,19 +2480,43 @@ module Expressir
         end
       end
 
-      # 7.6.5: the global instance element, in the exp:Entity
-      # substitution group.
-      def entity_element_node(doc, prefix, entity, inline, config = nil)
+      # 7.6.5/8.5.5: the global instance element, in the generic/root/
+      # supertype substitution group.
+      def entity_element_node(doc, schema, prefix, entity, inline, config = nil)
         active = active_configuration(config)
         name = mapped(entity.id, config, :entity)
         node = doc.create_element("xs:element")
+        substitution = if active
+                         entity_substitution_group(schema, entity, config,
+                                                   prefix, inline)
+                       else
+                         exp_name("Entity", inline, prefix)
+                       end
         node.set_attributes(
           "name" => name,
           "type" => "#{prefix}:#{name}",
-          "substitutionGroup" => exp_name("Entity", inline, prefix),
+          "substitutionGroup" => substitution,
         )
-        node.set_attributes("nillable" => "true") if active
+        if active
+          node.set_attributes("nillable" => "true")
+          if inheritance_mapping_base(schema, entity, config, prefix)
+            node.set_attributes("block" => "extension restriction")
+          end
+        end
         node
+      end
+
+      def entity_substitution_group(schema, entity, config, prefix, inline)
+        base = inheritance_mapping_base(schema, entity, config, prefix)
+        return base if base
+
+        ids = immediate_supertype_ids(entity)
+        root_name = active_configuration(config)&.root_entity_name
+        if ids.empty? && root_name
+          return "#{prefix}:#{root_name}"
+        end
+
+        generic_entity_element_ref(inline, prefix, config)
       end
 
       # 7.6.3: one accessor element per mapped attribute; OPTIONAL
@@ -1198,7 +2547,7 @@ module Expressir
           # type directly (libxml2 rejects the schema); the concrete
           # ref form is an anonymous empty extension carrying the
           # base's ref/href attributes.
-          node.add_child(ref_form_node(doc, inline, prefix))
+          node.add_child(ref_form_node(doc, inline, prefix, config))
         when :entity_aggregate
           node.add_child(aggregate_content_node(doc, schema, prefix, type,
                                                 config, inline: inline))
@@ -1246,7 +2595,7 @@ module Expressir
           "minOccurs" => "0",
           "maxOccurs" => "unbounded",
         )
-        component.add_child(ref_form_node(doc, inline, prefix))
+        component.add_child(ref_form_node(doc, inline, prefix, config))
         sequence.add_child(component)
         content.add_child(sequence)
         content
@@ -1256,10 +2605,12 @@ module Expressir
       # exp:Entity — content-free, carrying the base's ref/href
       # attributes. Entity-valued positions in a P21 instance hold
       # references (#N ids), never inline content (#565).
-      def ref_form_node(doc, inline, prefix)
+      def ref_form_node(doc, inline, prefix, config = nil)
         content = doc.create_element("xs:complexContent")
         extension = doc.create_element("xs:extension")
-        extension.set_attributes("base" => exp_name("Entity", inline, prefix))
+        extension.set_attributes(
+          "base" => generic_entity_type_ref(inline, prefix, config),
+        )
         content.add_child(extension)
         content
       end
@@ -1269,18 +2620,29 @@ module Expressir
       # with a repeating choice over the exp:Entity substitution
       # head (every entity instance element) and the complexEntity
       # carrier. 10.3.8: the configured name renames it.
-      def uos_node(doc, _schema, prefix, inline, config = nil)
+      def uos_node(doc, schema, prefix, inline, config = nil)
         active = active_configuration(config)
         uos_name = active ? active.uos_element_name : "uos"
         # inline mode names the carrier uos_base (the derived type
-        # is uos); the imported base schema names it exp:uos
-        carrier = inline ? "#{prefix}:uos_base" : "exp:uos"
+        # is uos); the imported base schema names it exp:uos;
+        # containerObject renames the carrier (10.3.7.3).
+        carrier = carrier_ref(inline, prefix, config)
+        element_substitution = if active&.container_object
+                                 carrier
+                               else
+                                 (inline ? "#{prefix}:uos_base" : "exp:uos")
+                               end
         element = doc.create_element("xs:element")
         element.set_attributes(
           "name" => uos_name,
           "type" => "#{prefix}:#{uos_name}",
-          "substitutionGroup" => carrier,
+          "substitutionGroup" => element_substitution,
         )
+        if active&.generate_keys?
+          generate_key_nodes(doc, schema, prefix, active).each do |key_node|
+            element.add_child(key_node)
+          end
+        end
         node = doc.create_element("xs:complexType")
         node.set_attributes("name" => uos_name)
         complex_content = doc.create_element("xs:complexContent")
@@ -1289,7 +2651,9 @@ module Expressir
         choice = doc.create_element("xs:choice")
         choice.set_attributes("minOccurs" => "0", "maxOccurs" => "unbounded")
         head = doc.create_element("xs:element")
-        head.set_attributes("ref" => exp_name("Entity", inline, prefix))
+        head.set_attributes(
+          "ref" => generic_entity_element_ref(inline, prefix, config),
+        )
         choice.add_child(head)
         complex = doc.create_element("xs:element")
         complex.set_attributes("ref" => exp_name("complexEntity", inline, prefix))
@@ -1298,6 +2662,296 @@ module Expressir
         complex_content.add_child(extension)
         node.add_child(complex_content)
         [element, node]
+      end
+
+      # 8.4.6/8.5.9/8.6.3.1/8.6.4.4: generate-keys="true" identity
+      # constraints: xs:key definitions for entity and defined-type
+      # instance elements plus xs:keyref definitions for by-reference
+      # accessors.
+      def generate_key_nodes(doc, schema, prefix, config)
+        schema_id = mapped(schema.id, config, :schema)
+        entities = Array(schema.entities).select do |entity|
+          config.entity_kept?(entity.id)
+        end
+        names = entities.to_h do |entity|
+          [entity.id, mapped(entity.id, config, :entity)]
+        end
+        subtypes = entity_subtype_names(entities, names)
+        all_keys, subtypes_keys, keyrefs, non_entity_keyrefs =
+          attribute_key_references(schema, entities, subtypes, config)
+        nodes = entity_key_nodes(
+          doc, entities, names, subtypes, all_keys, subtypes_keys,
+          schema_id, prefix
+        )
+        nodes.concat(
+          accessor_keyref_nodes(doc, keyrefs, names, config, schema_id, prefix),
+        )
+        nodes.concat(
+          non_entity_keyref_nodes(
+            doc, non_entity_keyrefs, names, config, schema_id, prefix
+          ),
+        )
+        nodes.concat(
+          defined_type_key_nodes(doc, schema, config, schema_id, prefix),
+        )
+        nodes
+      end
+
+      def entity_subtype_names(entities, names)
+        subtypes = Hash.new { |hash, key| hash[key] = [] }
+        entities.each do |entity|
+          Array(entity.supertype_closure).each do |supertype|
+            subtypes[supertype.id] << names[entity.id]
+          end
+        end
+        subtypes
+      end
+
+      def attribute_key_references(schema, entities, subtypes, config)
+        all_keys = {}
+        subtypes_keys = {}
+        keyrefs = []
+        non_entity_keyrefs = []
+        entities.each do |entity|
+          entity_ids = [entity.id] +
+            Array(entity.supertype_closure).map(&:id)
+          closure_attributes(entity).each do |attribute|
+            next unless config.attribute_kept?(
+              attribute_id: attribute.id, entity_ids: entity_ids,
+            )
+
+            usage = attribute_key_usage(schema, config, entity_ids, attribute,
+                                        subtypes)
+            next unless usage
+
+            case usage.first
+            when :all_key
+              all_keys[usage[1].id] = true
+              keyrefs << [:attribute, entity, attribute, usage[1], :allKey]
+            when :subtype_key
+              subtypes_keys[usage[1].id] = true
+              keyrefs << [:element, entity, attribute, usage[1], :subtypesKey]
+            when :key
+              keyrefs << [:element, entity, attribute, usage[1], :key]
+            when :non_entity_attribute
+              non_entity_keyrefs << [:attribute, entity, attribute, usage[1]]
+            when :non_entity_element
+              non_entity_keyrefs << [:element, entity, attribute, usage[1]]
+            end
+          end
+        end
+        [all_keys, subtypes_keys, keyrefs, non_entity_keyrefs]
+      end
+
+      def attribute_key_usage(schema, config, entity_ids, attribute, subtypes)
+        info = TypeInfo.resolve(schema, attribute.type)
+        exp_attribute = config.exp_attribute_for(
+          type_kind: info.entity? ? :entity : :other,
+          entity_ids: entity_ids, attribute_id: attribute.id
+        )
+        representation = applied_representation(exp_attribute, info, config)
+        content = config.content_for(entity_ids: entity_ids,
+                                     attribute_id: attribute.id)
+        return entity_key_usage(representation, content, info, subtypes) if
+          info.entity?
+
+        instance_name = non_entity_instance_name(info, config)
+        return nil unless instance_name
+
+        tagless = info.aggregate? && configured_aggregate_tagless(
+          schema, config, info, entity_ids: entity_ids,
+                                attribute_id: attribute.id,
+                                default: default_tagless?(info, config)
+        )
+        if representation == "attribute-content" &&
+            (content == "ref" || (info.aggregate? && !tagless))
+          return [:non_entity_attribute, instance_name]
+        end
+        return [:non_entity_element, instance_name] if
+          representation == "attribute-tag" && content == "ref"
+
+        nil
+      end
+
+      def entity_key_usage(representation, content, info, subtypes)
+        if representation == "attribute-content"
+          return [:all_key, info.entity]
+        end
+        return nil unless representation == "attribute-tag" &&
+          content != "value"
+
+        if subtypes[info.entity.id].any?
+          [:subtype_key, info.entity]
+        else
+          [:key, info.entity]
+        end
+      end
+
+      def entity_key_nodes(doc, entities, names, subtypes, all_keys,
+                           subtypes_keys, schema_id, prefix)
+        nodes = []
+        entities.each do |entity|
+          name = names[entity.id]
+          unless entity.abstract
+            nodes << key_node(doc, "#{schema_id}___#{name}-key",
+                              "#{prefix}:#{name}")
+          end
+          if all_keys[entity.id]
+            selectors = []
+            selectors << "#{prefix}:#{name}" unless entity.abstract
+            subtypes[entity.id].sort.each do |subtype|
+              selectors << "#{prefix}:#{subtype}"
+            end
+            unless selectors.empty?
+              nodes << key_node(doc, "#{schema_id}___#{name}-allKey",
+                                selectors.join(" | "))
+            end
+          end
+          if subtypes_keys[entity.id]
+            selectors = subtypes[entity.id].sort.map do |subtype|
+              "#{prefix}:#{subtype}"
+            end
+            unless selectors.empty?
+              nodes << key_node(doc, "#{schema_id}___#{name}-subtypesKey",
+                                selectors.join(" | "))
+            end
+          end
+          next if entity.abstract
+
+          nodes << keyref_node(
+            doc,
+            "#{schema_id}___#{name}-keyref",
+            "#{prefix}:#{schema_id}___#{name}-key",
+            ".//#{prefix}:#{name}", "@ref"
+          )
+        end
+        nodes
+      end
+
+      def mapped_attribute_name(entity, attribute, config)
+        entity_ids = [entity.id] +
+          Array(entity.supertype_closure).map(&:id)
+        mapped(attribute.id, config, :attribute, entity_ids: entity_ids,
+                                                 attribute_id: attribute.id)
+      end
+
+      def accessor_keyref_nodes(doc, keyrefs, names, config, schema_id, prefix)
+        keyrefs.map do |kind, entity, attribute, assoc, suffix|
+          entity_name = names[entity.id]
+          assoc_name = names[assoc.id]
+          attribute_name = mapped_attribute_name(entity, attribute, config)
+          selector, field = if kind == :attribute
+                              [".//#{prefix}:#{entity_name}",
+                               "@#{attribute_name}"]
+                            else
+                              [".//#{prefix}:#{entity_name}/#{attribute_name}",
+                               "@ref"]
+                            end
+          keyref_node(
+            doc,
+            "#{schema_id}___#{entity_name}___#{attribute_name}-keyref",
+            "#{prefix}:#{schema_id}___#{assoc_name}-#{suffix}",
+            selector, field
+          )
+        end
+      end
+
+      def non_entity_keyref_nodes(doc, keyrefs, names, config, schema_id, prefix)
+        keyrefs.map do |kind, entity, attribute, instance_name|
+          entity_name = names[entity.id]
+          attribute_name = mapped_attribute_name(entity, attribute, config)
+          selector, field = if kind == :attribute
+                              [".//#{prefix}:#{entity_name}",
+                               "@#{attribute_name}"]
+                            else
+                              [".//#{prefix}:#{entity_name}/#{attribute_name}",
+                               "@ref"]
+                            end
+          keyref_node(
+            doc,
+            "#{schema_id}___#{entity_name}___#{attribute_name}-keyref",
+            "#{prefix}:#{schema_id}___#{instance_name}-key",
+            selector, field
+          )
+        end
+      end
+
+      def defined_type_key_nodes(doc, schema, config, schema_id, prefix)
+        nodes = []
+        Array(schema.types).each do |type|
+          next unless config.type_kept?(type.id)
+
+          info = TypeInfo.resolve(schema, type.underlying_type,
+                                  type_ids: [type.id]).dup
+          info.defined_type = type
+          next unless info.simple? || info.enumeration? || info.aggregate?
+
+          instance_name = defined_type_instance_name(info, config)
+          next unless instance_name
+
+          nodes << key_node(doc, "#{schema_id}___#{instance_name}-key",
+                            "#{prefix}:#{instance_name}")
+          nodes << keyref_node(
+            doc, "#{schema_id}___#{instance_name}-keyref",
+            "#{prefix}:#{schema_id}___#{instance_name}-key",
+            ".//#{prefix}:#{instance_name}", "@ref"
+          )
+        end
+        collect_anonymous_aggregates(schema, config).each do |info|
+          instance_name = TypeInfo.aggregate_instance_element_name(info,
+                                                                   config)
+          nodes << key_node(doc, "#{schema_id}___#{instance_name}-key",
+                            "#{prefix}:#{instance_name}")
+          nodes << keyref_node(
+            doc, "#{schema_id}___#{instance_name}-keyref",
+            "#{prefix}:#{schema_id}___#{instance_name}-key",
+            ".//#{prefix}:#{instance_name}", "@ref"
+          )
+        end
+        nodes
+      end
+
+      def defined_type_instance_name(info, config)
+        TypeInfo.instance_element_name(
+          info, config,
+          map: info.simple? ? config.map_for(type_ids: info.type_ids) : nil
+        )
+      end
+
+      def non_entity_instance_name(info, config)
+        if info.aggregate?
+          map = if info.base&.simple?
+                  config.map_for(type_ids: info.base.type_ids)
+                end
+          TypeInfo.instance_element_name(info, config, map: map)
+        elsif info.defined_type || info.enumeration?
+          map = info.simple? ? config.map_for(type_ids: info.type_ids) : nil
+          TypeInfo.instance_element_name(info, config, map: map)
+        end
+      end
+
+      def key_node(doc, name, selector_xpath)
+        key = doc.create_element("xs:key")
+        key.set_attributes("name" => name)
+        selector = doc.create_element("xs:selector")
+        selector.set_attributes("xpath" => selector_xpath)
+        field = doc.create_element("xs:field")
+        field.set_attributes("xpath" => "@id")
+        key.add_child(selector)
+        key.add_child(field)
+        key
+      end
+
+      def keyref_node(doc, name, refer, selector_xpath, field_xpath)
+        keyref = doc.create_element("xs:keyref")
+        keyref.set_attributes("name" => name, "refer" => refer)
+        selector = doc.create_element("xs:selector")
+        selector.set_attributes("xpath" => selector_xpath)
+        field = doc.create_element("xs:field")
+        field.set_attributes("xpath" => field_xpath)
+        keyref.add_child(selector)
+        keyref.add_child(field)
+        keyref
       end
 
       def closure_attributes(entity)

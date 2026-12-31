@@ -9,6 +9,10 @@ module Expressir
     # remark and reference overlays key on ({Model::ModelElement#path}
     # is empty for id-less nodes).
     module ModelTraversal
+      # Frozen index strings for the structural key of array children
+      # (shared across walks; larger indices fall back to Integer#to_s).
+      INDEX_NAMES = (0..127).map { |i| i.to_s.freeze }.freeze
+
       module_function
 
       # Walks +node+'s subtree in declared-attribute order, yielding each
@@ -19,28 +23,39 @@ module Expressir
       # overlays in one walk instead of three (issue #985).
       def each_node(node, key, parent = nil, wire_parents: false,
                     attributes_cache: nil, &block)
-        if wire_parents && node.is_a?(Model::ModelElement)
-          node.parent = parent
+        if node.is_a?(Model::ModelElement)
+          each_node_walk(node, key, parent, wire_parents, attributes_cache,
+                         &block)
+        else
+          yield node, key
         end
-        yield node, key
-        return unless node.is_a?(Model::ModelElement)
+      end
 
-        attributes_cache ||= Model::ModelElement.traversal_attributes_cache
-        node.class.traversal_attributes(attributes_cache).each do |attr|
+      def each_node_walk(node, key, parent, wire_parents, attributes_cache,
+                         &block)
+        node.parent = parent if wire_parents
+        yield node, key
+        cache = attributes_cache ||=
+          Model::ModelElement.traversal_attributes_cache
+        attributes = cache[node.class]
+        attributes ||= node.class.traversal_attributes(cache)
+        attributes.each do |attr|
           value = node.public_send(attr)
           case value
           when Array
+            next if value.empty?
+
+            prefix = "#{key}/#{attr.name}"
             value.each_with_index do |item, index|
               next unless item.is_a?(Model::ModelElement)
 
-              each_node(item, "#{key}/#{attr.name}[#{index}]", node,
-                        wire_parents: wire_parents,
-                        attributes_cache: attributes_cache, &block)
+              index_name = INDEX_NAMES[index] || index.to_s
+              each_node_walk(item, "#{prefix}[#{index_name}]", node,
+                             wire_parents, cache, &block)
             end
           when Model::ModelElement
-            each_node(value, "#{key}/#{attr.name}", node,
-                      wire_parents: wire_parents,
-                      attributes_cache: attributes_cache, &block)
+            each_node_walk(value, "#{key}/#{attr.name}", node,
+                           wire_parents, cache, &block)
           end
         end
       end
@@ -48,9 +63,13 @@ module Expressir
       def each_model(models, wire_parents: false, &block)
         attributes_cache = Model::ModelElement.traversal_attributes_cache
         models.each_with_index do |model, index|
-          each_node(model, "model[#{index}]", nil,
-                    wire_parents: wire_parents,
-                    attributes_cache: attributes_cache, &block)
+          key = "model[#{index}]"
+          if model.is_a?(Model::ModelElement)
+            each_node_walk(model, key, nil, wire_parents, attributes_cache,
+                           &block)
+          else
+            yield model, key
+          end
         end
       end
     end

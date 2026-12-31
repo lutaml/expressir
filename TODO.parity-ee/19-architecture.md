@@ -167,6 +167,96 @@ without `_class`. Specs: `parser_compiled_schema_set_spec`,
 `model_element_warm_hydration_spec`, `item_graph_spec` (37 examples,
 0 failures, 1 pending).
 
+## Ruby hydration + overlay follow-up (2026-12-31, expressir#1023)
+
+Re-measured on the same 132-schema SRL corpus (149,611 hydrated nodes,
+17,071 remark overlay entries, 31,492 reference overlay entries) with
+expressir 2.5.46 (baseline tree at main `ef19edfa`, Ruby 4.0.7), run
+through the bundled runtime (`bundle exec`, Gemfile.lock) against the
+installed `expressir_core` v2.5.30 native extension
+(`expressir-2.5.46-arm64-darwin`). The baseline and optimized runs were
+taken back to back on the shared box under similar load (load average
+50.33/53.87/65.59 and 50.55/54.09/65.87); the table is the steady warm
+iterations (iterations 2-3), process CPU (`CLOCK_PROCESS_CPUTIME_ID`).
+
+| phase (SRL 132 schemas, CPU) | before (#1003) | after (#1023) |
+|---|---|---|
+| `Set.open` + `matches_sources` | 0.034-0.036 s | 0.034-0.037 s |
+| `Set#next` hydrate | 0.844-0.847 s | 0.333-0.377 s |
+| `finalize_loaded_file` | 0.002 s | 0.002 s |
+| parents + overlays (fused walk) | 0.611-0.685 s | 0.330-0.345 s |
+| repository + item graph | 0.002 s | 0.001 s |
+| **warm load total** | **1.496-1.570 s** | **0.717-0.749 s** |
+| `Parser.from_files(compiled_set:)` opaque | 1.639 s | 0.770 s |
+
+The first warm iteration in a fresh process also autoloads the model
+classes and compiles the per-class hydration plans: baseline 2.033 s
+(1.329 s hydrate) vs optimized 1.095 s (0.708 s hydrate); the median of
+all three warm iterations is 0.749 s. The steady warm load median is
+**0.733 s** and the opaque `from_files` call is **0.770 s**, below the
+1.0 s SRL target.
+
+Changes (Ruby only; ext unchanged):
+
+- **Compiled wire hydrator** (`ModelElement`): the #985 fast path's
+  per-node plan lookup, register resolution, `finalize_deserialization`
+  chain and compiled-writer dispatch are replaced by a per-class
+  generated `instantiate` (calls the generated
+  `__expressir_wire_hydrate__` directly, inlines absent-default seeds)
+  and generated `__expressir_wire_hydrate__` instance method (sparse
+  state seed, compiled parsed writer stores, enum wrapping, collection
+  sentinel guard, unknown-key fallback). The plan is compiled and
+  published (frozen/shareable) in the main Ractor; worker Ractors read
+  it, and the Ractor-local data-driven pass remains the fallback.
+- **Bitmask using-default marks**: sparse-deserialized nodes store
+  their using-default marks as one immediate Integer bitmask
+  (`@using_default`, bit set = not using default) instead of
+  `Hash.new(true)` per node; `ModelElement#using_default?`,
+  `#value_set_for`, `#values_set_for` and `#using_default_for` answer
+  the same values as lutaml's Hash/nil state, while constructor and
+  dense-seeded instances keep lutaml's Hash branches. Per-class attribute
+  bit tables are published frozen in `ModelElement.wire_hydration_bits`.
+  Hydration allocations drop from 1,015,678 to 742,726 objects per SRL
+  load (27 %), removing the per-node Hash and GC pressure.
+- **Remark overlay restore** (`RemarkOverlay`): `apply_entry` iterates
+  only the captured attributes present, hydrates nested model hashes
+  (`RemarkItem`, `InformalPropositionRule` and nested `remark_items`)
+  through the class's fast constructor instead of the public setter's
+  generic cast (which walked every declared attribute and ran the
+  parent-wiring constructor), builds `RemarkInfo` via
+  `RemarkInfo.instantiate`, and stores already-typed values through the
+  compiled parsed writer (no re-cast). Any unrecognized shape or `_class`
+  mismatch falls back to the public setter cast; only ModelElement-typed
+  values are parent-wired, with the traversal-attribute cache shared.
+- **Reference overlay**: `RefsOverlay.apply_base_path` uses the compiled
+  parsed writer for `base_path`.
+- **Traversal micro-costs** (`ModelTraversal`): the non-ModelElement root
+  guard is hoisted out of the recursive walk, traversal-attribute cache
+  lookups are inlined, array-key prefix interpolation is skipped for
+  empty collections, and frozen index-name strings replace per-key
+  `Integer#to_s`; structural keys are unchanged (parity spec).
+
+Parity evidence: cold vs warm `to_hash` and formatted output on the
+`parser_compiled_schema_set_spec` fixtures plus a 12-schema SRL subset
+(cold parse vs warm compiled-set load) equal — the cold constructor path
+and the sparse warm path differ in `using_default?` marks on 17,033 of
+707,425 entries, with serialization and formatting identical; overlay
+restore parity against the public setter cast on all SRL overlay hashes
+(1,632 `RemarkInfo`, 3,520 `RemarkItem`, 574 `InformalPropositionRule`
+— 0 to_hash diffs) and the new `model_element_warm_hydration_spec`
+cases; fast vs lutaml generic instantiate state (to_hash, using_default?
+marks, mutation-after-parse) 0 diffs. Specs: warm hydration / compiled
+set / core / lazy repository / empty parameter lists / item graph /
+ractor (56 examples, 0 failures, 1 pending — the native-extension-absent
+skip), and model element, model_element to_s, remark info/item, entity,
+schema body order, parser, remark attacher, builder source span,
+formatter round trip (108 examples, 0 failures).
+
+Residual: the ext wire (`Set#next` Rust JSON decode + per-node Ruby
+attrs hash) and the sidecar JSON parse stay as measured; the steady
+warm load is now dominated by those plus GC rather than Ruby
+`instantiate` or the overlay walk.
+
 ## Options considered
 
 **A — Status quo+.** Rust keeps parse+artifact; all new semantics

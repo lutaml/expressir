@@ -134,19 +134,124 @@ module Expressir
       # Non-default registers, and classes with a constructor of their
       # own or an attribute shape this path does not handle, fall back
       # to lutaml's implementation.
-      HydrationPlan = Struct.new(:writers, :declared_names, :defaults) # :nodoc:
+      #
+      # Issue #1023: the attribute pass is compiled per class into one
+      # instance method (sparse state seed, compiled writer stores,
+      # using-default bit marks) and the using-default marks live in one
+      # immediate Integer bitmask instead of a per-node Hash.
+      HydrationPlan = Struct.new(:hydrate_method, :writers, :declared_names,
+                                 :defaults, :register_id,
+                                 :accepts_nil_register) # :nodoc:
+      WIRE_HYDRATE_METHOD = :__expressir_wire_hydrate__
+      IDENTIFIER_NAME = /\A[a-zA-Z_][a-zA-Z0-9_]*\z/.freeze
+      RUBY_KEYWORDS = %w[
+        alias and begin break case class def defined do else elsif end
+        ensure false for if in module next nil not or redo rescue retry
+        return self super then true undef unless until when while yield
+        __FILE__ __LINE__ __ENCODING__ BEGIN END
+      ].freeze
+      RESERVED_IVARS = %i[
+        using_default lutaml_register lutaml_sparse_state
+        __mutated_after_parse__ order_tracking __order_tracking__
+        __lutaml_default_owner__ __lutaml_default_attribute_name__
+      ].freeze
 
       class << self
         def instantiate(attrs = {}, register = nil)
-          register_id = extract_register_id(register)
-          return super unless register_id == :default
+          plan = @wire_hydration_plan
+          unless plan &&
+              ((register.nil? && plan.accepts_nil_register) ||
+               register == :default || register == "default")
+            register_id = extract_register_id(register)
+            return super unless register_id == :default
 
-          plan = wire_hydration_plan(register_id)
-          return super if plan.nil?
+            plan = wire_hydration_plan(register_id)
+            return super if plan.nil?
+          end
 
           instance = allocate
-          instance.finalize_deserialization(register_id)
+          hydrate_method = plan.hydrate_method
+          given =
+            if hydrate_method
+              instance.public_send(hydrate_method, attrs)
+            else
+              instance.finalize_deserialization(plan.register_id)
+              hydrate_wire_attributes(instance, attrs, plan)
+            end
+          return super if given.nil?
 
+          seeded_defaults = false
+          plan.defaults.each do |name, name_str, writer, raw_reader|
+            next if attrs.key?(name) || attrs.key?(name_str)
+
+            attr = attributes(plan.register_id)[name]
+            instance.seed_absent_attribute(name, attr, plan.register_id,
+                                           writer, raw_reader)
+            seeded_defaults = true
+          end
+
+          if given < attrs.size
+            reserved = (attrs.key?(:lutaml_register) ? 1 : 0) +
+              (attrs.key?("lutaml_register") ? 1 : 0)
+            if given + reserved < attrs.size
+              unknown = attrs.keys.find { |k| !plan.declared_names[k] }
+              raise Lutaml::Model::Error,
+                    "unknown attribute '#{unknown}' for #{self}"
+            end
+          end
+
+          if hydrate_method
+            # The compiled hydrator ends with the post-parse mutation
+            # marker cleared; only an absent-default seed writes through
+            # a public writer afterwards.
+            instance.clear_mutated_after_parse! if seeded_defaults
+          else
+            instance.clear_mutated_after_parse!
+          end
+          instance
+        end
+
+        # Attribute name → single-bit Integer mask for the using-default
+        # bitmask state. Built once in the main Ractor and published
+        # frozen; a worker without it keeps a Ractor-local copy.
+        def wire_hydration_bits
+          bits = @wire_hydration_bits
+          return bits if bits
+
+          if Expressir::Context.main?
+            @wire_hydration_bits =
+              Expressir::Context.shareable_value(build_wire_hydration_bits(:default))
+          else
+            cache = Expressir::Context.local(:__expressir_wire_hydration_bits__) { {} }
+            cache[self] ||= build_wire_hydration_bits(:default)
+          end
+        end
+
+        private
+
+        # Per-class plan, published on the class in the main Ractor (a
+        # shareable value workers may read) and cached in the
+        # Ractor-local context for workers; nil when the class must use
+        # lutaml's generic instantiate.
+        def wire_hydration_plan(register_id)
+          plan = @wire_hydration_plan
+          return plan if plan
+
+          cache = Expressir::Context.local(:__expressir_wire_hydration_plans__) { {} }
+          plan = cache[self] ||= build_wire_hydration_plan(register_id)
+          if plan && Expressir::Context.main?
+            shared = Expressir::Context.shareable_value(plan)
+            @wire_hydration_plan = shared
+            cache[self] = shared
+            plan = shared
+          end
+          plan
+        end
+
+        # Data-driven attribute pass used when no compiled hydrator is
+        # available (worker Ractors that did not receive a published
+        # plan).
+        def hydrate_wire_attributes(instance, attrs, plan)
           given = 0
           attrs.each do |key, value|
             writer = plan.writers[key]
@@ -159,33 +264,15 @@ module Expressir
             given += 1
             instance.public_send(writer, value)
           end
-
-          plan.defaults.each do |name, attr, writer, raw_reader|
-            next if attrs.key?(name) || attrs.key?(name.to_s)
-
-            instance.seed_absent_attribute(name, attr, register_id, writer,
-                                           raw_reader)
-          end
-
-          reserved = (attrs.key?(:lutaml_register) ? 1 : 0) +
-            (attrs.key?("lutaml_register") ? 1 : 0)
-          if given + reserved < attrs.size
-            unknown = attrs.keys.find { |k| !plan.declared_names[k] }
-            raise Lutaml::Model::Error,
-                  "unknown attribute '#{unknown}' for #{self}"
-          end
-
-          instance.clear_mutated_after_parse!
-          instance
+          given
         end
 
-        private
-
-        # Per-class plan, cached in the Ractor-local context; nil when
-        # the class must use lutaml's generic instantiate.
-        def wire_hydration_plan(register_id)
-          cache = Expressir::Context.local(:__expressir_wire_hydration_plans__) { {} }
-          cache[self] ||= build_wire_hydration_plan(register_id)
+        def build_wire_hydration_bits(register_id)
+          bits = {}
+          attributes(register_id).each_with_index do |(name, _attr), index|
+            bits[name] = 1 << index
+          end
+          bits.freeze
         end
 
         def build_wire_hydration_plan(register_id)
@@ -193,41 +280,266 @@ module Expressir
           # state outside the attribute tables; the generic path runs
           # that constructor.
           return nil unless instance_method(:initialize).owner == ModelElement
+          # lutaml resolves references through the global Store; with
+          # reference-typed attributes in use, keep the generic path's
+          # registration.
+          return nil if Lutaml::Model::Store.reference_types_in_use?
+          return nil unless respond_to?(:sparse_state_defaults_name!)
 
           attrs = attributes(register_id)
+          accepts_nil_register = extract_register_id(nil) == :default
+          bits = {}
           writers = {}
           declared_names = {}
           defaults = []
-          attrs.each do |name, attr|
+          branches = []
+          attrs.each_with_index do |(name, attr), index|
+            bit = 1 << index
+            bits[name] = bit
             attr_name = name.to_s
-            return nil unless attr_name.match?(/\A[a-zA-Z_][a-zA-Z0-9_]*\z/)
+            return nil unless attr_name.match?(IDENTIFIER_NAME)
+            return nil if RUBY_KEYWORDS.include?(attr_name)
+            return nil if RESERVED_IVARS.include?(name)
 
+            frozen_name = attr_name.dup.freeze
             declared_names[name] = true
-            declared_names[attr_name] = true
+            declared_names[frozen_name] = true
             next if attr.derived?
 
             return nil if attr.reference_type? || attr.delegate
+            return nil if attr.enum? && attr.collection?
 
             writer =
               if !attr.enum? && method_defined?(:"__assign_parsed_#{name}=")
                 :"__assign_parsed_#{name}="
               elsif attr.enum? || method_defined?(:"#{name}=")
                 # Enum setters wrap the stored value in a one-element
-                # Array; the public setter is the storage contract.
+                # Array; the generated branch reproduces that storage.
                 :"#{name}="
               else
                 return nil
               end
             writers[name] = writer
-            writers[attr_name] = writer
+            writers[frozen_name] = writer
             if attr.default_kind != :none &&
                 !(attr.collection? && attr.lazy_collection_default?)
-              defaults << [name, attr, :"#{name}=", :"__lutaml_raw_#{name}"]
+              defaults << [name, frozen_name, :"#{name}=",
+                           :"__lutaml_raw_#{name}"].freeze
+            end
+            branches << [name, bit, attr, writer]
+          end
+
+          hydrate_method = nil
+          if Expressir::Context.main?
+            @wire_hydration_bits =
+              Expressir::Context.shareable_value(bits.freeze)
+            hydrate_method = compile_wire_hydrator(register_id, branches,
+                                                   defaults,
+                                                   accepts_nil_register)
+          end
+          HydrationPlan.new(hydrate_method, writers.freeze,
+                            declared_names.freeze, defaults.freeze,
+                            register_id, accepts_nil_register).freeze
+        end
+
+        # Compile the per-class attribute pass into one instance method,
+        # and a class-level instantiate that calls it directly (no plan
+        # lookup or attribute-pass dispatch) with the class's absent
+        # defaults inlined. The instance method seeds the sparse
+        # deserialization state and reproduces the state of each
+        # compiled parsed writer (using-default bit, ivar store,
+        # collection sentinel guard) without the per-attribute writer
+        # dispatch; unknown keys return nil so the caller falls back to
+        # lutaml's generic instantiate for the exact error.
+        def compile_wire_hydrator(register_id, branches, defaults,
+                                  accepts_nil_register)
+          state_defaults_method = sparse_state_defaults_name!(register_id)
+          lines = []
+          lines << "def #{WIRE_HYDRATE_METHOD}(attrs)"
+          lines << "  @using_default = 0"
+          lines << "  @lutaml_register = #{register_id.inspect}"
+          lines << "  @lutaml_sparse_state = true"
+          lines << "  #{state_defaults_method}"
+          lines << "  given = 0"
+          lines << "  attrs.each do |key, value|"
+          lines << "    case key"
+          branches.each do |name, bit, attr, writer|
+            body = []
+            if attr.enum?
+              body << "value = [] if value.nil?"
+              body << "value = [value] unless value.is_a?(Array)"
+              body << "@using_default |= #{bit}"
+              body << "@#{name} = value"
+            elsif writer == :"__assign_parsed_#{name}="
+              body << "@using_default |= #{bit}"
+              if attr.collection? && !attr.lazy_collection_default?
+                ivar = :"@#{name}"
+                body << "current = #{ivar}"
+                body << "unless (current.equal?(" \
+                        "::Lutaml::Model::Serialize::LAZY_EMPTY_COLLECTION) ||"
+                body << "        (current.nil? && !instance_variable_defined?(#{ivar.inspect}))) &&"
+                body << "       (value.nil? || ::Lutaml::Model::Utils.uninitialized?(value))"
+                body << "  #{ivar} = value"
+                body << "end"
+              else
+                body << "@#{name} = value"
+              end
+            else
+              body << "self.#{name} = value"
+            end
+            body << "given += 1"
+
+            lines << "    when #{name.inspect}"
+            body.each { |line| lines << "      #{line}" }
+            lines << "    when #{name.to_s.inspect}"
+            lines << "      next if attrs.key?(#{name.inspect})"
+            body.each { |line| lines << "      #{line}" }
+          end
+          lines << "    when :lutaml_register"
+          lines << "      next"
+          lines << "    when \"lutaml_register\""
+          lines << "      next"
+          lines << "    else"
+          lines << "      return nil"
+          lines << "    end"
+          lines << "  end"
+          lines << "  @__mutated_after_parse__ = false"
+          lines << "  given"
+          lines << "end"
+          class_eval(lines.join("\n"), __FILE__, __LINE__ + 1)
+          public WIRE_HYDRATE_METHOD
+          if name &&
+              !singleton_class.instance_methods(false).include?(:instantiate)
+            compile_wire_instantiate(register_id, defaults,
+                                     accepts_nil_register)
+          end
+          WIRE_HYDRATE_METHOD
+        end
+
+        def compile_wire_instantiate(register_id, defaults,
+                                     accepts_nil_register)
+          accepted = accepts_nil_register ? "register.nil? || " : ""
+          lines = []
+          lines << "def self.instantiate(attrs = {}, register = nil)"
+          lines << "  unless #{accepted}register == :default || register == \"default\""
+          lines << "    return super(attrs, register)"
+          lines << "  end"
+          lines << "  return super(attrs, register) unless self.equal?(::#{name})"
+          lines << "  instance = allocate"
+          lines << "  given = instance.#{WIRE_HYDRATE_METHOD}(attrs)"
+          lines << "  return super(attrs, register) if given.nil?"
+          if defaults.any?
+            lines << "  seeded = false"
+            defaults.each do |attr_name, attr_name_str, writer, raw_reader|
+              lines << "  unless attrs.key?(#{attr_name.inspect}) || " \
+                       "attrs.key?(#{attr_name_str.inspect})"
+              lines << "    instance.seed_absent_attribute(" \
+                       "#{attr_name.inspect}, " \
+                       "attributes(#{register_id.inspect})[#{attr_name.inspect}], " \
+                       "#{register_id.inspect}, #{writer.inspect}, " \
+                       "#{raw_reader.inspect})"
+              lines << "    seeded = true"
+              lines << "  end"
+            end
+            lines << "  return super(attrs, register) if given < attrs.size"
+            lines << "  instance.clear_mutated_after_parse! if seeded"
+          else
+            lines << "  return super(attrs, register) if given < attrs.size"
+          end
+          lines << "  instance"
+          lines << "end"
+          class_eval(lines.join("\n"), __FILE__, __LINE__ + 1)
+        end
+      end
+
+      # ---- Using-default marks (issue #1023) ----
+      #
+      # A sparse-deserialized node records which attributes were set as
+      # one immediate Integer bitmask (bit set = not using default)
+      # instead of a Hash per node, answering using_default? with the
+      # same values as lutaml's Hash state. Constructor-built and
+      # dense-seeded instances keep lutaml's Hash (or nil) state and
+      # take the branches lutaml's methods take.
+      def using_default?(attribute_name)
+        mask = @using_default
+        if mask.is_a?(Integer)
+          bit = self.class.wire_hydration_bits[attribute_name]
+          return true unless bit
+
+          (mask & bit).zero?
+        elsif mask.nil?
+          true
+        else
+          mask[attribute_name]
+        end
+      end
+
+      def value_set_for(attribute_name)
+        mask = @using_default
+        if mask.is_a?(Integer)
+          bit = self.class.wire_hydration_bits[attribute_name]
+          if bit
+            @using_default = mask | bit
+          else
+            @using_default = wire_bitmask_to_hash(mask)
+            @using_default[attribute_name] = false
+          end
+        elsif mask.nil?
+          bit = self.class.wire_hydration_bits[attribute_name]
+          if bit
+            @using_default = bit
+          else
+            @using_default = ::Hash.new(true)
+            @using_default[attribute_name] = false
+          end
+        else
+          mask[attribute_name] = false
+        end
+      end
+
+      def values_set_for(attribute_names)
+        mask = @using_default
+        if mask.is_a?(Integer)
+          bits = self.class.wire_hydration_bits
+          unknown = false
+          attribute_names.each do |name|
+            bit = bits[name]
+            if bit
+              mask |= bit
+            else
+              unknown = true
             end
           end
-          HydrationPlan.new(writers.freeze, declared_names.freeze,
-                            defaults.freeze).freeze
+          if unknown
+            @using_default = wire_bitmask_to_hash(mask)
+            attribute_names.each do |name|
+              @using_default[name] = false unless bits[name]
+            end
+          else
+            @using_default = mask
+          end
+        else
+          attribute_names.each { |name| value_set_for(name) }
         end
+      end
+
+      def using_default_for(attribute_name)
+        mask = @using_default
+        if mask.is_a?(Integer)
+          bit = self.class.wire_hydration_bits[attribute_name]
+          @using_default = mask & ~bit if bit
+          true
+        elsif mask
+          mask[attribute_name] = true
+        end
+      end
+
+      private def wire_bitmask_to_hash(mask)
+        hash = ::Hash.new(true)
+        self.class.wire_hydration_bits.each do |name, bit|
+          hash[name] = false if (mask & bit) != 0
+        end
+        hash
       end
 
       # :source is skipped deliberately: its reader formats the node,

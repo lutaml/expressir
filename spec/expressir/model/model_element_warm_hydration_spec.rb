@@ -73,6 +73,43 @@ RSpec.describe Expressir::Model::ModelElement do
       expect(repository.files).to eq([])
       expect(repository.schemas).to eq([])
     end
+
+    it "keeps using_default? marks for set, absent, explicit-nil and enum attributes" do
+      ref = Expressir::Model::References::SimpleReference.instantiate(
+        id: "r", base_path: nil,
+      )
+      expect(ref.using_default?(:id)).to be(false)
+      expect(ref.using_default?(:base_path)).to be(false)
+      expect(ref.using_default?(:_class)).to be(true)
+      expect(ref.using_default?(:source)).to be(true)
+      expect(ref.mutated_after_parse?).to be(false)
+
+      schema = Expressir::Model::Declarations::Schema.instantiate(id: "s")
+      expect(schema.using_default?(:id)).to be(false)
+      expect(schema.using_default?(:selected)).to be(true)
+      expect(schema.using_default?(:entities)).to be(true)
+
+      binary = Expressir::Model::Expressions::BinaryExpression.instantiate(
+        operator: "ADDITION",
+      )
+      expect(binary.operator).to eq("ADDITION")
+      expect(binary.using_default?(:operator)).to be(false)
+    end
+
+    it "keeps using_default? in step with later mutations" do
+      ref = Expressir::Model::References::SimpleReference.instantiate(
+        "id" => "r", "base_path" => "s.a",
+      )
+      expect(ref.using_default?(:base_path)).to be(false)
+      ref.base_path = "s.b"
+      expect(ref.using_default?(:base_path)).to be(false)
+      ref.using_default_for(:base_path)
+      expect(ref.using_default?(:base_path)).to be(true)
+      ref.value_set_for(:id)
+      expect(ref.using_default?(:id)).to be(false)
+      ref.values_set_for([:source])
+      expect(ref.using_default?(:source)).to be(false)
+    end
   end
 
   describe "ModelTraversal" do
@@ -127,6 +164,110 @@ RSpec.describe Expressir::Model::ModelElement do
         expect(entity.attributes.map(&:parent)).to all(equal(entity))
       end
       expect(keys.first).to eq("model[0]")
+    end
+
+    it "yields a non-model root once without descending" do
+      yielded = []
+      Expressir::Express::ModelTraversal.each_node("plain", "root") do |node, key|
+        yielded << [node, key]
+      end
+      expect(yielded).to eq([["plain", "root"]])
+
+      models_yielded = []
+      Expressir::Express::ModelTraversal.each_model(["plain"]) do |node, key|
+        models_yielded << [node, key]
+      end
+      expect(models_yielded).to eq([["plain", "model[0]"]])
+    end
+  end
+
+  describe "RemarkOverlay" do
+    def schema_node
+      parse_fixture("derived_attribute.exp").schemas.first
+    end
+
+    def entity_node
+      schema_node.entities.find { |entity| entity.id == "spherical_point" }
+    end
+
+    it "hydrates nested remark values to the same state as the public setter cast" do
+      schema_entry = {
+        "header" => "HEADER",
+        "remarks" => ["schema note"],
+        "remark_items" => [
+          { "_class" => "Expressir::Model::Declarations::RemarkItem",
+            "id" => "__published_in", "remarks" => ["ISO 10303-41"] },
+        ],
+        "untagged_remarks" => [
+          { "text" => "tail", "format" => "tail", "placement" => "inline",
+            "region" => "items" },
+        ],
+      }
+      restored_schema = schema_node
+      manual_schema = schema_node
+      Expressir::Express::RemarkOverlay.apply_entry(restored_schema, schema_entry)
+      manual_schema.header = schema_entry["header"]
+      manual_schema.remarks = schema_entry["remarks"]
+      manual_schema.remark_items = schema_entry["remark_items"]
+      manual_schema.untagged_remarks = schema_entry["untagged_remarks"]
+
+      expect(restored_schema.to_hash).to eq(manual_schema.to_hash)
+      expect(restored_schema.header).to eq("HEADER")
+      expect(restored_schema.remarks).to eq(["schema note"])
+      expect(restored_schema.remark_items.first.parent).to equal(restored_schema)
+      expect(restored_schema.untagged_remarks.first.text).to eq("tail")
+
+      entity_entry = {
+        "informal_propositions" => [
+          { "_class" => "Expressir::Model::Declarations::InformalPropositionRule",
+            "id" => "__ip1",
+            "remark_items" => [
+              { "_class" => "Expressir::Model::Declarations::RemarkItem",
+                "id" => "__note", "remarks" => ["proposition note"] },
+            ] },
+        ],
+      }
+      restored_entity = entity_node
+      manual_entity = entity_node
+      Expressir::Express::RemarkOverlay.apply_entry(restored_entity, entity_entry)
+      manual_entity.informal_propositions = entity_entry["informal_propositions"]
+
+      expect(restored_entity.to_hash).to eq(manual_entity.to_hash)
+      proposition = restored_entity.informal_propositions.first
+      expect(proposition.parent).to equal(restored_entity)
+      expect(proposition.remark_items.first.parent).to equal(proposition)
+    end
+
+    it "falls back to the public setter cast for unrecognized shapes" do
+      entry = {
+        "remark_items" => [
+          { "_class" => "Expressir::Model::Declarations::RemarkItem",
+            "id" => "__published_in", "unexpected" => "ignored" },
+        ],
+      }
+      restored = schema_node
+      manual = schema_node
+      Expressir::Express::RemarkOverlay.apply_entry(restored, entry)
+      manual.remark_items = entry["remark_items"]
+
+      expect(restored.to_hash).to eq(manual.to_hash)
+      expect(restored.remark_items.first.parent).to equal(restored)
+    end
+
+    it "keeps the setter cast for a hash naming another _class" do
+      entry = {
+        "remark_items" => [
+          { "_class" => "Expressir::Example::Other",
+            "id" => "__other", "remarks" => ["x"] },
+        ],
+      }
+      restored = schema_node
+      manual = schema_node
+      Expressir::Express::RemarkOverlay.apply_entry(restored, entry)
+      manual.remark_items = entry["remark_items"]
+
+      expect(restored.to_hash).to eq(manual.to_hash)
+      expect(restored.remark_items.first._class).to eq("Expressir::Example::Other")
     end
   end
 end

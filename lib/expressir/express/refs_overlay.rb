@@ -34,8 +34,18 @@ module Expressir
       end
 
       # Binds one SimpleReference's resolved base_path from the sidecar.
+      # The sidecar value is already the attribute's wire string, so the
+      # compiled parsed writer stores it without the public setter's
+      # re-cast.
       def apply_base_path(node, base_path)
-        node.base_path = base_path unless base_path.nil?
+        return if base_path.nil?
+
+        writer = if node.respond_to?(:"__assign_parsed_base_path=")
+                   :"__assign_parsed_base_path="
+                 else
+                   :base_path=
+                 end
+        node.public_send(writer, base_path)
       end
 
       # Re-binds resolved references from the compiled-set refs

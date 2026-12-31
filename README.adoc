@@ -852,7 +852,69 @@ expressir validate check modules/description_assignment/mim.exp \
 
 # Exit 1 when any :error note fires
 expressir validate check schemas/resources/action_schema/action_schema.exp
+
+# Machine-readable reports: SARIF 2.1.0 for CI, JSON for scripts
+expressir validate check --format sarif --output expressir.sarif schemas/
+expressir validate check --format json schemas/action_schema.exp
 ----
+
+=== CI: SARIF output and GitHub Action
+
+`expressir validate check --format sarif` writes a SARIF 2.1.0 report
+(rule ids, clause-cited messages, severity -> level, file/region
+locations) for GitHub code scanning and other SARIF consumers. The
+default `text` and `--json` reports are unchanged. `--output PATH`
+(`-o`) writes the report to a file; the command still exits 1 when
+error findings fire.
+
+The repository root ships a composite GitHub Action (`action.yml`) that
+installs the gem, checks the given paths, writes the SARIF report, and
+adds a job summary plus workflow annotations:
+
+[source, yaml]
+----
+name: EXPRESS schema check
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  expressir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - id: expressir
+        uses: expressir/expressir@main
+        with:
+          paths: |
+            schemas/**/*.exp
+          dialect: '2004'
+          format: sarif
+          output: expressir.sarif
+          version: latest
+          fail-on-error: 'false'
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && steps.expressir.outputs.sarif != ''
+        with:
+          sarif_file: ${{ steps.expressir.outputs.sarif }}
+----
+
+Action inputs: `paths` (default `.`), `dialect`, `format` (default
+`sarif`), `output` (default `expressir.sarif`), `version` (default
+`latest`), and `fail-on-error` (default `true`). Outputs: `sarif` (the
+SARIF report path when `format` is `sarif`) and `report` (the report
+path for any format). Pin `uses:` to a release tag whose gem carries
+the SARIF surface for reproducible CI.
+
+See link:docs/_guides/cli/github-actions.adoc[CI with GitHub Actions]
+for the full guide, the SARIF document shape, and the annotations
+fallback when code scanning upload is unavailable.
 
 === Validate ASCII content
 

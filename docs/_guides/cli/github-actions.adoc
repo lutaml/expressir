@@ -1,0 +1,265 @@
+---
+title: CI with GitHub Actions
+parent: CLI Guides
+grand_parent: Guides
+nav_order: 7
+---
+
+== CI with GitHub Actions
+
+=== Purpose
+
+Run Expressir's semantic EXPRESS checks in continuous integration and
+publish findings as SARIF 2.1.0 so GitHub code scanning, pull request
+annotations, or any SARIF consumer can report them on the changed
+schema.
+
+=== References
+
+* link:validate-schemas.html[Validate Schemas]
+* link:../reference/checker.html[Checker]
+* link:../../tutorials/parsing-your-first-schema.html[Tutorial: Parsing Your First Schema]
+
+=== Concepts
+
+SARIF:: Static Analysis Results Interchange Format (OASIS 2.1.0); the
+report format GitHub code scanning consumes through
+`github/codeql-action/upload-sarif`.
+Checker note:: A finding from `Expressir::Express::Checker`, carrying a
+stable rule id, a severity (`error` or `warning`), the schema, a message
+citing the ISO 10303-11 clause where the check enforces one, and the
+offending model node.
+Region:: A 1-based line/column span in the schema source. Expressir
+reports the offending declaration or expression when the checker has
+source offsets, falling back to the schema declaration, and omits the
+region when no source text is available.
+Exit code:: `expressir validate check` exits 1 when any error-severity
+finding fires (or an input file cannot be parsed) and 0 otherwise.
+
+=== SARIF output
+
+[source,bash]
+----
+# SARIF to stdout
+expressir validate check --format sarif schemas/**/*.exp
+
+# SARIF to a file (recommended for code scanning)
+expressir validate check --format sarif --output expressir.sarif schemas/
+
+# Dialect-aware checks plus a manifest-resolved interface closure
+expressir validate check --format sarif \
+  --output expressir.sarif --dialect 2004 --manifest schemas.yaml \
+  modules/description_assignment/mim.exp
+
+# Legacy formats remain unchanged
+expressir validate check schemas/action_schema.exp            # text (default)
+expressir validate check --json schemas/action_schema.exp     # JSON
+expressir validate check --format json schemas/action_schema.exp  # same JSON
+----
+
+`--format` accepts `text` (the default), `json`, or `sarif`. `--json`
+still produces the `{"valid", "errors", "warnings"}` report and is
+equivalent to `--format json`; combining `--json` with a non-JSON
+`--format` is an error. `--output PATH` (`-o`) writes the chosen report
+to a file instead of stdout. The check still exits 1 on error findings
+after the report is written, so a CI job can publish the SARIF and fail
+in the same step.
+
+==== Document shape
+
+[source,json]
+----
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Expressir",
+          "version": "2.5.49",
+          "informationUri": "https://github.com/expressir/expressir",
+          "rules": [
+            {
+              "id": "check_agg_type",
+              "shortDescription": { "text": "Aggregate attribute bounds are inverted (lower bound exceeds upper bound)." },
+              "defaultConfiguration": { "level": "error" },
+              "properties": { "clause": "8.2" }
+            }
+          ]
+        }
+      },
+      "columnKind": "unicodeCodePoints",
+      "results": [
+        {
+          "ruleId": "check_agg_type",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": { "text": "ENTITY e: aggregate 'items' bounds [5:2] are inverted" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "schemas/foo.exp" },
+                "region": {
+                  "startLine": 3, "startColumn": 11,
+                  "endLine": 3, "endColumn": 16
+                }
+              }
+            }
+          ],
+          "properties": { "schema": "foo" }
+        }
+      ]
+    }
+  ]
+}
+----
+
+* *Severities to levels*: `:error` maps to `error`, `:warning` to
+  `warning`, and informational severities to `note`.
+* *Rules*: one entry per rule id that fired, sorted by id, with
+  `shortDescription`, `defaultConfiguration.level`, `helpUri`, and
+  `properties.clause` where the check enforces an ISO 10303-11 clause.
+* *Clause citations*: messages keep the Checker's clause citation, and
+  the first `(x.y)` citation in a message is also copied to the result's
+  `properties.clause`.
+* *Locations*: the schema file path relative to the working directory
+  when the input lives under it, percent-encoded where needed. The
+  region marks the offending node's identifier when source offsets are
+  available (Ruby checker walk) or the schema declaration otherwise;
+  in-memory schemas without a file emit `<schema-id>.exp` and no region.
+* *Determinism*: results sort by URI, region start, rule id and message;
+  rules sort by id. The same inputs produce byte-identical output.
+
+=== Composite GitHub Action
+
+The repository root ships `action.yml`, a composite action that installs
+the `expressir` gem, runs `expressir validate check` over the matched
+schema files, writes the report, and appends a summary to the job
+summary.
+
+==== Inputs
+
+[cols="1,1,2", options="header"]
+|===
+| Input | Default | Description
+
+| `paths`
+| `.`
+| EXPRESS files, directories, or glob patterns to check (one per line or
+  comma-separated). Directories are searched recursively for `.exp`.
+
+| `dialect`
+| (empty)
+| ISO 10303-11 edition for dialect diagnostics: `1994` or `2004`. Empty
+  runs the edition-neutral checks.
+
+| `format`
+| `sarif`
+| Report format: `sarif`, `json`, or `text`.
+
+| `output`
+| `expressir.sarif`
+| Path the report is written to.
+
+| `version`
+| `latest`
+| `expressir` gem version to install. Set a version to pin the tool;
+  `latest` installs the newest release.
+
+| `fail-on-error`
+| `true`
+| Fail the step when error-severity findings are reported. Set `false`
+  to publish the report and annotations without failing the job.
+|===
+
+==== Outputs
+
+[cols="1,2", options="header"]
+|===
+| Output | Description
+
+| `sarif`
+| Path to the SARIF report; set when `format` is `sarif`.
+
+| `report`
+| Path to the generated report for any format.
+|===
+
+==== Workflow example
+
+[source,yaml]
+----
+name: EXPRESS schema check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  expressir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+
+      - name: Check EXPRESS schemas
+        id: expressir
+        uses: expressir/expressir@main   # pin to the release tag carrying the action
+        with:
+          paths: |
+            schemas/**/*.exp
+          dialect: '2004'
+          format: sarif
+          output: expressir.sarif
+          version: latest                 # pin a release tag for reproducible CI
+          fail-on-error: 'false'          # let code scanning surface the findings
+
+      - name: Upload SARIF to code scanning
+        if: always() && steps.expressir.outputs.sarif != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ${{ steps.expressir.outputs.sarif }}
+          category: expressir
+----
+
+`ruby/setup-ruby@v1` is optional on GitHub-hosted runners, which ship a
+system Ruby; add it to select a Ruby version or when the runner image
+drops its preinstalled Ruby.
+
+==== Annotations fallback
+
+Code scanning uploads require Advanced Security (public repositories
+have it enabled). When upload is unavailable, the action still:
+
+* fails the step when `fail-on-error` is `true`;
+* appends a Markdown summary listing the findings to
+  `$GITHUB_STEP_SUMMARY`;
+* emits up to 10 `::error` / `::warning` / `::notice` workflow
+  annotations with `file`, `line`, `col`, `endLine` and `endColumn`
+  properties pointing at the SARIF locations.
+
+To keep the job green while still seeing the findings in the log, set
+`fail-on-error: 'false'` and leave the SARIF upload step conditional on
+`steps.expressir.outputs.sarif != ''`.
+
+=== Best practices
+
+* Check directories or globs rather than a hand-maintained file list;
+  for interface closures use `--manifest` (or `--stepmod`) so referenced
+  schemas resolve in CI.
+* Pin `version` to a released gem version in required checks; use
+  `latest` only when tracking new checks is desired.
+* Upload the SARIF even when the check fails (`if: always()`), otherwise
+  the failing step hides the findings from code scanning.
+* Keep `fail-on-error: 'true'` once a baseline is clean; use
+  `'false'` while adopting the checker.

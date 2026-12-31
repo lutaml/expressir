@@ -6,8 +6,17 @@ module Expressir
     # subset (expressir#282). Exits 1 when any :error notes are emitted.
     # Loads the interface closure of each input file so USE FROM targets
     # are visible — matches Concatenator/Shtolo expectations.
+    #
+    # Report formats (--format, or the legacy --json flag):
+    # - text (default): one "[severity] id: message" line per note
+    # - json: {valid, errors, warnings}
+    # - sarif: SARIF 2.1.0 (CheckSarif), for code scanning / CI
     class Check < Base
+      FORMATS = %w[text json sarif].freeze
+
       def run(*paths)
+        format = report_format
+
         files = Array(paths).flat_map do |p|
           if File.directory?(p)
             Dir["#{p}/**/*.exp"]
@@ -29,16 +38,8 @@ module Expressir
           repository, dialect: options[:dialect]
         ).check
 
-        if options[:json]
-          say JSON.generate(
-            valid: result.valid?,
-            errors: serialize(result.errors),
-            warnings: serialize(result.warnings),
-          )
-        else
-          result.notes.each { |n| say "[#{n.severity}] #{n.id}: #{n.message}" }
-          say "#{result.errors.size} error(s), #{result.warnings.size} warning(s)"
-        end
+        document = render(result, repository, format)
+        emit(document, format)
 
         return if result.valid?
 
@@ -46,6 +47,60 @@ module Expressir
       end
 
       private
+
+      def report_format
+        requested = options[:format]&.to_s&.downcase
+        if requested && !FORMATS.include?(requested)
+          raise Thor::Error,
+                "unsupported format '#{options[:format]}' " \
+                "(expected: #{FORMATS.join(', ')})"
+        end
+        if options[:json] && requested && requested != "json"
+          raise Thor::Error, "cannot combine --json with --format #{requested}"
+        end
+
+        requested || (options[:json] ? "json" : "text")
+      end
+
+      def render(result, repository, format)
+        case format
+        when "json"
+          JSON.generate(
+            valid: result.valid?,
+            errors: serialize(result.errors),
+            warnings: serialize(result.warnings),
+          )
+        when "sarif"
+          JSON.pretty_generate(
+            Expressir::Express::CheckSarif.new(repository, result.notes).to_h,
+          )
+        else
+          text_report(result)
+        end
+      end
+
+      def text_report(result)
+        lines = result.notes.map do |n|
+          "[#{n.severity}] #{n.id}: #{n.message}"
+        end
+        lines << "#{result.errors.size} error(s), " \
+                 "#{result.warnings.size} warning(s)"
+        lines.join("\n")
+      end
+
+      def emit(document, format)
+        output = options[:output]
+        if output
+          File.write(output, "#{document}\n")
+          say "#{format_label(format)} report written to #{output}"
+        else
+          say document
+        end
+      end
+
+      def format_label(format)
+        { "sarif" => "SARIF", "json" => "JSON" }.fetch(format, format.capitalize)
+      end
 
       def serialize(notes)
         notes.map do |n|

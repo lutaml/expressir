@@ -102,9 +102,17 @@ module Expressir
         WHERE/UNIQUE label patterns.
 
         Exits 1 when any error-severity note fires.
+
+        --format sarif emits a SARIF 2.1.0 report for GitHub code
+        scanning and other CI consumers; --output writes the report to a
+        file instead of stdout.
       DESC
       method_option :json, type: :boolean, default: false,
                            desc: "Emit the report as JSON (errors + warnings)"
+      method_option :format, type: :string,
+                             desc: "Report format: text (default), json, or sarif"
+      method_option :output, type: :string, aliases: "-o",
+                             desc: "Write the report to this file instead of stdout"
       method_option :manifest, type: :string,
                                desc: "ELF schema manifest YAML defining where schemas live " \
                                      "(primary resolution mode)"

@@ -72,6 +72,34 @@ hard part and it exists; this task wires it to a language server.
   memoized across requests for the same document set. End-to-end
   cold-open and edit latency receipts on the Ruby Document/LSP path are
   recorded below (expressir#981, re-measured under expressir#1002).
+- Part 5 (incremental edit fast lane, expressir#1030): the core
+  extension's `Core::IncrementalSession` exposes attached-model entry
+  points — `attached` (hydrate the session's current tree through the
+  same Rust `value_to_ruby` path as `Core.parse_to_model_attached`) and
+  `apply_edit_attached(offset, old_length, new_length, new_source)`
+  (the edit-aware VM-session re-parse, remark attachment in core,
+  hydrated straight into the Ruby model) — plus `has_tree?`; the wire
+  JSON string and Ruby `from_hash` never run. `Lsp::Document` keeps one
+  native session per edited document: `update` reduces old→new text to
+  the minimal single-span byte edit (common prefix + suffix), applies
+  it through `apply_edit_attached`, and runs the same Ruby post-passes
+  as `parse_native!` (`wire_parents`, `ResolveReferencesModelVisitor`,
+  `RemarkAttacher.extend_source_slices`, `Parser.finalize_wire_model`).
+  The first edit after a cold open or fallback parse seeds the session
+  with a full native parse (`IncrementalSession.new` + `attached`);
+  later edits are incremental. `Document` falls back to a fresh
+  `Core.parse_to_model_attached` parse and drops the session when the
+  extension lacks the attached-edit binds (older ext), the session has
+  no tree, the text pair has no anchored single-span edit (a
+  whole-document swap), or any error occurs; `parse_error` /
+  `SchemaNotFoundError` behavior is identical to `parse_native!` and the
+  `EXPRESSIR_DISABLE_NATIVE=1` fallback lane is unchanged. Specs:
+  `document_spec.rb` edit-vs-fresh parity (to_hash + PrettyFormatter)
+  on the syntax fixtures and a small SRL subset, successive single-span
+  and multi-change edits, whole-document fallback, syntax-error
+  recovery, schema-not-found, and a native-vs-fallback subprocess lane
+  check; `core_spec.rb` `attached`/`apply_edit_attached` parity and
+  failed-edit recovery.
 - LSP 3.17 coverage (expressir#1004): code actions + resolve (missing
   `END_<kind>`, deprecated inline `SUPERTYPE OF` → `SUBTYPE_CONSTRAINT`,
   WHERE label naming), code lenses + resolve (reference counts),
@@ -95,6 +123,71 @@ hard part and it exists; this task wires it to a language server.
   files and workspace/configuration) — 63 examples, green on both the
   native direct-model lane and the `EXPRESSIR_DISABLE_NATIVE=1`
   fallback lane.
+
+### Latency receipts (expressir#1030, 2026-12-31)
+
+Measured with the worktree extension built locally from the v2.5.32 pin
+(`ext/expressir_core/expressir_core.bundle`, `cargo rustc --profile
+release`), Ruby 4.0.7, arm64-darwin23, 10 CPUs.
+
+Scoreboard (`Expressir::Scoreboard.run`, 9 reps, 1 warmup; generated
+600-entity fixture; shared host):
+
+[options="header"]
+|===
+| Row | Before (installed 2.5.47 ext, load 66.69 at start) | After (worktree ext, load 58.68 at start)
+
+| `lsp cold open` | 0.4807 s | 0.4347 s
+
+| `lsp edit` | 0.4804 s | 0.3422 s
+|===
+
+The cold-open path is unchanged (the 0.4807 → 0.4347 difference is
+run/ext-version variance); `lsp edit` drops 0.1383 s (-28.8%) and meets
+the ≤ 0.5 s target. Refreshed baseline: `scoreboard-baseline.json`
+(see `TODO.compat/03-scoreboard.md`).
+
+Interleaved full-vs-incremental update microbenchmark (same process,
+alternating two texts, 6 rounds, `GC.start` before each sample; median
+process CPU seconds; load average 59.11 at start):
+
+[options="header"]
+|===
+| Fixture | Full update | Incremental update | Delta
+
+| generated 600-entity (~90 KiB) | 0.445 s | 0.319 s | -0.126 s (-28%)
+
+| `geometric_model_schema_annotated.exp` (186 KiB) | 0.718 s | 0.676 s | -0.042 s (-6%)
+|===
+
+`benchmark/lsp_latency.rb` (`ITERATIONS=2 SRL_ITERATIONS=2
+EDIT_ITERATIONS=5 WARMUP=1 --srl-limit 10`, 10 SRL schemas = 80,823
+bytes; best / median CPU seconds):
+
+[options="header"]
+|===
+| Benchmark | Before (installed ext, load 87.34 at start) | After (worktree ext, load 100.45 at start)
+
+| cold open schema (190,363 bytes) | 0.697 / 0.706 s | 0.719 / 0.719 s
+
+| cold open SRL workspace (10 files) | 0.203 / 0.204 s | 0.206 / 0.208 s
+
+| edit small (byte diff) | 0.678 / 0.682 s | 0.660 / 0.694 s
+
+| edit full replace | 0.674 / 0.683 s | 0.699 / 0.761 s
+|===
+
+The 186 KiB annotated schema is remark-heavy (492 tagged `(*"..."` block
+remarks): its parse costs ~0.07 s of the 0.68 s cold open while
+`attach_tagged_remarks` costs ~0.56 s (`Core.parse_to_model` — parse +
+wire + hydration, no attach — measures 0.068 s against 0.638 s for
+`Core.parse_to_model_attached`), and the Ruby post-passes are unchanged
+between the lanes. The incremental lane removes the parse only
+(0.04–0.08 s measured on this file, inside the loaded-box noise of the
+harness), while on the generated fixture the parse dominates the native
+step (`apply_edit_attached` 0.027 s against 0.150 s full parse+hydrate).
+A future engine-side incremental remark attachment would remove the
+remaining annotated-file cost.
 
 ### Latency receipts (expressir#981, re-measured for expressir#1002)
 

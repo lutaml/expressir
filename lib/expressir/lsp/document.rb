@@ -45,6 +45,8 @@ module Expressir
         @path = path || uri_path(uri)
         @text = text.to_s
         @parse_error = nil
+        @session = nil
+        @session_text = nil
         parse!
       end
 
@@ -53,14 +55,17 @@ module Expressir
         return if text == @text
 
         @text = text
-        parse!
+        parse!(incremental: true)
       end
 
       # Moves the document to a new URI/path after a workspace file
-      # rename; the text and parsed tree are unchanged.
+      # rename; the text and parsed tree are unchanged. A native
+      # incremental session is dropped: its model wire carries the old
+      # path (file/base_path wiring).
       def relocate(uri:, path:)
         @uri = uri
         @path = path
+        reset_session!
       end
 
       # Apply a sequence of LSP contentChanges to the document text and
@@ -268,10 +273,10 @@ module Expressir
         byte
       end
 
-      def parse!
+      def parse!(incremental: false)
         @position_index = nil
         if Express::Core.bind?(:parse_to_model_attached)
-          parse_native!
+          parse_native!(incremental: incremental)
         else
           parse_fully!
         end
@@ -297,11 +302,17 @@ module Expressir
       # remarks already attached, so neither a JSON wire round trip nor
       # the lutaml from_hash hydration runs in Ruby (they cost more
       # than the native parse saved on a single document; expressir#1002).
-      # The Ruby-side post-parse passes match the parser lanes: parent
+      # On an update the document first tries its edit-aware
+      # Core::IncrementalSession (expressir#1030): the minimal
+      # single-span edit is re-parsed incrementally and hydrated by the
+      # same Rust path, so no wire round trip reappears; any edit the
+      # session cannot take falls back to the fresh full parse. The
+      # Ruby-side post-parse passes match the parser lanes: parent
       # pointers, reference resolution, the remark-aware source-slice
       # extension (#712) and the file-header remark transfer.
-      def parse_native!
-        file = Express::Core.parse_to_model_attached(@text, @path)
+      def parse_native!(incremental: false)
+        file = (incremental && native_incremental_model) ||
+          Express::Core.parse_to_model_attached(@text, @path)
         if Array(file&.schemas).empty?
           raise Expressir::SchemaNotFoundError,
                 "no schema found in (from string) (remark-only or empty input)"
@@ -314,7 +325,112 @@ module Expressir
         @file = file
         parsed!
       rescue StandardError => e
+        reset_session!
         @parse_error = e
+      end
+
+      # The incremental fast lane (expressir#1030): the document keeps
+      # one native Core::IncrementalSession over its text once an edit
+      # arrives. The first edit after a cold open (or after a fallback
+      # parse) seeds the session with a native parse of the new text;
+      # every later edit is reduced to the minimal single-span byte edit
+      # between the session's text and the new one (common prefix +
+      # suffix) and re-parsed by the edit-aware VM session, which
+      # hydrates the edited tree straight into the Ruby model. Returns
+      # nil whenever the session cannot take the edit — an older
+      # extension without the attached-edit bind, a session without a
+      # tree, a text pair with no anchored single-span edit, or any
+      # error — so the caller runs a fresh full parse.
+      def native_incremental_model
+        return nil unless Express::Core.incremental_attached_available?
+
+        if @session
+          incremental_edit_model
+        else
+          fresh_incremental_model
+        end
+      rescue StandardError
+        reset_session!
+        nil
+      end
+
+      # The first edit after a cold open or a fallback parse: a full
+      # native parse through the session's `attached` model, leaving the
+      # session seeded for the edits that follow.
+      def fresh_incremental_model
+        session = ::Expressir::Core::IncrementalSession.new(@text, @path, false)
+        model = session.attached
+        @session = session
+        @session_text = @text
+        model
+      end
+
+      def incremental_edit_model
+        return reset_session! if @session_text.nil?
+        return reset_session! unless @session.has_tree?
+
+        span = edit_span(@session_text, @text)
+        return reset_session! unless span
+
+        offset, old_length, new_length = span
+        model = @session.apply_edit_attached(offset, old_length, new_length,
+                                             @text)
+        @session_text = @text
+        model
+      end
+
+      def reset_session!
+        @session = nil
+        @session_text = nil
+        nil
+      end
+
+      # The single-span byte edit turning `old_text` into `new_text`: the
+      # common prefix and suffix stay, and the differing middle is the
+      # `[offset, old_length, new_length]` the native session applies.
+      # Both ends sit on UTF-8 character boundaries of both texts.
+      # Returns nil when no anchored single-span edit exists: identical
+      # texts, invalid encodings, or a replacement sharing neither a
+      # prefix nor a suffix (a whole-document swap, parsed fresh).
+      def edit_span(old_text, new_text)
+        return nil if old_text == new_text
+        return nil unless old_text.valid_encoding? && new_text.valid_encoding?
+
+        old_bytes = old_text.b
+        new_bytes = new_text.b
+        limit = [old_bytes.bytesize, new_bytes.bytesize].min
+        prefix = 0
+        prefix += 1 while prefix < limit &&
+            old_bytes.getbyte(prefix) == new_bytes.getbyte(prefix)
+        prefix = trim_prefix(old_text, new_text, prefix)
+
+        suffix_limit = limit - prefix
+        suffix = 0
+        suffix += 1 while suffix < suffix_limit &&
+            old_bytes.getbyte(old_bytes.bytesize - 1 - suffix) ==
+                new_bytes.getbyte(new_bytes.bytesize - 1 - suffix)
+        suffix = trim_suffix(old_text, new_text, suffix)
+        return nil if prefix.zero? && suffix.zero?
+
+        [prefix,
+         old_bytes.bytesize - prefix - suffix,
+         new_bytes.bytesize - prefix - suffix]
+      end
+
+      def trim_prefix(old_text, new_text, prefix)
+        prefix -= 1 while prefix.positive? &&
+            !(old_text.byteslice(0, prefix).valid_encoding? &&
+              new_text.byteslice(0, prefix).valid_encoding?)
+        prefix
+      end
+
+      def trim_suffix(old_text, new_text, suffix)
+        suffix -= 1 while suffix.positive? &&
+            !(old_text.byteslice(old_text.bytesize - suffix, suffix)
+                .valid_encoding? &&
+              new_text.byteslice(new_text.bytesize - suffix, suffix)
+                .valid_encoding?)
+        suffix
       end
 
       def nodes_of_type(type)

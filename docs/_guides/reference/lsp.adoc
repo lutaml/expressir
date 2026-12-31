@@ -88,7 +88,48 @@ on a single document (expressir#1002). Without the extension (or with
 fallback. Identical text is a no-op and checker results are memoized
 per document set.
 
+Document edits take an incremental fast lane (expressir#1030): the
+extension's `Core::IncrementalSession` exposes `attached` and
+`apply_edit_attached`, hydrating the session's tree straight into the
+Ruby model with no wire JSON string and no Ruby `from_hash`.
+`Document#update` reduces the old and new text to the minimal
+single-span byte edit (common prefix + suffix), applies it through the
+edit-aware VM session and runs the same Ruby post-passes as a full
+native parse; the first edit after a cold open seeds the session from
+a full native parse. A whole-document replacement, a session without a
+tree, an older extension without the binds, or any error falls back to
+the fresh `Core.parse_to_model_attached` parse (and drops the session),
+with `parse_error` behavior unchanged. The pure-Ruby fallback lane is
+untouched.
+
 == Latency receipts
+
+Measured 2026-12-31 with the worktree extension built locally from the
+v2.5.32 pin (`cargo rustc --profile release`), Ruby 4.0.7,
+arm64-darwin23, 10 CPUs. Scoreboard rows on the generated 600-entity
+fixture (`Expressir::Scoreboard.run`, 9 reps, 1 warmup; shared host,
+load averages 66.69 before / 58.68 after):
+
+[options="header"]
+|===
+| Row | Before | After
+
+| `lsp cold open` | 0.4807 s | 0.4347 s
+
+| `lsp edit` | 0.4804 s | 0.3422 s
+|===
+
+The cold-open path is unchanged; the edit row drops 28.8%. An
+interleaved same-process full-vs-incremental update benchmark (median
+CPU) measures 0.445 → 0.319 s on the generated 600-entity fixture and
+0.718 → 0.676 s on the 186 KiB
+`geometric_model_schema_annotated.exp`, whose cost is dominated by
+remark attachment (492 tagged remarks, ~0.56 s) rather than parsing
+(~0.07 s). `benchmark/lsp_latency.rb --srl-limit 10`
+(`EDIT_ITERATIONS=5`, shared loaded host) shows the same: cold open
+0.697 → 0.719 s best, small edit 0.678 → 0.660 s best, SRL workspace
+open (10 files) 0.203 → 0.206 s best — the parse-only saving on the
+annotated schema sits inside the loaded-box noise.
 
 Measured 2026-12-30 with `benchmark/lsp_latency.rb --skip-srl` on the
 native direct-model lane

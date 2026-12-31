@@ -2,6 +2,8 @@
 
 require "spec_helper"
 require "expressir"
+require "json"
+require "open3"
 
 RSpec.describe Expressir::Lsp::Document do
   subject(:document) do
@@ -178,6 +180,174 @@ RSpec.describe Expressir::Lsp::Document do
       expect(document.parse_error).to be_nil
       expect(document.symbols.map { |symbol| symbol["name"] })
         .to include("demo", "point")
+    end
+  end
+
+  describe "incremental edit parity" do
+    def formatted(document)
+      Expressir::Express::PrettyFormatter.new(indent: 4, provenance: false)
+        .format(document.file)
+    end
+
+    def with_inserted_attribute(text)
+      text.sub("END_SCHEMA;",
+               "ENTITY added_entity;\n  z : INTEGER;\nEND_ENTITY;\nEND_SCHEMA;")
+    end
+
+    def expect_incremental_parity(path)
+      source = File.read(path, encoding: "UTF-8")
+      uri = "file://#{path}"
+      document = described_class.new(uri: uri, text: source, path: path)
+      expect(document.parse_error).to be_nil
+
+      edited = with_inserted_attribute(source)
+      document.update(edited)
+      expect(document.parse_error).to be_nil
+
+      # The second edit on the same document takes the session's
+      # edit-aware incremental path when the extension binds it.
+      edited = edited.sub("z : INTEGER;", "z : REAL;")
+      document.update(edited)
+      expect(document.parse_error).to be_nil
+
+      fresh = described_class.new(uri: uri, text: edited, path: path)
+      expect(fresh.parse_error).to be_nil
+      aggregate_failures "parity for #{path}" do
+        expect(document.file.to_hash).to eq(fresh.file.to_hash)
+        expect(formatted(document)).to eq(formatted(fresh))
+      end
+    end
+
+    it "matches a fresh parse after an edit on the syntax fixtures" do
+      %w[spec/syntax/multiple.exp
+         spec/syntax/remark.exp
+         spec/syntax/derived_attribute.exp
+         spec/syntax/geometry_schema.exp].each do |relative|
+        expect_incremental_parity(Expressir.root_path.join(relative).to_s)
+      end
+    end
+
+    it "matches a fresh parse after successive single-span and multi-change edits" do
+      path = Expressir.root_path.join("spec/syntax/multiple.exp").to_s
+      source = File.read(path, encoding: "UTF-8")
+      uri = "file://#{path}"
+      document = described_class.new(uri: uri, text: source, path: path)
+
+      edited = with_inserted_attribute(source)
+      document.update(edited)
+      expect(document.parse_error).to be_nil
+
+      multi = edited
+        .sub("added_entity", "renamed_added_entity")
+        .sub("z : INTEGER;", "z : REAL;")
+      document.update(multi)
+      expect(document.parse_error).to be_nil
+
+      fresh = described_class.new(uri: uri, text: multi, path: path)
+      expect(document.file.to_hash).to eq(fresh.file.to_hash)
+      expect(formatted(document)).to eq(formatted(fresh))
+    end
+
+    it "falls back to a fresh parse when the update swaps the whole document" do
+      document = described_class.new(uri: "file:///demo.exp", text: source)
+      replacement = "(* full replace *)\nSCHEMA swapped;\nENTITY box;\n  w : REAL;\nEND_ENTITY;\nEND_SCHEMA;"
+      document.update(replacement)
+      expect(document.parse_error).to be_nil
+
+      fresh = described_class.new(uri: "file:///demo.exp", text: replacement)
+      expect(document.file.to_hash).to eq(fresh.file.to_hash)
+      expect(formatted(document)).to eq(formatted(fresh))
+    end
+
+    it "recovers through the incremental lane after a syntax error" do
+      document = described_class.new(uri: "file:///demo.exp", text: source)
+      edited = with_inserted_attribute(source)
+      document.update(edited)
+      expect(document.parse_error).to be_nil
+
+      broken = edited.sub("z : INTEGER;", "z : ;")
+      document.update(broken)
+      expect(document.parse_error).not_to be_nil
+      expect(document.schemas.map(&:id)).to eq(["demo"])
+
+      fixed = broken.sub("z : ;", "z : BOOLEAN;")
+      document.update(fixed)
+      expect(document.parse_error).to be_nil
+      fresh = described_class.new(uri: "file:///demo.exp", text: fixed)
+      expect(document.file.to_hash).to eq(fresh.file.to_hash)
+      expect(formatted(document)).to eq(formatted(fresh))
+    end
+
+    it "keeps the schema-not-found error on a remark-only update" do
+      skip "native direct-model lane unavailable" unless Expressir::Express::Core.bind?(:parse_to_model_attached)
+
+      document = described_class.new(uri: "file:///demo.exp", text: source)
+      document.update("-- only a remark\n")
+      expect(document.parse_error).to be_a(Expressir::SchemaNotFoundError)
+      expect(document.schemas.map(&:id)).to eq(["demo"])
+    end
+
+    it "matches a fresh parse on a small SRL subset" do
+      stepmod = ENV["STEPMOD_DIR"] ||
+        File.expand_path("~/src/mn/iso-10303-stepmod")
+      corpus = File.join(stepmod, "data/resources")
+      skip "stepmod corpus not present at #{corpus}" unless Dir.exist?(corpus)
+
+      files = %w[
+        expression_extensions_schema/expression_extensions_schema.exp
+        certification_schema/certification_schema.exp
+        structural_response_definition_schema/structural_response_definition_schema.exp
+        geometric_model_schema/geometric_model_schema_annotated.exp
+      ].map { |relative| File.join(corpus, relative) }
+        .select { |path| File.file?(path) }
+      expect(files).not_to be_empty
+      files.each { |path| expect_incremental_parity(path) }
+    end
+  end
+
+  describe "native and Ruby fallback lanes" do
+    it "produce the same edit-vs-fresh parity on both lanes" do
+      script = <<~RUBY
+        require "json"
+        require "expressir"
+        require "expressir/lsp"
+
+        source, edited = ARGV
+        uri = "file:///demo.exp"
+        document = Expressir::Lsp::Document.new(uri: uri, text: source)
+        document.update(edited)
+        fresh = Expressir::Lsp::Document.new(uri: uri, text: edited)
+        format = lambda do |doc|
+          Expressir::Express::PrettyFormatter.new(indent: 4, provenance: false)
+            .format(doc.file)
+        end
+        puts JSON.generate(
+          updated_hash: document.file.to_hash,
+          fresh_hash: fresh.file.to_hash,
+          updated_format: format.call(document),
+          fresh_format: format.call(fresh),
+          error: document.parse_error&.class&.name,
+          native: Expressir::Express::Core::NATIVE_AVAILABLE,
+        )
+      RUBY
+      source = "SCHEMA demo;\nENTITY point;\n  x : REAL;\nEND_ENTITY;\nEND_SCHEMA;\n"
+      edited = source.sub("x : REAL;", "x : INTEGER;")
+      results = [nil, "1"].map do |disable|
+        env = disable ? { "EXPRESSIR_DISABLE_NATIVE" => "1" } : {}
+        out, err, status = Open3.capture3(env, RbConfig.ruby, "-e", script,
+                                          source, edited)
+        raise "lane failed: #{err}" unless status.success?
+
+        JSON.parse(out)
+      end
+      expect(results[0]["native"])
+        .to eq(Expressir::Express::Core::NATIVE_AVAILABLE)
+      expect(results[1]["native"]).to be(false)
+      results.each do |result|
+        expect(result["error"]).to be_nil
+        expect(result["updated_hash"]).to eq(result["fresh_hash"])
+        expect(result["updated_format"]).to eq(result["fresh_format"])
+      end
     end
   end
 end

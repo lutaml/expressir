@@ -53,6 +53,21 @@ module Expressir
           ::Expressir::Core.const_defined?(:IncrementalSession, false)
       end
 
+      # Whether the extension carries the attached-model incremental
+      # edit lane (expressir#1030): an `IncrementalSession` whose
+      # current tree (`attached`) and edits (`apply_edit_attached`)
+      # hydrate straight into Ruby model objects, with no wire JSON
+      # string and no Ruby `from_hash` round trip. The LSP document
+      # fast lane selects it when present.
+      def self.incremental_attached_available?
+        incremental_session_available? &&
+          ::Expressir::Core::IncrementalSession.method_defined?(:attached) &&
+          ::Expressir::Core::IncrementalSession.method_defined?(:apply_edit_attached) &&
+          ::Expressir::Core::IncrementalSession.method_defined?(:has_tree?)
+      rescue NameError
+        false
+      end
+
       # Parse EXPRESS source and return the model as a plain Hash in the
       # lutaml wire shape (to_hash-compatible), ready for
       # Expressir::Model::ExpFile.from_hash. `path` is the relative file

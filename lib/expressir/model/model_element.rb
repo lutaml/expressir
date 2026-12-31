@@ -143,7 +143,7 @@ module Expressir
                                  :defaults, :register_id,
                                  :accepts_nil_register) # :nodoc:
       WIRE_HYDRATE_METHOD = :__expressir_wire_hydrate__
-      IDENTIFIER_NAME = /\A[a-zA-Z_][a-zA-Z0-9_]*\z/.freeze
+      IDENTIFIER_NAME = /\A[a-zA-Z_][a-zA-Z0-9_]*\z/
       RUBY_KEYWORDS = %w[
         alias and begin break case class def defined do else elsif end
         ensure false for if in module next nil not or redo rescue retry
@@ -409,7 +409,7 @@ module Expressir
           class_eval(lines.join("\n"), __FILE__, __LINE__ + 1)
           public WIRE_HYDRATE_METHOD
           if name &&
-              !singleton_class.instance_methods(false).include?(:instantiate)
+              !singleton_class.method_defined?(:instantiate, false)
             compile_wire_instantiate(register_id, defaults,
                                      accepts_nil_register)
           end
@@ -466,7 +466,7 @@ module Expressir
           bit = self.class.wire_hydration_bits[attribute_name]
           return true unless bit
 
-          (mask & bit).zero?
+          mask.nobits?(bit)
         elsif mask.nil?
           true
         else
@@ -532,14 +532,6 @@ module Expressir
         elsif mask
           mask[attribute_name] = true
         end
-      end
-
-      private def wire_bitmask_to_hash(mask)
-        hash = ::Hash.new(true)
-        self.class.wire_hydration_bits.each do |name, bit|
-          hash[name] = false if (mask & bit) != 0
-        end
-        hash
       end
 
       # :source is skipped deliberately: its reader formats the node,
@@ -872,6 +864,16 @@ module Expressir
         end
 
         nil
+      end
+
+      # lutaml's Hash using-default form for the rare unknown-attribute
+      # mark on a sparse bitmask instance.
+      def wire_bitmask_to_hash(mask)
+        hash = ::Hash.new(true)
+        self.class.wire_hydration_bits.each do |name, bit|
+          hash[name] = false if mask.anybits?(bit)
+        end
+        hash
       end
     end
   end

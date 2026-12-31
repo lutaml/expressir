@@ -22,20 +22,18 @@ module Expressir
       # the warm compiled-set load wires parents and applies its sidecar
       # overlays in one walk instead of three (issue #985).
       def each_node(node, key, parent = nil, wire_parents: false,
-                    attributes_cache: nil, &block)
+                    attributes_cache: nil, &)
         if node.is_a?(Model::ModelElement)
-          each_node_walk(node, key, parent, wire_parents, attributes_cache,
-                         &block)
+          each_node_walk(node, key, parent, wire_parents, attributes_cache, &)
         else
           yield node, key
         end
       end
 
-      def each_node_walk(node, key, parent, wire_parents, attributes_cache,
-                         &block)
+      def each_node_walk(node, key, parent, wire_parents, attributes_cache, &)
         node.parent = parent if wire_parents
         yield node, key
-        cache = attributes_cache ||=
+        cache = attributes_cache ||
           Model::ModelElement.traversal_attributes_cache
         attributes = cache[node.class]
         attributes ||= node.class.traversal_attributes(cache)
@@ -51,11 +49,11 @@ module Expressir
 
               index_name = INDEX_NAMES[index] || index.to_s
               each_node_walk(item, "#{prefix}[#{index_name}]", node,
-                             wire_parents, cache, &block)
+                             wire_parents, cache, &)
             end
           when Model::ModelElement
             each_node_walk(value, "#{key}/#{attr.name}", node,
-                           wire_parents, cache, &block)
+                           wire_parents, cache, &)
           end
         end
       end

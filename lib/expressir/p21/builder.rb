@@ -7,7 +7,8 @@ module Expressir
       module_function
 
       def build(tree)
-        header = build_header(tree[:header_section])
+        header_section = tree[:header_section]
+        header = build_header(header_section)
         instances = {}
         sections = []
         data_sections(tree).each do |section|
@@ -18,8 +19,17 @@ module Expressir
         Population.new(
           header: header, instances: instances, sections: sections,
           anchors: build_anchors(tree[:anchor_section]),
-          references: build_references(tree[:reference_section])
+          references: build_references(tree[:reference_section]),
+          signature_lines: build_signature_lines(header_section)
         )
+      end
+
+      # The header section capture is a hash when no non-empty signature
+      # lines are present, and an array of per-line captures plus the
+      # header_entity hash otherwise (the signature_line capture bubbles
+      # into the section tree).
+      def header_parts(section)
+        section.is_a?(Array) ? section : [section].compact
       end
 
       # A DATA section capture: hash for a single section, array when
@@ -85,9 +95,32 @@ module Expressir
       end
 
       def build_header(section)
-        Array(section[:header_entity]).each_with_object({}) do |entry, hash|
+        header_entries(section).each_with_object({}) do |entry, hash|
           record = entry[:simple_record]
           hash[record_keyword(record)] = record_params(record)
+        end
+      end
+
+      def header_entries(section)
+        header_parts(section).flat_map do |part|
+          next [] unless part.is_a?(Hash)
+
+          list = part[:header_entity]
+          next [] if list.nil?
+
+          list.is_a?(Array) ? list : [list]
+        end
+      end
+
+      def build_signature_lines(section)
+        header_parts(section).flat_map do |part|
+          next [] unless part.is_a?(Hash)
+
+          value = part[:signature_line]
+          next [] if value.nil?
+
+          list = value.is_a?(Array) ? value : [value]
+          list.map { |capture| capture.to_s.strip }.reject(&:empty?)
         end
       end
 

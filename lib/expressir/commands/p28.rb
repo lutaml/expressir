@@ -45,7 +45,7 @@ module Expressir
                                        desc: "Target namespace URI"
       def emit(schema_path, population_path)
         schema = first_schema(schema_path)
-        population = Expressir::P21::Parser.parse(File.read(population_path))
+        population = Expressir::P21::Parser.parse_file(population_path)
         config = load_configuration(options[:configuration])
         xml = Expressir::P28::Uos.emit(
           population, schema,
@@ -66,15 +66,26 @@ module Expressir
                              desc: "Output path (defaults to stdout)"
       method_option :configuration, type: :string,
                                     desc: "Clause 10 configuration XML file"
+      method_option :stpz, type: :boolean, default: false,
+                           desc: "Write a .stpz ZIP archive (ISO-10303.p21 root)"
       def parse(schema_path, xml_path)
         schema = first_schema(schema_path)
         config = load_configuration(options[:configuration])
         population = Expressir::P28::Uos.parse(
           File.read(xml_path), schema, configuration: config
         )
-        write_output(
-          Expressir::P21::Writer.emit(with_header(population, schema)),
-        )
+        with_header = with_header(population, schema)
+        if options[:stpz]
+          raise Thor::Error, "--stpz requires --output" unless options[:output]
+
+          File.binwrite(
+            options[:output],
+            Expressir::P21::Writer.emit_archive(with_header),
+          )
+          say "written to #{options[:output]}"
+        else
+          write_output(Expressir::P21::Writer.emit(with_header))
+        end
       end
 
       def self.exit_on_failure?

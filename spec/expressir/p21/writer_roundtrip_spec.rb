@@ -44,4 +44,19 @@ RSpec.describe Expressir::P21::Writer do
     expect(reparsed.instances).to eq(annex_e.instances)
     expect(reparsed.sections.map(&:name)).to eq(%w[ONE TWO])
   end
+
+  it "re-emits the SCHEMA_POPULATION header entity with its unset slots" do
+    annex_i = Expressir::P21::Parser.parse(fixture("annex-i-0.p21"))
+    text = described_class.emit(annex_i)
+
+    expect(text).to include(
+      "SCHEMA_POPULATION((('ftp://ftp.acme.net/second_file.stp',$," \
+      "'44245c2ff046a5d65be9a33242d8c8c9ba9002d387d8b113dd1516bee735ab60')));",
+    )
+    reparsed = Expressir::P21::Parser.parse(text)
+    expect(reparsed.header).to eq(annex_i.header)
+    expect(reparsed.header["SCHEMA_POPULATION"])
+      .to eq([[["ftp://ftp.acme.net/second_file.stp", :unset,
+                "44245c2ff046a5d65be9a33242d8c8c9ba9002d387d8b113dd1516bee735ab60"]]])
+  end
 end

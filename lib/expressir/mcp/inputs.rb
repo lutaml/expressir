@@ -81,7 +81,7 @@ module Expressir
           Expressir::P21::Parser.parse(args["population_source"])
         elsif args["population_path"].is_a?(String)
           path = existing_path(args["population_path"], "population_path")
-          Expressir::P21::Parser.parse(File.read(path))
+          Expressir::P21::Parser.parse_file(path)
         elsif args.key?("population") && !args["population"].nil?
           population_from_interchange(args["population"])
         elsif required
@@ -98,7 +98,7 @@ module Expressir
           args["population_source"]
         elsif args["population_path"].is_a?(String)
           path = existing_path(args["population_path"], "population_path")
-          File.read(path)
+          Expressir::P21::Parser.read_source(path)
         elsif args.key?("population") && !args["population"].nil?
           Expressir::P21::Writer.emit(population_from_interchange(args["population"]))
         else

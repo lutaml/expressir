@@ -18,5 +18,11 @@ module Expressir
     autoload :Parser, "#{__dir__}/p21/parser"
     autoload :Writer, "#{__dir__}/p21/writer"
     autoload :Json, "#{__dir__}/p21/json"
+    autoload :Archive, "#{__dir__}/p21/archive"
+    autoload :ArchiveError, "#{__dir__}/p21/archive"
+    autoload :InvalidArchiveError, "#{__dir__}/p21/archive"
+    autoload :MissingRootError, "#{__dir__}/p21/archive"
+    autoload :MissingEntryError, "#{__dir__}/p21/archive"
+    autoload :PathEscapeError, "#{__dir__}/p21/archive"
   end
 end

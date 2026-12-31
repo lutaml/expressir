@@ -11,7 +11,10 @@ module Expressir
 
       def to_value(population)
         {
-          "header" => population.header,
+          "header" => population.header.transform_values do |params|
+            value_params(params)
+          end,
+          "signature_lines" => population.signature_lines,
           "instances" => population.instances.to_h do |id, record|
             [id, record_value(record)]
           end,
@@ -39,11 +42,14 @@ module Expressir
           [label, anchor == "unset" ? :unset : anchor]
         end
         Population.new(
-          header: value.fetch("header"),
+          header: value.fetch("header").transform_values do |params|
+            params_from(params)
+          end,
           instances: instances,
           sections: sections,
           anchors: anchors,
           references: value.fetch("references"),
+          signature_lines: value.fetch("signature_lines", []),
         )
       end
 

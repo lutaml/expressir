@@ -3,6 +3,7 @@
 require "spec_helper"
 require "expressir"
 require "tmpdir"
+require "zip"
 
 # TODO.p28/05: `expressir p28` CLI faces over the configured binding —
 # xsd derivation with a clause 10 configuration, uos emit, uos parse.
@@ -88,6 +89,58 @@ RSpec.describe Expressir::Commands::P28 do
         File.read(File.join(fixtures_dir, "configured_demo.p21")),
       )
       expect(canonical(parsed)).to eq(canonical(original))
+    end
+  end
+
+  it "emits a .stpz archive when parse runs with --stpz" do
+    Dir.mktmpdir("p28-parse-stpz") do |dir|
+      uos = File.join(dir, "configured.uos.xml")
+      run_cli("p28", "emit",
+              File.join(fixtures_dir, "configured_demo.exp"),
+              File.join(fixtures_dir, "configured_demo.p21"),
+              "--configuration",
+              File.join(fixtures_dir, "configured_demo.config.xml"),
+              "--id", "expdata01", "--schema-ref", "exp01",
+              "--configuration-ref", "conf1", "--prefix", "own",
+              "--output", uos)
+
+      stpz = File.join(dir, "roundtrip.stpz")
+      run_cli("p28", "parse",
+              File.join(fixtures_dir, "configured_demo.exp"), uos,
+              "--configuration",
+              File.join(fixtures_dir, "configured_demo.config.xml"),
+              "--stpz", "--output", stpz)
+
+      archive = Expressir::P21::Archive.read(stpz)
+      expect(archive.entries).to be_empty
+      parsed = Expressir::P21::Parser.parse_file(stpz)
+      original = Expressir::P21::Parser.parse(
+        File.read(File.join(fixtures_dir, "configured_demo.p21")),
+      )
+      expect(canonical(parsed)).to eq(canonical(original))
+    end
+  end
+
+  it "reads a .stpz population archive in emit" do
+    Dir.mktmpdir("p28-emit-stpz") do |dir|
+      stpz = File.join(dir, "configured.stpz")
+      Zip::File.open(stpz, create: true) do |zip|
+        zip.get_output_stream("ISO-10303.p21") do |stream|
+          stream.write(
+            File.read(File.join(fixtures_dir, "configured_demo.p21")),
+          )
+        end
+      end
+      out = File.join(dir, "configured.uos.xml")
+      run_cli("p28", "emit",
+              File.join(fixtures_dir, "configured_demo.exp"), stpz,
+              "--configuration",
+              File.join(fixtures_dir, "configured_demo.config.xml"),
+              "--id", "expdata01", "--schema-ref", "exp01",
+              "--configuration-ref", "conf1", "--prefix", "own",
+              "--output", out)
+      xml = File.read(out)
+      expect(xml).to include('<own:Consignment id="id3" Name="box">')
     end
   end
 end

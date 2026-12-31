@@ -6,6 +6,7 @@ require "stringio"
 require "tmpdir"
 require "fileutils"
 require "yaml"
+require "zip"
 
 # TODO.compat/02: `expressir doctor` assesses a workspace — schemas
 # parse, instance datasets load, mapping files bind — and can emit a
@@ -70,5 +71,17 @@ RSpec.describe Expressir::Commands::Doctor do
     out = run_doctor
     expect(out).to include("UNREADABLE schema")
     expect(out).to include("ready: 2 file(s)")
+  end
+
+  it "probes .stpz archives in the workspace" do
+    stpz = File.join(workspace, "demo.stpz")
+    Zip::File.open(stpz, create: true) do |zip|
+      zip.get_output_stream("ISO-10303.p21") do |stream|
+        stream.write(File.read(File.join(workspace, "demo.p21")))
+      end
+    end
+    out = run_doctor
+    expect(out).to include("ready instance #{stpz}")
+    expect(out).to include("ready: 3 file(s)")
   end
 end

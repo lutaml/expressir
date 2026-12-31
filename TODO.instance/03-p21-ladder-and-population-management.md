@@ -82,6 +82,39 @@ The file format, its management, and the citable validation artifact.
   is its own program sized like TODO.sota/03. The -28 source is
   present in the detachment (`sources/iso-10303-28/`) for that future
   work; nothing here pretends conformance.
+- Part 6 (issue #1047 — Part 21 ed3 completeness):
+  - ZIP archive transport (`Expressir::P21::Archive`, `.stpz`,
+    ISO 10303-21 Annex A.4): the `ISO-10303.p21` root entry at archive
+    root, subsidiary entries exposed as raw bytes, relative entry-path
+    resolution against the referencing entry's directory with escape
+    rejection (`PathEscapeError`). `Parser.parse` detects ZIP bytes and
+    `Parser.parse_file` reads plain or archive paths; `Writer.emit_archive`
+    and `Archive.build(...).write` emit deterministic archives (fixed
+    1980-01-01 entry timestamp, subsidiaries sorted by name).
+    `InvalidArchiveError`, `MissingRootError`, `MissingEntryError`.
+    CLI `.stpz` acceptance: `population validate`/`diff`, `p28 emit`,
+    `doctor`, `expressir receipt` datasets; `p28 parse --stpz --output`
+    writes a `.stpz` archive.
+  - Header signature lines: non-empty `.. <content>` lines after
+    `HEADER;` are captured into `Population#signature_lines` (content
+    after `..`, trimmed, source order) and re-emitted by the writer;
+    no CMS/Base64 verification. Bare `..` lines stay accepted and are
+    dropped — the ISO 10303-21:2016 annex examples use them as ditto
+    marks for repeated header entities.
+  - `SCHEMA_POPULATION` (ISO 10303-21:2016 clause 8.2.5) is a header
+    entity, not a section; the generic header path already parses,
+    builds and writes it. Specs now pin the triple-list shape, the
+    writer re-emission and the JSON interchange (including `$` →
+    `:unset` slots in header values).
+  - Residual: the P21 grammar ships as the shared compiled PARG
+    artifact (source `assets/p21/iso-10303-21.parg` in expressir-rs,
+    embedded in the artifact's `source` and recompiled with
+    `parsanol parg compile`). The signature-line rule was compiled into
+    the ruby artifact; the rs asset needs the same rule mirrored for
+    cross-engine tree parity on signed headers. ISO 10303-21:2016
+    clause 14 SIGNATURE *sections* (`SIGNATURE;` … `ENDSEC;` after
+    `END-ISO-10303-21;`) remain outside the accepted grammar subset —
+    a separate construct from the preserved header `..` lines.
 
 ## Validation
 

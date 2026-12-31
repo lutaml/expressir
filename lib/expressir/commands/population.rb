@@ -19,7 +19,7 @@ module Expressir
 
         results = {}
         manifest.file_paths.each do |path|
-          population = Expressir::P21::Parser.parse(File.read(path))
+          population = Expressir::P21::Parser.parse_file(path)
           results[path] = Expressir::P21::Validator.validate(
             population, schema, short_names: manifest.short_name_map
           )
@@ -41,8 +41,8 @@ module Expressir
 
       desc "diff FILE_A FILE_B", "Compare two Part 21 populations by instance"
       def diff(path_a, path_b)
-        base = Expressir::P21::Parser.parse(File.read(path_a))
-        revised = Expressir::P21::Parser.parse(File.read(path_b))
+        base = Expressir::P21::Parser.parse_file(path_a)
+        revised = Expressir::P21::Parser.parse_file(path_b)
         deltas = Expressir::P21::Diff.diff(base, revised)
         say "added:   #{deltas[:added].join(' ')}"
         say "removed: #{deltas[:removed].join(' ')}"

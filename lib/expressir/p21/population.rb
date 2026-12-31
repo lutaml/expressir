@@ -5,6 +5,9 @@ module Expressir
     # A parsed ISO 10303-21 exchange structure (TODO.eengine/06).
     # `header`   — Hash: keyword => parameters (Array of values).
     # `instances`— Hash: "#id" => Record.
+    # `signature_lines` — Array of non-empty header signature-line
+    #   contents (the text after the leading `..`), preserved verbatim
+    #   for re-emission; no CMS/base64 verification is performed.
     #
     # Values: String (string literal), Integer (reference id, keyed as
     # "#id" in instances), Expressir::P21::Enumeration,
@@ -12,15 +15,17 @@ module Expressir
     # Expressir::P21::ComplexRecord, :unset, :derived, or nested
     # Arrays for lists.
     class Population
-      attr_reader :header, :instances, :sections, :anchors, :references
+      attr_reader :header, :instances, :sections, :anchors, :references,
+                  :signature_lines
 
       def initialize(header: {}, instances: {}, sections: [], anchors: {},
-                     references: {})
+                     references: {}, signature_lines: [])
         @header = header
         @instances = instances
         @sections = sections
         @anchors = anchors
         @references = references
+        @signature_lines = signature_lines
       end
     end
 

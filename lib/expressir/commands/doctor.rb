@@ -15,6 +15,7 @@ module Expressir
         report = Report.new(schemas: [], instances: [], mappings: [])
         Dir.glob("#{path}/**/*.exp").each { |f| probe_schema(f, report) }
         Dir.glob("#{path}/**/*.p21").each { |f| probe_instance(f, report) }
+        Dir.glob("#{path}/**/*.stpz").each { |f| probe_instance(f, report) }
         Dir.glob("#{path}/**/mapping*.yaml").each { |f| probe_mapping(f, report) }
 
         emit_manifest(path, report) if options[:emit_manifest]
@@ -32,7 +33,7 @@ module Expressir
       end
 
       def probe_instance(file, report)
-        pop = Expressir::P21::Parser.parse(File.read(file))
+        pop = Expressir::P21::Parser.parse_file(file)
         report.instances << { path: file, instances: pop.instances.size }
       rescue StandardError => e
         report.instances << { path: file, error: e.message[0, 160] }

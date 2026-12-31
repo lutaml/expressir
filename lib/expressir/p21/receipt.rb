@@ -16,7 +16,7 @@ module Expressir
         files = results.keys.sort.map do |path|
           {
             "path" => path,
-            "digest" => Digest::SHA256.hexdigest(File.read(path)),
+            "digest" => Digest::SHA256.hexdigest(File.binread(path)),
             "notes" => results[path].map do |note|
               {
                 "id" => note.id.to_s,

@@ -29,23 +29,23 @@ Non-standard extensions are listed separately.
 | `EXISTS` | 15.7 | implemented |  |
 | `EXP` | 15.8 | implemented |  |
 | `FORMAT` | 15.9 | implemented | symbolic 15.9.1, picture 15.9.2, standard 15.9.3 |
-| `HIBOUND` | 15.10 | implemented | evaluated aggregates: element count (declared bounds not tracked) |
-| `HIINDEX` | 15.11 | implemented | evaluated aggregates: element count |
+| `HIBOUND` | 15.10 | implemented | declared upper index (ARRAY) / upper bound (BAG, LIST, SET); indeterminate when unbounded or undeclared |
+| `HIINDEX` | 15.11 | implemented | declared upper index (ARRAY) / actual element count |
 | `LENGTH` | 15.12 | implemented |  |
-| `LOBOUND` | 15.13 | implemented | evaluated aggregates: 1 (declared lower index not tracked) |
+| `LOBOUND` | 15.13 | implemented | declared lower index (ARRAY) / lower bound (BAG, LIST, SET), 0 if undeclared |
 | `LOG` | 15.14 | implemented |  |
 | `LOG2` | 15.15 | implemented |  |
 | `LOG10` | 15.16 | implemented |  |
-| `LOINDEX` | 15.17 | implemented | evaluated aggregates: 1 |
+| `LOINDEX` | 15.17 | implemented | declared lower index (ARRAY) / 1 (BAG, LIST, SET) |
 | `NVL` | 15.18 | implemented |  |
 | `ODD` | 15.19 | implemented |  |
-| `ROLESOF` | 15.20 | implemented | SCHEMA.ENTITY.ATTRIBUTE roles of referencing instances |
+| `ROLESOF` | 15.20 | implemented | SCHEMA.ENTITY.ATTRIBUTE roles incl. USE/REFERENCE interface chains |
 | `SIN` | 15.21 | implemented |  |
-| `SIZEOF` | 15.22 | implemented | evaluated aggregates: element count |
+| `SIZEOF` | 15.22 | implemented | declared element count (ARRAY) / actual element count |
 | `SQRT` | 15.23 | implemented |  |
 | `TAN` | 15.24 | implemented | odd multiples of pi/2 yield indeterminate |
-| `TYPEOF` | 15.25 | implemented | simple/aggregate values, entity closure and SELECT membership; declared defined-type and interface names not tracked |
-| `USEDIN` | 15.26 | implemented | role filter SCHEMA.ENTITY.ATTRIBUTE; empty R reports every usage |
+| `TYPEOF` | 15.25 | implemented | simple/aggregate, entity closure + SELECT membership, defined-type chains, extensible enumerations, USE/REFERENCE interface names |
+| `USEDIN` | 15.26 | implemented | role filter SCHEMA.ENTITY.ATTRIBUTE (interface-chained); empty R reports every usage |
 | `VALUE` | 15.27 | implemented | 7.5.3 literal grammar; non-literals yield ? |
 | `VALUE_IN` | 15.28 | implemented | unknown on an indeterminate element |
 | `VALUE_UNIQUE` | 15.29 | implemented | false beats unknown on duplicate elements |

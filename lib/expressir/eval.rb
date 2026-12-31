@@ -9,8 +9,10 @@ module Expressir
     class Error < StandardError; end
 
     autoload :Values, "#{__dir__}/eval/values"
+    autoload :TypeResolver, "#{__dir__}/eval/type_resolver"
     autoload :Environment, "#{__dir__}/eval/environment"
     autoload :Expression, "#{__dir__}/eval/expression"
+    autoload :LValue, "#{__dir__}/eval/lvalue"
     autoload :Interpreter, "#{__dir__}/eval/interpreter"
     autoload :Builtins, "#{__dir__}/eval/builtins"
     autoload :Rules, "#{__dir__}/eval/rules"

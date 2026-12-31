@@ -81,10 +81,12 @@ module Expressir
       def evaluate_attribute_reference(node, env)
         base = node.ref
         if base.is_a?(Model::References::SimpleReference)
-          declaration = find_declared_type(env, base.id)
-          if declaration
-            return V::Enumeration.new(type: declaration.id,
-                                      item: node.attribute.id)
+          resolved = env.resolver.type(base.id)
+          terminal = resolved && enumeration_declaration(resolved.declaration)
+          if terminal
+            return V::Enumeration.new(type: terminal.id,
+                                      item: node.attribute.id,
+                                      declared_type: resolved.declaration)
           end
         end
 
@@ -114,16 +116,35 @@ module Expressir
                        "'#{record.keyword}'"
         end
 
-        instance_value(record.params[index], env)
+        attribute = env.attribute_for(entity, attribute_name)
+        schema = attribute_schema(attribute, entity, env)
+        instance_value(record.params[index], env,
+                       type: attribute&.type, schema: schema)
+      end
+
+      def attribute_schema(attribute, entity, env)
+        TypeResolver.schema_of(attribute) ||
+          TypeResolver.schema_of(entity) ||
+          env.schema
       end
 
       # P21 record parameters are plain Ruby data; convert them to the
-      # evaluator's value model at the instance boundary.
-      def instance_value(raw, env)
+      # evaluator's value model at the instance boundary. When the
+      # declared type is known (attribute or aggregate element
+      # declaration, or a typed parameter), it supplies aggregate
+      # kind/bounds (8.2, 15.10-15.17, 15.22), enumeration identity and
+      # the named-type identity TYPEOF reports (15.25).
+      def instance_value(raw, env, type: nil, schema: nil)
+        value = raw_instance_value(raw, env)
+        type ? apply_declared_type(value, type, schema || env.schema) : value
+      end
+
+      def raw_instance_value(raw, env)
         case raw
         when :unset, :derived then V::INDETERMINATE
         when Array
-          V::Aggregate.of(:list, raw.map { |item| instance_value(item, env) })
+          V::Aggregate.of(:list,
+                          raw.map { |item| raw_instance_value(item, env) })
         when String
           if raw.start_with?("#")
             env.instance_for(raw) || raw
@@ -135,9 +156,20 @@ module Expressir
         when Expressir::P21::Binary
           V::Binary.new(bits: hex_to_bits(raw.hex))
         when Expressir::P21::TypedValue
-          instance_value(raw.value, env)
+          typed_value(raw, env)
         else raw
         end
+      end
+
+      # A Part 21 typed parameter names the data type explicitly
+      # (ISO 10303-21 12.2.6): resolve it and apply it to the value.
+      def typed_value(raw, env)
+        value = raw_instance_value(raw.value, env)
+        resolved = env.resolver.resolve(raw.keyword)
+        return value unless resolved
+
+        apply_declared_declaration(value, resolved.declaration, env.schema,
+                                   env.resolver)
       end
 
       # Part 21 binary literals encode four bits per hexadecimal digit.
@@ -148,6 +180,36 @@ module Expressir
         digits.to_i(16).to_s(2).rjust(digits.length * 4, "0")
       end
 
+      # Four bits per hexadecimal digit (Part 21 binary literal).
+      def bits_to_hex(bits)
+        digits = bits.to_s
+        pad = (4 - (digits.length % 4)) % 4
+        (("0" * pad) + digits).to_i(2).to_s(16).upcase
+      end
+
+      # Evaluator values back to the plain Ruby shape a Part 21 record
+      # stores (used when an assignment writes an entity attribute).
+      def to_p21_value(value)
+        case value
+        when V::INDETERMINATE then :unset
+        when V::Instance then "##{value.id}"
+        when V::Enumeration then Expressir::P21::Enumeration.new(value.item)
+        when V::Binary then Expressir::P21::Binary.new(bits_to_hex(value.bits))
+        when V::Logical then Expressir::P21::Enumeration.new(logical_item(value))
+        when V::Aggregate
+          value.elements.map { |element| to_p21_value(element) }
+        else value
+        end
+      end
+
+      def logical_item(logical)
+        case logical.value
+        when V::LOGICAL_TRUE then "T"
+        when V::LOGICAL_FALSE then "F"
+        else "U"
+        end
+      end
+
       def simple_record_of(complex_record, attribute_name, env)
         Array(complex_record.records).find do |record|
           entity = env.entity_for_keyword(record.keyword)
@@ -156,14 +218,27 @@ module Expressir
         end
       end
 
-      def find_declared_type(env, name)
-        schema = env.schema
-        return nil unless schema
+      # The terminal enumeration type declaration of a defined-type
+      # chain, or nil when the chain does not reach an enumeration
+      # data type (8.4.1).
+      def enumeration_declaration(declaration)
+        seen = {}.compare_by_identity
+        current = declaration
+        while current.is_a?(Model::Declarations::Type) && !seen[current]
+          seen[current] = true
+          underlying = current.underlying_type
+          return current if underlying.is_a?(Model::DataTypes::Enumeration)
+          return nil unless underlying.is_a?(Model::References::SimpleReference)
 
-        Array(schema.types).find do |type|
-          type.id&.safe_downcase == name.safe_downcase &&
-            type.underlying_type.is_a?(Model::DataTypes::Enumeration)
+          owner = TypeResolver.schema_of(current)
+          return nil unless owner
+
+          resolved = TypeResolver.new(owner).resolve(underlying.id)
+          return nil unless resolved&.declaration.is_a?(Model::Declarations::Type)
+
+          current = resolved.declaration
         end
+        nil
       end
 
       def evaluate_aggregate_initializer(node, env)
@@ -172,19 +247,232 @@ module Expressir
         end)
       end
 
+      # ---- declared type application (8.2, 15.10-15.17, 15.22, 15.25) ----
+
+      # Applies a declared data type to a value at a binding boundary
+      # (attribute read, local variable initialization or assignment,
+      # function result). An aggregate takes the declared aggregation
+      # kind, declared bounds and named-type identity; an enumeration
+      # takes the declared enumeration type; an instance reference
+      # takes the declared entity / select / defined type for TYPEOF.
+      def apply_declared_type(value, type_node, schema, resolver = nil)
+        return value if type_node.nil? || schema.nil? || value.nil?
+        return value if value.equal?(V::INDETERMINATE)
+
+        resolver ||= TypeResolver.new(schema)
+        if type_node.is_a?(Model::References::SimpleReference)
+          resolved = resolver.resolve(type_node.id)
+          return value unless resolved
+
+          apply_declared_declaration(value, resolved.declaration, schema,
+                                     resolver)
+        else
+          apply_type_node(value, type_node, schema, nil, resolver, [])
+        end
+      end
+
+      def apply_declared_declaration(value, declaration, schema, resolver,
+                                     head: nil)
+        apply_resolved_declaration(value, declaration, schema, head, resolver,
+                                   [])
+      end
+
+      def apply_resolved_declaration(value, declaration, schema, head,
+                                     resolver, seen)
+        case declaration
+        when Model::Declarations::Type
+          return value if seen.include?(declaration.object_id)
+
+          owner = TypeResolver.schema_of(declaration) || schema
+          apply_type_node(value, declaration.underlying_type, owner,
+                          head || declaration,
+                          resolver_for_schema(owner, resolver),
+                          seen + [declaration.object_id])
+        when Model::Declarations::Entity
+          attach_declared_instance(value, head || declaration)
+        else
+          value
+        end
+      end
+
+      def apply_type_node(value, type_node, schema, head, resolver, seen)
+        return value if type_node.nil? || value.nil?
+        return value if value.equal?(V::INDETERMINATE)
+
+        case type_node
+        when Model::References::SimpleReference
+          resolved = resolver.resolve(type_node.id)
+          return value unless resolved
+
+          apply_resolved_declaration(value, resolved.declaration, schema, head,
+                                     resolver, seen)
+        when Model::DataTypes::Array
+          apply_aggregate_type(value, :array, type_node, schema, head, resolver)
+        when Model::DataTypes::List
+          apply_aggregate_type(value, :list, type_node, schema, head, resolver)
+        when Model::DataTypes::Set
+          apply_aggregate_type(value, :set, type_node, schema, head, resolver)
+        when Model::DataTypes::Bag
+          apply_aggregate_type(value, :bag, type_node, schema, head, resolver)
+        when Model::DataTypes::Aggregate
+          apply_general_aggregate_type(value, type_node, schema, resolver)
+        when Model::DataTypes::Boolean, Model::DataTypes::Logical
+          coerce_logical(value)
+        when Model::DataTypes::Enumeration
+          attach_declared_enumeration(value, head)
+        when Model::DataTypes::Select
+          apply_select_type(value, head)
+        else
+          value
+        end
+      end
+
+      def resolver_for_schema(schema, fallback)
+        return fallback if fallback&.schema.equal?(schema)
+
+        TypeResolver.new(schema)
+      end
+
+      def apply_aggregate_type(value, kind, type_node, schema, head, resolver)
+        return value unless value.is_a?(V::Aggregate)
+
+        bounds = aggregate_bounds(type_node, schema)
+        base_type = type_node.base_type
+        elements = value.elements.map do |element|
+          base_type ? apply_type_node(element, base_type, schema, nil, resolver, []) : element
+        end
+        V::Aggregate.of(kind, elements, bounds: bounds, declared_type: head)
+      end
+
+      # AGGREGATE OF (general aggregation type, 8.2.5): no declared
+      # bounds of its own; the element base type still applies.
+      def apply_general_aggregate_type(value, type_node, schema, resolver)
+        return value unless value.is_a?(V::Aggregate)
+
+        base_type = type_node.base_type
+        elements = value.elements.map do |element|
+          base_type ? apply_type_node(element, base_type, schema, nil, resolver, []) : element
+        end
+        V::Aggregate.of(value.kind, elements,
+                        bounds: value.bounds, declared_type: value.declared_type)
+      end
+
+      def apply_select_type(value, head)
+        case value
+        when V::Instance then attach_declared_instance(value, head)
+        when V::Enumeration then attach_declared_enumeration(value, head)
+        when V::Aggregate
+          return value if head.nil?
+
+          V::Aggregate.of(value.kind, value.elements,
+                          bounds: value.bounds, declared_type: head)
+        else value
+        end
+      end
+
+      def attach_declared_instance(value, declaration)
+        return value unless value.is_a?(V::Instance) && declaration
+
+        V::Instance.new(id: value.id, record: value.record,
+                        declared_type: declaration)
+      end
+
+      def attach_declared_enumeration(value, declaration)
+        return value unless value.is_a?(V::Enumeration)
+        return value unless declaration.is_a?(Model::Declarations::Type)
+
+        type = value.type
+        if type.nil? &&
+            declaration.underlying_type.is_a?(Model::DataTypes::Enumeration)
+          type = declaration.id
+        end
+        V::Enumeration.new(type: type, item: value.item,
+                           declared_type: declaration)
+      end
+
+      # 8.1.5/8.1.4 logical literals use .T./.F./.U., which the Part 21
+      # reader produces as enumeration-like tokens; map them when the
+      # declared attribute type is BOOLEAN or LOGICAL.
+      def coerce_logical(value)
+        return value unless value.is_a?(V::Enumeration)
+
+        case value.item.to_s.upcase
+        when "T" then V::Logical.true_value
+        when "F" then V::Logical.false_value
+        when "U" then V::Logical.unknown
+        else value
+        end
+      end
+
+      # Declared bounds of an aggregate data type (8.2.1-8.2.4): for
+      # an ARRAY the lower and upper index; for LIST/SET/BAG the lower
+      # and upper element count, with an omitted lower bound treated
+      # as 0 and `?` (or an omitted upper bound) as unbounded (nil).
+      def aggregate_bounds(type_node, schema)
+        return nil unless type_node.respond_to?(:bound1) &&
+          type_node.respond_to?(:bound2)
+
+        low = bound_integer(type_node.bound1, schema)
+        high = bound_integer(type_node.bound2, schema)
+        return nil if low.nil? && high.nil? &&
+          type_node.is_a?(Model::DataTypes::Array)
+
+        low = 0 if low.nil? && type_node.bound1.nil?
+        V::Bounds.new(low: low, high: high)
+      end
+
+      def bound_integer(node, schema)
+        return nil if node.nil?
+
+        value = evaluate(node, Environment.new(schema: schema))
+        value.is_a?(Integer) ? value : nil
+      rescue Error
+        nil
+      end
+
       def evaluate_index(node, env)
         base = evaluate(node.ref, env)
         index1 = evaluate(node.index1, env)
         index2 = node.index2 ? evaluate(node.index2, env) : nil
+        return V::INDETERMINATE if indeterminate?(base, index1, index2)
+
         case base
         when String then string_slice(base, index1, index2)
         when V::Binary then V::Binary.new(bits: string_slice(base.bits, index1, index2))
         when V::Aggregate
           raise Error, "aggregate indexing selects one element (12.6.1)" if index2
 
-          base.elements.fetch(index1 - 1)
+          aggregate_element(base, index1)
         else
           raise Error, "cannot index #{describe(base)}"
+        end
+      end
+
+      # 12.6.1: the index shall be an integer within LOINDEX..HIINDEX;
+      # otherwise indeterminate is returned. ARRAY indices run from the
+      # declared lower index (12.6.1, 8.2.1).
+      def aggregate_element(aggregate, index)
+        unless index.is_a?(Integer)
+          raise Error, "aggregate index shall be an integer (12.6.1)"
+        end
+
+        low, high = aggregate_index_range(aggregate)
+        return V::INDETERMINATE unless index.between?(low, high)
+
+        position = index - aggregate.index_offset
+        return V::INDETERMINATE unless position.between?(0, aggregate.elements.size - 1)
+
+        aggregate.elements[position]
+      end
+
+      def aggregate_index_range(aggregate)
+        if aggregate.kind == :array
+          bounds = aggregate.bounds
+          low = bounds&.low || 1
+          high = bounds&.high || (low + aggregate.elements.size - 1)
+          [low, high]
+        else
+          [1, aggregate.elements.size]
         end
       end
 

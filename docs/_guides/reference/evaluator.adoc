@@ -25,27 +25,35 @@ aggregates and Part 21 instances.
 
 == Execution
 
-`Expressir::Eval::Interpreter` runs functions and procedures:
-assignment (including indexed), IF/CASE, WHILE/UNTIL/increment REPEAT
-with SKIP and ESCAPE, RETURN (falling off the end is an error), and the
-built-in procedures `INSERT` and `REMOVE` (clause 16, including VAR
-list rebinding). Populations are read through
-`Expressir::Eval::Environment`, which maps Part 21 slots in clause 12
-order.
+`Expressir::Eval::Interpreter` runs functions and user-defined
+procedures: assignment (including indexed aggregate elements and entity
+instance attributes), IF/CASE, WHILE/UNTIL/increment REPEAT with SKIP
+and ESCAPE, RETURN (13.7; falling off a function is an error),
+procedure calls (13.8) with local variables, non-VAR parameters by
+value and VAR parameters written back to variables, aggregate elements
+and instance attributes (9.5.2, 9.5.3), and the built-in procedures
+`INSERT` and `REMOVE` (clause 16, including VAR list rebinding).
+Populations are read through `Expressir::Eval::Environment`, which maps
+Part 21 slots in clause 12 order and carries declared aggregate bounds
+and named-type identity; `Expressir::Eval::TypeResolver` follows the
+schema's USE / REFERENCE interfaces (clause 11) for names and types.
 
 == Built-ins
 
 `Expressir::Eval::Builtins` implements the ISO 10303-11:2004 built-in
 inventory: clause 15 functions (`ABS` through `VALUE_UNIQUE`,
 including `FORMAT` symbolic/picture/standard, `ROLESOF` and `USEDIN`
-`SCHEMA.ENTITY.ATTRIBUTE` role resolution, `TYPEOF`, `VALUE_IN`,
-`VALUE_UNIQUE`, and indeterminate `?` propagation) and the clause 16
-procedures `INSERT` and `REMOVE`. Clause 14 constants (`CONST_E`, `PI`,
-`TRUE`, `FALSE`, `UNKNOWN`, `SELF`, `?`) resolve in
-`Expressir::Eval::Expression`. Non-standard extensions `ATAN2`,
-`BOUNDS` and single-argument `ATAN` are retained. Coverage details and
-residuals (declared aggregate bounds, defined-type/interface names in
-`TYPEOF`) are tracked in xref:eval-builtin-matrix[the eval built-in
+`SCHEMA.ENTITY.ATTRIBUTE` role resolution with interface-chained role
+names, `TYPEOF` defined-type chains, extensible enumerations and
+interface names, the declared-bound functions `HIBOUND`/`LOBOUND`/
+`HIINDEX`/`LOINDEX`/`SIZEOF`, `VALUE_IN`, `VALUE_UNIQUE`, and
+indeterminate `?` propagation) and the clause 16 procedures `INSERT`
+and `REMOVE`. Clause 14 constants (`CONST_E`, `PI`, `TRUE`, `FALSE`,
+`UNKNOWN`, `SELF`, `?`) resolve in `Expressir::Eval::Expression`.
+Non-standard extensions `ATAN2`, `BOUNDS` and single-argument `ATAN`
+are retained. Coverage details and residuals (declared-type identity of
+simple values; nested function/constant declarations and ALIAS
+statements) are tracked in xref:eval-builtin-matrix[the eval built-in
 function matrix].
 
 == Rules

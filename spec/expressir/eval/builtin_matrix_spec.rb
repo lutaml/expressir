@@ -135,10 +135,16 @@ MATRIX_EXAMPLES = {
                Expressir::Eval::Values::Logical.false_value],
   "EXP" => [[0.0], 1.0, 0.0],
   "FORMAT" => [[10, "+7I"], "    +10", "+10"],
-  "HIBOUND" => [[Expressir::Eval::Values::Aggregate.of(:list, [1, 2, 3])], 3, 0],
+  "HIBOUND" => [[Expressir::Eval::Values::Aggregate.of(
+    :list, [1, 2, 3],
+    bounds: Expressir::Eval::Values::Bounds.new(low: 1, high: 5)
+  )], 5, 3],
   "HIINDEX" => [[Expressir::Eval::Values::Aggregate.of(:list, [1, 2, 3])], 3, 0],
   "LENGTH" => [["abc"], 3, 0],
-  "LOBOUND" => [[Expressir::Eval::Values::Aggregate.of(:list, [1, 2, 3])], 1, 0],
+  "LOBOUND" => [[Expressir::Eval::Values::Aggregate.of(
+    :list, [1, 2, 3],
+    bounds: Expressir::Eval::Values::Bounds.new(low: 2, high: 5)
+  )], 2, 0],
   "LOG" => [[Math::E], 1.0, 0.0],
   "LOG2" => [[8.0], 3.0, 0.0],
   "LOG10" => [[100.0], 2.0, 0.0],
@@ -151,7 +157,10 @@ MATRIX_EXAMPLES = {
   "ROLESOF" => [[5], Expressir::Eval::Values::Aggregate.of(:set, []),
                 Expressir::Eval::Values::Aggregate.of(:set, ["x"])],
   "SIN" => [[0.0], 0.0, 1.0],
-  "SIZEOF" => [[Expressir::Eval::Values::Aggregate.of(:list, [1, 2, 3])], 3, 0],
+  "SIZEOF" => [[Expressir::Eval::Values::Aggregate.of(
+    :array, [9, 9],
+    bounds: Expressir::Eval::Values::Bounds.new(low: 1, high: 4)
+  )], 4, 2],
   "SQRT" => [[9.0], 3.0, 2.0],
   "TAN" => [[0.0], 0.0, 1.0],
   "TYPEOF" => [[Expressir::Eval::Values::Instance.new(

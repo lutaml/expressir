@@ -417,6 +417,7 @@ Commands:
   expressir fix PATH                           # Rewrite self-schema-qualified references (#125)
   expressir format PATH                        # pretty print EXPRESS schema located at PATH
   expressir mapping_validate PATH              # Validate <<express:...>> links in a module mapping.yaml against its ARM/MIM closure
+  expressir mcp                                # Start the Model Context Protocol (MCP) server over stdio
   expressir p28 SUBCOMMAND                     # ISO 10303-28 XML binding (clause 7 default; clauses 8/10 configured)
   expressir xsd PATH -o OUT.xsd                # Write an XML Schema rendering of the EXPRESS schema at PATH
   expressir help [COMMAND]                     # Describe available commands or one specific command
@@ -1069,6 +1070,34 @@ The `version` command displays the current version of the Expressir gem.
 ----
 expressir version
 ----
+
+=== MCP server
+
+The `mcp` command starts a Model Context Protocol (MCP) server over stdio:
+newline-delimited JSON-RPC 2.0 on standard input and output. MCP clients
+(agent hosts, IDEs) call deterministic, schema-grounded tools over the full
+engine: parse, check, format, evaluate, population validation (structural,
+semantic and typing), xref, compare, patch, interop exports (JSON Schema, OWL,
+XSD, EXPRESS-G SVG, UML/XMI), ISO 10303-28 bindings, remarks, incremental edit
+sessions, schema inventory, coverage, concat/flatten and LSP symbols,
+inventory and rename edits. No network access is performed, and nothing but
+protocol responses is written to standard output.
+
+[source, sh]
+----
+expressir mcp
+----
+
+[source, json]
+----
+{"mcpServers":{"expressir":{"command":"expressir","args":["mcp"]}}}
+----
+
+Every tool returns structured JSON as text content; tool failures return
+`isError: true` results, while unknown methods/tools and malformed requests
+return JSON-RPC errors. See
+link:docs/_guides/cli/mcp-server.adoc[MCP Server guide] for the tool catalog
+and examples.
 
 === Benchmarking
 

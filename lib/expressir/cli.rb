@@ -270,5 +270,11 @@ module Expressir
     def version
       Expressir::Commands::Version.new(options).run
     end
+
+    desc "mcp",
+         "Start the Model Context Protocol (MCP) server over stdio"
+    def mcp
+      Expressir::Commands::Mcp.new(options).run
+    end
   end
 end

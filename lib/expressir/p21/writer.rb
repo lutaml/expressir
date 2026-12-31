@@ -11,6 +11,9 @@ module Expressir
 
       def emit(population)
         lines = ["ISO-10303-21;", "HEADER;"]
+        population.signature_lines.each do |line|
+          lines << (line.empty? ? ".." : ".. #{line}")
+        end
         population.header.each do |keyword, params|
           lines << "#{keyword}(#{emit_params(params)});"
         end
@@ -32,6 +35,14 @@ module Expressir
         emit_data_sections(population, lines)
         lines << "END-ISO-10303-21;"
         "#{lines.join("\n")}\n"
+      end
+
+      # Emit a population as a `.stpz` ZIP archive (ISO 10303-21
+      # Annex A.4): the exchange structure is the root entry
+      # `ISO-10303.p21`, and `entries` adds named subsidiary files
+      # (`name => content`).
+      def emit_archive(population, entries: {})
+        Archive.build(root: emit(population), entries: entries).to_zip
       end
 
       def emit_data_sections(population, lines)

@@ -4,8 +4,18 @@ require "spec_helper"
 require "expressir"
 require "tmpdir"
 require "json"
+require "digest"
+require "zip"
 
 RSpec.describe Expressir::Commands::Population do
+  def write_stpz(path, root_text, entries = {})
+    Zip::File.open(path, create: true) do |zip|
+      zip.get_output_stream("ISO-10303.p21") { |s| s.write(root_text) }
+      entries.each do |name, content|
+        zip.get_output_stream(name) { |s| s.write(content) }
+      end
+    end
+  end
   let(:dataset_dir) do
     dir = Dir.mktmpdir("population")
     File.write(File.join(dir, "schema.exp"), <<~EXP)
@@ -88,6 +98,36 @@ RSpec.describe Expressir::Commands::Population do
         ["diff", File.join(dataset_dir, "a.p21"),
          File.join(dataset_dir, "b.p21")],
       )
+    end.to output(a_string_including("added:   #2", "removed: #1"))
+      .to_stdout
+  end
+
+  it "validates and diffs .stpz archives by their ISO-10303.p21 root" do
+    stpz_a = File.join(dataset_dir, "a.stpz")
+    stpz_b = File.join(dataset_dir, "b.stpz")
+    write_stpz(stpz_a, File.read(File.join(dataset_dir, "a.p21")),
+               "second_floor.ifc" => "subsidiary")
+    write_stpz(stpz_b, File.read(File.join(dataset_dir, "b.p21")))
+    manifest = File.join(dataset_dir, "manifest-stpz.yml")
+    File.write(manifest, <<~YAML)
+      schema: schema.exp
+      release: r1
+      files:
+        - a.stpz
+      short_names:
+        CPT: point
+    YAML
+    receipt = File.join(dataset_dir, "receipt-stpz.json")
+
+    described_class.start(["validate", manifest, "-o", receipt])
+    report = JSON.parse(File.read(receipt))
+    expect(report["summary"]).to eq("files" => 1, "errors" => 0,
+                                    "warnings" => 0)
+    expect(report["files"].first["digest"])
+      .to eq(Digest::SHA256.hexdigest(File.binread(stpz_a)))
+
+    expect do
+      described_class.start(["diff", stpz_a, stpz_b])
     end.to output(a_string_including("added:   #2", "removed: #1"))
       .to_stdout
   end

@@ -124,7 +124,7 @@ module Expressir
       dataset = Expressir::P21::DatasetManifest.from_file(manifest_path)
       schema = Expressir::Express::Parser.from_file(dataset.schema_path).schemas.first
       files = dataset.file_paths.sort.map do |path|
-        population = Expressir::P21::Parser.parse(File.read(path))
+        population = Expressir::P21::Parser.parse_file(path)
         notes = Expressir::P21::Validator.validate(
           population, schema, short_names: dataset.short_name_map
         )

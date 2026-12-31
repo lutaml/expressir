@@ -15,8 +15,30 @@ module Expressir
     module Parser
       module_function
 
+      # Parse exchange-structure text, or the bytes of a `.stpz` ZIP
+      # archive (Annex A.4), whose root entry is `ISO-10303.p21`.
       def parse(source)
+        source = Archive.from_bytes(source).root if Archive.zip?(source)
         Builder.build(artifact_tree(source))
+      end
+
+      # Parse a Part 21 file path: plain exchange-structure text or a
+      # ZIP archive (`.stpz`), detected by content.
+      def parse_file(path)
+        parse(read_source(path))
+      end
+
+      # The exchange-structure text of a Part 21 file path: plain text
+      # or the root entry of a `.stpz` ZIP archive.
+      def read_source(path)
+        bytes = File.binread(path)
+        return Archive.from_bytes(bytes, label: path).root if Archive.zip?(bytes)
+
+        if path.to_s.downcase.end_with?(".stpz")
+          raise InvalidArchiveError, "#{path}: not a ZIP archive"
+        end
+
+        bytes.force_encoding(Encoding::UTF_8)
       end
 
       def artifact_tree(source)

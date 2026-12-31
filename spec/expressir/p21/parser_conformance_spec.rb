@@ -50,7 +50,28 @@ RSpec.describe Expressir::P21::Parser do
       )
       expect(population.references)
         .to eq("#11" => "<ftp://ftp.acme.net/second_file.stp#vertex_1>")
-      expect(population.header["SCHEMA_POPULATION"]).not_to be_nil
+      expect(population.header["SCHEMA_POPULATION"])
+        .to eq([[["ftp://ftp.acme.net/second_file.stp", :unset,
+                  "44245c2ff046a5d65be9a33242d8c8c9ba9002d387d8b113dd1516bee735ab60"]]])
+    end
+
+    it "parses a multi-entry SCHEMA_POPULATION with timestamps and digests" do
+      source = fixture("annex-i-0.p21").sub(
+        "SCHEMA_POPULATION((('ftp://ftp.acme.net/second_file.stp',$,'44245c2ff046a5d65be9a33242d8c8c9ba9002d387d8b113dd1516bee735ab60')));",
+        <<~P21.chomp,
+          SCHEMA_POPULATION((('http://www.acme.net/design.stp','2012-12-09T17:00:00',$),
+          ('http://www.giant.com/facets.stl','2013-01-11T19:00:00','0c1c87c6e7318529d36eb36b6f16deaeefb7af422033372c8fb5e94fb0af346b'),
+          ('http://www.giant.com/assembly.stp','2013-01-11T19:00:00','f243b19fb3c9f4f1a71edb9ec6390d15987b443ade7ad3081a174ff421ef8fe7')));
+        P21
+      )
+      population = described_class.parse(source)
+      entries = population.header["SCHEMA_POPULATION"].first
+
+      expect(entries.size).to eq(3)
+      expect(entries[0]).to eq(["http://www.acme.net/design.stp",
+                                "2012-12-09T17:00:00", :unset])
+      expect(entries[1].last)
+        .to eq("0c1c87c6e7318529d36eb36b6f16deaeefb7af422033372c8fb5e94fb0af346b")
     end
 
     it "parses the subsidiary annex I file" do

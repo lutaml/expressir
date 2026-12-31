@@ -22,6 +22,84 @@ attributes unmapped — and reports arity, unknown-entity,
 unknown-reference, enum-value and derived-slot notes. Short names from
 clause 12.3 are passed as a `{"CPT" => "cartesian_point"}` map.
 
+== Header entities and `SCHEMA_POPULATION`
+
+The header section is parsed generically: every `KEYWORD(parameter_list);`
+entry becomes `Population#header[keyword]`. `SCHEMA_POPULATION`
+(ISO 10303-21:2016 clause 8.2.5) is a header entity, not a section;
+it is carried in `header["SCHEMA_POPULATION"]` as the attribute value
+— a list of triples `[address, time_stamp, message_digest]` where
+omitted optional strings (`$`) become the `:unset` value. The writer
+re-emits it and the JSON interchange preserves the `:unset` slots:
+
+[source,ruby]
+----
+population = Expressir::P21::Parser.parse(source)
+population.header["SCHEMA_POPULATION"]
+# => [[["ftp://ftp.acme.net/second_file.stp", :unset, "44245c2f..."]]]
+----
+
+== ZIP archives (`.stpz`)
+
+ISO 10303-21 Annex A.4 (see clause 5.3) allows an exchange structure
+to be compressed and stored in a ZIP archive. The archive root entry
+shall be `ISO-10303.p21`; any other entries are subsidiaries (further
+exchange structures, nested archives, or ancillary data). Relative
+paths inside the archive resolve against the referencing entry's
+directory and may not escape the archive.
+
+`Expressir::P21::Archive` implements the transport:
+
+[source,ruby]
+----
+# Read: the archive root is parsed into a Population
+archive = Expressir::P21::Archive.read("model.stpz")
+archive.population                  # => Expressir::P21::Population
+archive.entries                     # => { "second_floor.ifc" => ... } (raw bytes)
+archive.entry("second_floor.ifc")   # => bytes
+archive.resolve("../x")             # raises Expressir::P21::PathEscapeError
+
+# Shortcuts: content-detected (ZIP signature), plain text still works
+Expressir::P21::Parser.parse(File.binread("model.stpz"))
+Expressir::P21::Parser.parse_file("model.stpz")
+
+# Write: deterministic ZIP bytes (fixed 1980-01-01 entry timestamp,
+# subsidiaries sorted by name)
+bytes = Expressir::P21::Writer.emit_archive(
+  population, entries: { "second_floor.ifc" => "..." }
+)
+Expressir::P21::Archive.build(population: population).write("model.stpz")
+Expressir::P21::Archive.build(root: p21_text, entries: { "pic.bin" => data }).write("model.stpz")
+----
+
+Error classes: `InvalidArchiveError` (malformed ZIP or a `.stpz` path
+that is not a ZIP), `MissingRootError` (no `ISO-10303.p21` at archive
+root; the message lists the entries found), `MissingEntryError` (a
+named subsidiary is absent), `PathEscapeError` (absolute or `..` path
+leaving the archive).
+
+CLI commands that read Part 21 files accept `.stpz` by content
+(`population validate`, `population diff`, `p28 emit`,
+`expressir receipt` datasets and `doctor`); `p28 parse --stpz --output
+OUT` writes the emitted exchange structure as a `.stpz` archive.
+
+== Header signature lines
+
+A header section may carry signature lines beginning with `..` after
+`HEADER;`. Non-empty lines (`.. <content>`) are parsed and preserved
+verbatim: `Population#signature_lines` holds each line's content
+(trimmed text after `..`), in source order, and the writer re-emits
+them before the header entities. Bare `..` lines are accepted and
+dropped — the ISO 10303-21:2016 annex examples use them as ditto marks
+for repeated header entities. Content is preserved opaquely: no
+CMS/Base64 decoding or signature verification is performed.
+
+NOTE: ISO 10303-21:2016 clause 14 defines signature *sections*
+(`SIGNATURE;` followed by Base64-encoded CMS content and `ENDSEC;`,
+after `END-ISO-10303-21;`). Those sections are not part of the
+accepted grammar subset; the header `..` signature-line preservation
+above is a parsing surface only.
+
 == Conformance corpus
 
 The annex examples from the ISO 10303-21 detachment live under

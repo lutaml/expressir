@@ -202,13 +202,42 @@ module Expressir
     desc "population SUBCOMMAND", "Part 21 dataset validation commands"
     subcommand "population", Expressir::Commands::Population
 
-    desc "receipt MANIFEST",
-         "Run schema, dataset and mapping validation over one workspace " \
-         "manifest; emit the unified canonical-JSON receipt"
+    desc "receipt PATH...",
+         "Emit a canonical-JSON clause-cited validation receipt for " \
+         "EXPRESS files, or the unified workspace receipt for a YAML " \
+         "workspace manifest"
     method_option :output, type: :string, aliases: "-o",
                            desc: "Receipt path (defaults to stdout)"
-    def receipt(manifest_path)
-      Expressir::Commands::Receipt.new(options).run(manifest_path)
+    method_option :dialect, type: :string,
+                            desc: "ISO 10303-11 dialect (10303-11:1994 or 10303-11:2004)"
+    method_option :no_timestamp, type: :boolean, default: false,
+                                 desc: "Omit generated_at so identical inputs give byte-identical receipts"
+    method_option :format, type: :string, default: "json",
+                           desc: "Receipt format (json)"
+    method_option :sign, type: :string,
+                         desc: "Sign the receipt with an Ed25519 private key PEM file"
+    def receipt(*paths)
+      if paths.size == 1 &&
+          Expressir::Commands::Receipt.workspace_manifest?(paths.first)
+        Expressir::Commands::Receipt.new(options).run(paths.first)
+      else
+        Expressir::Commands::ValidationReceipt.new(options).run(*paths)
+      end
+    end
+
+    desc "verify-receipt RECEIPT [FILES...]",
+         "Verify a validation receipt: canonical digest, file digests, " \
+         "re-run findings, and optional Ed25519 signature"
+    method_option :key, type: :string, aliases: "-k",
+                        desc: "Ed25519 public (or private) key PEM file"
+    method_option :public_key, type: :string,
+                               desc: "Alias for --key"
+    method_option :format, type: :string, default: "text",
+                           desc: "Output format (text, json)"
+    method_option :verify_signature, type: :boolean, default: false,
+                                     desc: "Require a valid embedded Ed25519 signature (needs --key)"
+    def verify_receipt(receipt_path, *files)
+      Expressir::Commands::VerifyReceipt.new(options).run(receipt_path, *files)
     end
 
     desc "coverage *PATH",

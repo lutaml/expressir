@@ -1,0 +1,231 @@
+---
+title: Validation Receipts
+parent: CLI Guides
+grand_parent: Guides
+nav_order: 7
+---
+
+= Validation Receipts
+
+== Purpose
+
+Validation receipts are portable, deterministic artifacts that record
+what Expressir validated, with which engine and grammar, the
+clause-cited findings, the SHA-256 digest of every input file, and an
+optional Ed25519 signature. CI jobs, agents, and counterparties can
+verify a receipt offline against the same files.
+
+Two forms of receipt share the `expressir receipt` command:
+
+* `expressir receipt FILES...` — clause-cited semantic validation
+  receipt for EXPRESS files (this guide).
+* `expressir receipt MANIFEST` — the unified workspace receipt for a
+  YAML manifest with `schema_files:` (schema, Part 21 datasets, module
+  mappings). The command routes a workspace manifest to the existing
+  unified receipt automatically.
+
+== Concepts
+
+Canonical JSON:: Recursively sorted object keys, UTF-8, compact
+separators. Every receipt is serialized canonically.
+`receipt_digest`:: SHA-256 (hex) over the canonical receipt without
+its `receipt_digest` and `signature` keys.
+`signature`:: Optional Ed25519 signature over the canonical receipt
+without `signature` (so it binds `receipt_digest` and every field).
+Determinism:: Without `generated_at` (`--no-timestamp`), identical
+inputs produce byte-identical receipts: files and findings are sorted
+and no wall-clock or locale-dependent value is recorded.
+Clause citation:: Each finding carries the ISO 10303-11:2004 clause
+for its checker note id; operator-domain notes carry the clause cited
+in the note message.
+
+== Receipt format
+
+[source,json]
+----
+{
+  "canonicalization": "canonical JSON: recursively sorted object keys, ...",
+  "dialect": "10303-11:2004",
+  "files": [
+    { "bytes": 86, "path": "schema.exp", "sha256": "3d173a..." }
+  ],
+  "findings": [
+    {
+      "clause": "10.2, 12.7.1",
+      "column": 3,
+      "id": "check_unresolved_ref",
+      "line": 2,
+      "message": "interface schema 'nonexistent_schema' not found",
+      "path": "schema.exp",
+      "schema": "schema_with_unresolved_use",
+      "severity": "error"
+    }
+  ],
+  "generated_at": "2026-12-31T21:30:00Z",
+  "grammar_digest": "df978330...",
+  "receipt_digest": "67020c86...",
+  "receipt_version": 1,
+  "signature": { "alg": "ed25519", "value": "..." },
+  "summary": {
+    "errors": 1, "warnings": 0, "notes": 0, "total": 1, "ok": false
+  },
+  "tool": { "name": "expressir", "version": "2.5.49" }
+}
+----
+
+* `tool.name` / `tool.version` — engine identity.
+* `grammar_digest` — SHA-256 of the embedded EXPRESS grammar source
+  (`expressir-rs` `grammar_digest`), null if unavailable.
+* `dialect` — the normalized edition when `--dialect` was given, else
+  null (no edition gating, matching `validate check`).
+* `files[]` — paths are relative to the working directory when the
+  input lies under it, slash-normalized; `sha256` and `bytes` describe
+  the exact input bytes.
+* `findings[]` — sorted by path, line, column, id, severity, schema,
+  message. `clause` is omitted when no citation is known; `line` and
+  `column` (1-based, byte columns) are omitted when the source
+  location is not derivable.
+* `summary` — `errors`, `warnings`, `notes` (any other severity),
+  `total` (findings count), `ok` (`errors == 0`).
+* `generated_at` — ISO 8601 UTC timestamp; omitted by `--no-timestamp`.
+* `receipt_digest` — see Concepts.
+* `signature` — present only with `--sign`.
+
+== Generating receipts
+
+[source,bash]
+----
+# Deterministic receipt on stdout
+expressir receipt --no-timestamp schema.exp
+
+# Write to a file, record the dialect
+expressir receipt --no-timestamp --dialect 10303-11:2004 -o receipt.json schema.exp
+
+# Multiple files (the checker sees their combined repository)
+expressir receipt --no-timestamp -o receipt.json base.exp extension.exp
+
+# Sign with an Ed25519 private key PEM
+expressir receipt --no-timestamp --sign private.pem -o receipt.json schema.exp
+----
+
+`receipt` exits 0 once the receipt is written, even when the findings
+include errors (the receipt records them; gate on `verify-receipt` or
+`summary.ok`). It exits nonzero on unreadable inputs, parse failures,
+invalid options, or unavailable signing keys.
+
+`--output FILE` writes the canonical bytes to `FILE`; otherwise the
+canonical JSON is written to stdout. `--format json` is the only
+supported receipt format.
+
+=== Determinism
+
+With `--no-timestamp`, the receipt is byte-identical for the same
+inputs regardless of argument order and working directory (recorded
+paths are normalized relative to the working directory). The semantic
+checker's Ruby walk is used for receipts so every finding carries its
+model node and source location; findings are identical to the core
+checker's output.
+
+== Verifying receipts
+
+[source,bash]
+----
+# Verify digest, file digests, findings, and summary
+expressir verify-receipt receipt.json
+
+# Current file paths override recorded paths (matched by basename,
+# then in recorded order when the counts match)
+expressir verify-receipt receipt.json /build/schema.exp
+
+# Machine-readable result
+expressir verify-receipt --format json receipt.json
+
+# Require and verify the embedded Ed25519 signature
+expressir verify-receipt --verify-signature --key public.pem receipt.json
+----
+
+Verification performs these checks:
+
+. Parse the receipt and validate `receipt_version`.
+. Recompute `receipt_digest` over the canonical receipt without
+  `receipt_digest` and `signature`; any content edit fails.
+. For each recorded file, locate it (CLI override, recorded path
+  resolved against the receipt directory, then the working directory),
+  hash its current bytes, and compare `sha256`.
+. Re-run the checker with the recorded dialect and compare the sorted
+  findings and summary exactly.
+. If a signature is present, verify it over the canonical receipt
+  without `signature` using the Ed25519 key in `--key` (a public or
+  private key PEM). A signed receipt without `--key` fails;
+  `--verify-signature` additionally requires a signature to exist.
+
+Exit code is 0 only when every check passes; otherwise 1 with a clear
+message and a `NOT VERIFIED` (text) or `"verified": false` (JSON)
+report. Text output lists `receipt_digest`, each `file`, `findings`,
+`summary`, and `signature` status (`verified`, `unsigned`, `invalid`,
+`missing_key`, `unsupported`).
+
+`--key` also accepts `--public-key` as an alias.
+
+== Signing keys
+
+Keys are standard PEM-encoded Ed25519 keys read through Ruby OpenSSL.
+Generate a pair with Ruby:
+
+[source,bash]
+----
+ruby -ropenssl -e '
+  k = OpenSSL::PKey.generate_key("ED25519")
+  File.write("private.pem", k.private_to_pem)
+  File.write("public.pem", k.public_to_pem)
+'
+----
+
+`--sign` requires a private key PEM; the public key (or the private
+key) verifies. Keys are never embedded in the receipt — only the
+algorithm name and base64 signature value are stored. If the Ruby or
+OpenSSL build lacks Ed25519 support, signing and verification fail
+with an explicit error naming the OpenSSL version.
+
+== Ruby API
+
+[source,ruby]
+----
+require "expressir"
+
+# Canonical JSON receipt string (timestamp: false for reproducibility)
+json = Expressir::ValidationReceipt.generate(
+  ["schema.exp"],
+  dialect: "10303-11:2004",
+  timestamp: false,
+  sign_key: "private.pem", # optional
+)
+
+# Receipt hash without serializing
+receipt = Expressir::ValidationReceipt.build(["schema.exp"], timestamp: false)
+
+# Verify a receipt hash / JSON / file
+result = Expressir::ValidationReceipt.verify(receipt)
+result = Expressir::ValidationReceipt.verify_json(json, key: "public.pem")
+result = Expressir::ValidationReceipt.verify_file("receipt.json")
+result["verified"] # => true / false
+result["checks"]   # => per-check status and file digests
+----
+
+`Expressir::Receipt.generate(hash)` provides the shared canonical JSON
+serialization used for `receipt_digest` and signatures.
+
+== Notes
+
+* Receipts use `Expressir::Express::Checker` with the Ruby walk so
+  findings include source locations; validation results match the core
+  checker.
+* `Expressir::Express::Core.grammar_digest` exposes the embedded
+  grammar SHA-256 (native bind when present, otherwise a hash of the
+  shipped grammar asset).
+* A receipt records findings; it does not fail the `receipt` command.
+  Use `verify-receipt` or inspect `summary.ok` in CI.
+* Clause-cited receipts validate EXPRESS files with the semantic
+  checker. Part 21 dataset and module-mapping validation remain in the
+  unified workspace receipt (`expressir receipt MANIFEST` with
+  `datasets`/`mappings`).

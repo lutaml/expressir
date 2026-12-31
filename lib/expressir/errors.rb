@@ -93,6 +93,9 @@ message: "Referential integrity check failed")
     end
   end
 
+  # Validation receipt failures (generation, verification, signing)
+  class ReceiptError < Error; end
+
   # Command Errors (for rescue blocks)
   class CommandError < Error
     attr_reader :command_name

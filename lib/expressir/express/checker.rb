@@ -18,9 +18,13 @@ module Expressir
 
       attr_reader :notes
 
-      def initialize(repository, dialect: nil)
+      def initialize(repository, dialect: nil, use_core: true)
         @repository = repository
         @dialect = dialect.nil? ? nil : Dialect.normalize(dialect)
+        # Receipts need each note's model node to cite a source location;
+        # the core checker returns notes without nodes, so callers that
+        # need locations pass use_core: false to force the Ruby walk.
+        @use_core = use_core
         @notes = []
         # Case-folded index to LISTS of schemas: EXPRESS schema ids are
         # case-insensitive, and two schemas differing only in case are
@@ -39,7 +43,7 @@ module Expressir
       # the checker parity suites). The Ruby walk stays as the
       # fallback for non-native environments.
       def check
-        return check_via_core if core_check_available?
+        return check_via_core if @use_core && core_check_available?
 
         @notes = []
         @repository.schemas.compact.each { |schema| check_schema(schema) }

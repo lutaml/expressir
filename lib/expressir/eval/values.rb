@@ -39,7 +39,24 @@ module Expressir
         end
       end
 
-      Enumeration = Struct.new(:type, :item, keyword_init: true) do
+      # type is the enumeration type declaration id (as before);
+      # declared_type carries the resolved Type declaration at the
+      # binding boundary for TYPEOF (15.25): defined-type chains,
+      # enumeration extensions and interface-renamed names. Value
+      # equality compares the type id and item, not declaration
+      # metadata (12.2).
+      Enumeration = Struct.new(:type, :item, :declared_type,
+                               keyword_init: true) do
+        def ==(other)
+          other.is_a?(Enumeration) && type == other.type &&
+            item == other.item
+        end
+        alias eql? ==
+
+        def hash
+          [type, item].hash
+        end
+
         def to_s
           ".#{item}."
         end
@@ -51,22 +68,73 @@ module Expressir
         end
       end
 
-      # A Part 21 instance: the population record plus its #id.
-      Instance = Struct.new(:id, :record, keyword_init: true) do
+      # A Part 21 instance: the population record plus its #id. The
+      # declared_type (a named type declaration, when the instance
+      # was read through a declared attribute) carries TYPEOF identity
+      # (15.25).
+      Instance = Struct.new(:id, :record, :declared_type, keyword_init: true) do
+        # Value equality is the instance reference (12.2); the
+        # declared type is declaration metadata for TYPEOF.
+        def ==(other)
+          other.is_a?(Instance) && id == other.id && record == other.record
+        end
+        alias eql? ==
+
+        def hash
+          [id, record].hash
+        end
+
         def to_s
           "##{id}"
         end
       end
 
+      # Declared bounds of an aggregate value (ISO 10303-11 8.2):
+      # for an ARRAY, the lower and upper index; for a LIST, SET or
+      # BAG, the lower and upper element count. A nil +high+ means the
+      # upper bound is indeterminate (`?`) or not declared; a nil
+      # +low+ means an unknown lower bound (ARRAY only: list/set/bag
+      # treat an undeclared lower bound as 0, 8.2.2-8.2.4).
+      Bounds = Struct.new(:low, :high, keyword_init: true) do
+        def unbounded?
+          high.nil?
+        end
+      end
+
       # kind: :list, :set, :bag or :array — union/difference/
-      # intersection semantics depend on it (12.6).
-      Aggregate = Struct.new(:kind, :elements, keyword_init: true) do
-        def self.of(kind, elements)
-          new(kind: kind, elements: elements.freeze).freeze
+      # intersection semantics depend on it (12.6). bounds carries the
+      # declared bounds (15.10, 15.13) and declared_type the named
+      # type declaration the value was declared as (15.25), both when
+      # supplied by a declaration boundary (attribute, local variable).
+      Aggregate = Struct.new(:kind, :elements, :bounds, :declared_type,
+                             keyword_init: true) do
+        def self.of(kind, elements, bounds: nil, declared_type: nil)
+          new(kind: kind, elements: elements.freeze, bounds: bounds,
+              declared_type: declared_type).freeze
+        end
+
+        # Value equality is kind plus elements (12.2): bounds and the
+        # declared named type are type metadata, not value content.
+        def ==(other)
+          other.is_a?(Aggregate) && kind == other.kind &&
+            elements == other.elements
+        end
+        alias eql? ==
+
+        def hash
+          [kind, elements].hash
         end
 
         def size
           elements.size
+        end
+
+        # Index offset for an ARRAY: its declared lower index when
+        # known (12.6.1), one otherwise.
+        def index_offset
+          return 1 unless kind == :array && bounds&.low
+
+          bounds.low
         end
       end
     end

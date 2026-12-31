@@ -213,17 +213,24 @@ module Expressir
         format_picture(number, pattern)
       end
 
-      # 15.10 HIBOUND (V:AGGREGATE OF GENERIC) : INTEGER. Evaluated
-      # aggregate values do not carry declared bounds metadata; for
-      # the values the evaluator builds this answers the element count
-      # (the evaluated upper index), like HIINDEX.
+      # 15.10 HIBOUND (V:AGGREGATE OF GENERIC) : INTEGER. ARRAY: the
+      # declared upper index; BAG/LIST/SET: the declared upper bound,
+      # indeterminate when no upper bound is declared or it is `?`.
       def hibound(args)
-        unary_aggregate(args, "HIBOUND", "15.10").elements.size
+        aggregate = unary_aggregate(args, "HIBOUND", "15.10")
+        aggregate.bounds&.high || V::INDETERMINATE
       end
 
-      # 15.11 HIINDEX (V:AGGREGATE OF GENERIC) : INTEGER
+      # 15.11 HIINDEX (V:AGGREGATE OF GENERIC) : INTEGER. ARRAY: the
+      # declared upper index; BAG/LIST/SET: the actual number of
+      # elements in the aggregate value.
       def hiindex(args)
-        unary_aggregate(args, "HIINDEX", "15.11").elements.size
+        aggregate = unary_aggregate(args, "HIINDEX", "15.11")
+        if aggregate.kind == :array
+          return aggregate.bounds&.high || V::INDETERMINATE
+        end
+
+        aggregate.elements.size
       end
 
       # 15.12 LENGTH (V:STRING) : INTEGER
@@ -232,12 +239,16 @@ module Expressir
         expect_string("LENGTH", args[0], "15.12").length
       end
 
-      # 15.13 LOBOUND (V:AGGREGATE OF GENERIC) : INTEGER. Evaluated
-      # aggregates have no declared lower index; bag/list/set answer
-      # 1 (arrays' declared lower index is not tracked).
+      # 15.13 LOBOUND (V:AGGREGATE OF GENERIC) : INTEGER. ARRAY: the
+      # declared lower index; BAG/LIST/SET: the declared lower bound,
+      # zero (0) when no lower bound is declared.
       def lobound(args)
-        unary_aggregate(args, "LOBOUND", "15.13")
-        1
+        aggregate = unary_aggregate(args, "LOBOUND", "15.13")
+        if aggregate.kind == :array
+          return aggregate.bounds&.low || V::INDETERMINATE
+        end
+
+        aggregate.bounds ? (aggregate.bounds.low || 0) : 0
       end
 
       # 15.14 LOG (V:NUMBER) : REAL; condition V > 0.0
@@ -264,9 +275,14 @@ module Expressir
         Math.log10(value)
       end
 
-      # 15.17 LOINDEX (V:AGGREGATE OF GENERIC) : INTEGER
+      # 15.17 LOINDEX (V:AGGREGATE OF GENERIC) : INTEGER. ARRAY: the
+      # declared lower index; BAG/LIST/SET: 1 (one).
       def loindex(args)
-        unary_aggregate(args, "LOINDEX", "15.17")
+        aggregate = unary_aggregate(args, "LOINDEX", "15.17")
+        if aggregate.kind == :array
+          return aggregate.bounds&.low || V::INDETERMINATE
+        end
+
         1
       end
 
@@ -285,8 +301,10 @@ module Expressir
 
       # 15.20 ROLESOF (V:GENERIC ENTITY) : SET OF STRING. The roles
       # are the fully qualified attribute names SCHEMA.ENTITY.ATTRIBUTE
-      # of the population instances whose attribute values reference V.
-      # An indeterminate V yields the empty set.
+      # of the population instances whose attribute values reference V,
+      # across every schema-qualified name the entity carries through
+      # the USE / REFERENCE interface chain (clause 11). An
+      # indeterminate V yields the empty set.
       def rolesof(args)
         expect_arity("ROLESOF", args, 1, "15.20")
         value = args[0]
@@ -304,9 +322,21 @@ module Expressir
         Math.sin(unary_number(args, "SIN", "15.21"))
       end
 
-      # 15.22 SIZEOF (V:AGGREGATE OF GENERIC) : INTEGER
+      # 15.22 SIZEOF (V:AGGREGATE OF GENERIC) : INTEGER. ARRAY: the
+      # declared number of elements in the aggregation data type;
+      # BAG/LIST/SET: the actual number of elements.
       def sizeof(args)
-        unary_aggregate(args, "SIZEOF", "15.22").elements.size
+        aggregate = unary_aggregate(args, "SIZEOF", "15.22")
+        return aggregate.elements.size unless aggregate.kind == :array
+
+        declared_array_size(aggregate)
+      end
+
+      def declared_array_size(aggregate)
+        bounds = aggregate.bounds
+        return V::INDETERMINATE unless bounds&.low && bounds.high
+
+        bounds.high - bounds.low + 1
       end
 
       # 15.23 SQRT (V:NUMBER) : REAL; condition V >= 0.0
@@ -328,10 +358,12 @@ module Expressir
 
       # 15.25 TYPEOF (V:GENERIC) : SET OF STRING. Values answer their
       # simple and aggregation data types; entity instances answer the
-      # entity keyword and supertype closure, plus the SELECT types
-      # that include them. Declared defined-type names are not tracked
-      # by the value model (documented limitation). An indeterminate V
-      # yields the empty set.
+      # entity keyword and supertype closure plus SELECT membership and
+      # the declared named-type chain; aggregates and enumerations
+      # answer their defined-type chains, interface-qualified names
+      # and enumeration extensions (named types are qualified by their
+      # schema through the USE / REFERENCE interface chain). An
+      # indeterminate V yields the empty set.
       def typeof_value(args)
         expect_arity("TYPEOF", args, 1, "15.25")
         value = args[0]
@@ -622,7 +654,7 @@ module Expressir
         when String then ["STRING"]
         when V::Binary then ["BINARY"]
         when V::Logical then logical_type_names(value)
-        when V::Aggregate then [aggregate_type_name(value.kind)]
+        when V::Aggregate then aggregate_type_names(value)
         when V::Enumeration then enumeration_type_names(value)
         else []
         end
@@ -642,6 +674,7 @@ module Expressir
           entity_type_names(keyword)
         end
         names.concat(select_type_names(entity_keys(value.record)))
+        names.concat(instance_declared_names(value))
         names.uniq
       end
 
@@ -654,98 +687,378 @@ module Expressir
       end
 
       def entity_type_names(keyword)
-        entity = find_entity(keyword)
-        return [keyword.to_s.upcase] unless entity
+        resolved = resolver.entity(keyword)
+        return [keyword.to_s.upcase] unless resolved
 
+        entity_closure_names(resolved.declaration)
+      end
+
+      def entity_closure_names(entity)
         ([entity] + Array(entity.supertype_closure)).flat_map do |candidate|
-          [candidate.id.upcase, qualified_name(candidate)]
+          [candidate.id.upcase] + type_names_for(candidate)
         end.uniq
       end
 
       def entity_keys(record)
         record_keywords(record).flat_map do |keyword|
-          entity = find_entity(keyword)
-          if entity
-            ([entity] + Array(entity.supertype_closure)).map { |e| e.id.safe_downcase }
+          resolved = resolver.entity(keyword)
+          if resolved
+            ([resolved.declaration] +
+              Array(resolved.declaration.supertype_closure))
+              .map { |entity| entity.id.safe_downcase }
           else
             [keyword.to_s.safe_downcase]
           end
         end.uniq
       end
 
+      # 15.25 SELECT membership: every select type visible in the
+      # schema (local, interfaced and extensible extensions) whose
+      # domain contains the value's entity.
       def select_type_names(entity_keys)
-        Array(@schema&.types).flat_map do |type_decl|
-          next [] unless type_decl.underlying_type.is_a?(Model::DataTypes::Select)
-          next [] unless select_members(type_decl).any? do |member|
-            type_reaches_entity?(member, entity_keys)
-          end
+        names = []
+        resolver.visible_types.each do |resolved|
+          declaration = resolved.declaration
+          next unless select_declaration?(declaration)
+          next unless select_includes_entity?(declaration, entity_keys)
 
-          [type_decl.id.upcase, qualified_name(type_decl)]
+          names.concat(type_names_for(declaration))
+        end
+        names.uniq
+      end
+
+      def select_declaration?(declaration)
+        declaration.is_a?(Model::Declarations::Type) &&
+          declaration.underlying_type.is_a?(Model::DataTypes::Select)
+      end
+
+      def select_includes_entity?(declaration, entity_keys, seen = [])
+        return false if seen.include?(declaration)
+
+        select = declaration.underlying_type
+        return false unless select.is_a?(Model::DataTypes::Select)
+
+        members = select_member_declarations(declaration)
+        return true if members.any? do |member|
+          member_reaches_entity?(member, entity_keys)
+        end
+
+        return false unless select.extensible
+
+        extension_declarations(declaration, Model::DataTypes::Select)
+          .any? do |extension|
+            select_includes_entity?(extension, entity_keys,
+                                    seen + [declaration])
+          end
+      end
+
+      # Leaf member declarations of a select: its own select list plus
+      # the items of every select reached through BASED_ON (8.4.2).
+      def select_member_declarations(declaration, seen = [])
+        return [] if seen.include?(declaration)
+
+        select = declaration.underlying_type
+        return [] unless select.is_a?(Model::DataTypes::Select)
+
+        owner = TypeResolver.schema_of(declaration) || @schema
+        owner_resolver = resolver_for(owner)
+        members = Array(select.items).filter_map do |item|
+          name = item.respond_to?(:id) ? item.id : nil
+          next unless name
+
+          owner_resolver.resolve(name)&.declaration
+        end
+        base_ref = select.based_on
+        if base_ref.respond_to?(:id) && base_ref.id
+          base = owner_resolver.resolve(base_ref.id)&.declaration
+          if base.is_a?(Model::Declarations::Type)
+            members.concat(
+              select_member_declarations(base, seen + [declaration]),
+            )
+          end
+        end
+        members
+      end
+
+      def member_reaches_entity?(member, entity_keys)
+        case member
+        when Model::Declarations::Entity
+          entity_keys.include?(member.id.safe_downcase)
+        when Model::Declarations::Type
+          type_reaches_entity?(member, entity_keys, [])
+        else false
+        end
+      end
+
+      def type_reaches_entity?(member, entity_keys, seen)
+        return false if seen.include?(member)
+
+        underlying = member.underlying_type
+        case underlying
+        when Model::DataTypes::Select
+          select_includes_entity?(member, entity_keys, seen)
+        when Model::References::SimpleReference
+          owner = TypeResolver.schema_of(member) || @schema
+          resolved = resolver_for(owner).resolve(underlying.id)
+          return false unless resolved
+
+          member_reaches_entity?(resolved.declaration, entity_keys)
+        else false
+        end
+      end
+
+      # Declarations of +kind+ (Enumeration or Select) in the schemas
+      # visible from the current schema that extend +base_declaration+
+      # through a BASED_ON chain (8.4.1, 8.4.2).
+      def extension_declarations(base_declaration, kind)
+        resolver.visible_schemas.flat_map do |schema|
+          Array(schema.types).select do |type|
+            type.is_a?(Model::Declarations::Type) &&
+              type.underlying_type.is_a?(kind) &&
+              based_on_chain_includes?(type, base_declaration, [])
+          end
         end.uniq
       end
 
-      def select_members(type_decl, seen = [])
-        return [] if seen.include?(type_decl)
+      def based_on_chain_includes?(type, base_declaration, seen)
+        return false if seen.include?(type)
 
-        select = type_decl.underlying_type
-        return [] unless select.is_a?(Model::DataTypes::Select)
+        underlying = type.underlying_type
+        base_ref = underlying.respond_to?(:based_on) ? underlying.based_on : nil
+        name = base_ref.respond_to?(:id) ? base_ref.id : nil
+        return false unless name
 
-        names = Array(select.items).filter_map do |item|
-          item.id&.safe_downcase if item.respond_to?(:id)
+        owner = TypeResolver.schema_of(type) || @schema
+        base_resolved = resolver_for(owner).resolve(name)
+        return false unless base_resolved
+
+        declaration = base_resolved.declaration
+        return true if declaration.equal?(base_declaration)
+        return false unless declaration.is_a?(Model::Declarations::Type)
+
+        based_on_chain_includes?(declaration, base_declaration, seen + [type])
+      end
+
+      # The defined-type chain from +declaration+ following underlying
+      # SimpleReference edges (cycle-safe).
+      def type_chain(declaration)
+        chain = []
+        seen = {}.compare_by_identity
+        current = declaration
+        while current && !seen[current]
+          seen[current] = true
+          chain << current
+          break unless current.is_a?(Model::Declarations::Type)
+
+          underlying = current.underlying_type
+          break unless underlying.is_a?(Model::References::SimpleReference)
+
+          owner = TypeResolver.schema_of(current) || @schema
+          resolved = resolver_for(owner).resolve(underlying.id)
+          break unless resolved
+
+          current = resolved.declaration
         end
-        based_on = select.based_on
-        if based_on.respond_to?(:id) && based_on.id
-          parent = find_type(based_on.id)
-          names.concat(select_members(parent, seen + [type_decl])) if parent
+        chain
+      end
+
+      # Qualified names of a declaration through the schema interface
+      # chain; local declarations also keep their unqualified name (the
+      # evaluator's established convention).
+      def type_names_for(declaration)
+        names = resolver.names_for(declaration)
+        if local_declaration?(declaration)
+          names = [declaration.id.upcase] + names
         end
         names.uniq
       end
 
-      def type_reaches_entity?(name, entity_keys, seen = [])
-        return true if entity_keys.include?(name)
-        return false if seen.include?(name)
+      def local_declaration?(declaration)
+        TypeResolver.schema_of(declaration).equal?(@schema)
+      end
 
-        type_decl = find_type(name)
-        underlying = type_decl&.underlying_type
-        return false unless underlying.is_a?(Model::References::SimpleReference)
+      def instance_declared_names(value)
+        declaration = value.declared_type
+        return [] unless declaration
 
-        type_reaches_entity?(underlying.id.safe_downcase, entity_keys, seen + [name])
+        type_chain(declaration).flat_map do |decl|
+          if decl.is_a?(Model::Declarations::Entity)
+            entity_closure_names(decl)
+          else
+            type_names_for(decl)
+          end
+        end.uniq
+      end
+
+      def aggregate_type_names(value)
+        names = []
+        declaration = value.declared_type
+        if declaration
+          chain = type_chain(declaration)
+          names.concat(chain.flat_map { |decl| resolver.names_for(decl) })
+          chain.each do |decl|
+            next unless select_declaration?(decl)
+
+            names.concat(select_aggregate_member_names(decl, value.kind))
+          end
+        end
+        names << aggregate_type_name(value.kind)
+        names.uniq
+      end
+
+      def select_aggregate_member_names(select_declaration, kind)
+        select_member_declarations(select_declaration).flat_map do |member|
+          next [] unless member.is_a?(Model::Declarations::Type)
+          next [] unless aggregate_type_chain?(member, kind)
+
+          type_chain(member).flat_map { |decl| resolver.names_for(decl) }
+        end
+      end
+
+      def aggregate_type_chain?(declaration, kind)
+        underlying = declaration.underlying_type
+        case underlying
+        when Model::DataTypes::Array then kind == :array
+        when Model::DataTypes::List then kind == :list
+        when Model::DataTypes::Set then kind == :set
+        when Model::DataTypes::Bag then kind == :bag
+        when Model::References::SimpleReference
+          owner = TypeResolver.schema_of(declaration) || @schema
+          resolved = resolver_for(owner).resolve(underlying.id)
+          resolved&.declaration.is_a?(Model::Declarations::Type) &&
+            aggregate_type_chain?(resolved.declaration, kind)
+        else false
+        end
       end
 
       def enumeration_type_names(value)
-        declaration = value.type && find_type(value.type)
+        declaration = enum_entry_declaration(value)
         return [] unless declaration
 
-        names = []
-        seen = []
-        current = declaration
-        while current && !seen.include?(current)
-          seen << current
-          names << current.id.upcase
-          names << qualified_name(current)
-          underlying = current.underlying_type
-          based_on = underlying.is_a?(Model::DataTypes::Enumeration) && underlying.based_on
-          current = based_on.respond_to?(:id) && based_on.id ? find_type(based_on.id) : nil
+        chain = type_chain(declaration)
+        names = chain.flat_map { |decl| type_names_for(decl) }
+        terminals = []
+        chain.each do |decl|
+          next unless decl.is_a?(Model::Declarations::Type)
+
+          underlying = decl.underlying_type
+          if underlying.is_a?(Model::DataTypes::Enumeration)
+            terminals << decl
+          elsif underlying.is_a?(Model::DataTypes::Select)
+            terminals.concat(select_enum_members(decl, value.item))
+          end
+        end
+        terminals.uniq(&:object_id).each do |terminal|
+          names.concat(enumeration_family_names(terminal))
         end
         names.uniq
       end
 
-      def find_entity(keyword)
-        Array(@schema&.entities).find do |entity|
-          entity.id&.safe_downcase == keyword&.safe_downcase
+      def enum_entry_declaration(value)
+        declared = value.declared_type
+        return declared if declared.is_a?(Model::Declarations::Type)
+
+        return nil unless value.type
+
+        resolver.type(value.type)&.declaration
+      end
+
+      # 15.25: the BASED_ON chain adds the base enumeration type
+      # names; an extensible enumeration adds the names of all
+      # enumeration data types extending it, recursively.
+      def enumeration_family_names(terminal)
+        names = []
+        current = terminal
+        seen = {}.compare_by_identity
+        while current && !seen[current]
+          seen[current] = true
+          names.concat(type_names_for(current))
+          underlying = current.underlying_type
+          break unless underlying.is_a?(Model::DataTypes::Enumeration)
+
+          based_on = underlying.based_on
+          name = based_on.respond_to?(:id) ? based_on.id : nil
+          break unless name
+
+          owner = TypeResolver.schema_of(current) || @schema
+          base = resolver_for(owner).resolve(name)&.declaration
+          break unless base.is_a?(Model::Declarations::Type)
+
+          current = base
         end
+        names.concat(enumeration_extension_names(terminal))
+        names.uniq
+      end
+
+      def enumeration_extension_names(terminal)
+        enum = terminal.underlying_type
+        return [] unless enum.is_a?(Model::DataTypes::Enumeration) &&
+          enum.extensible
+
+        names = []
+        bases = [terminal]
+        seen = {}.compare_by_identity
+        until bases.empty?
+          base = bases.shift
+          next if seen[base]
+
+          seen[base] = true
+          extension_declarations(base, Model::DataTypes::Enumeration)
+            .each do |extension|
+              names.concat(type_names_for(extension))
+              bases << extension if extension.underlying_type.extensible
+            end
+        end
+        names
+      end
+
+      def select_enum_members(select_declaration, item)
+        select_member_declarations(select_declaration).select do |member|
+          member.is_a?(Model::Declarations::Type) &&
+            enumeration_includes_item?(member, item, [])
+        end
+      end
+
+      def enumeration_includes_item?(declaration, item, seen)
+        return false if seen.include?(declaration)
+
+        enum = declaration.underlying_type
+        return false unless enum.is_a?(Model::DataTypes::Enumeration)
+        if Array(enum.items).any? do |entry|
+             entry.id&.safe_downcase == item&.safe_downcase
+           end
+          return true
+        end
+
+        based_on = enum.based_on
+        name = based_on.respond_to?(:id) ? based_on.id : nil
+        return false unless name
+
+        owner = TypeResolver.schema_of(declaration) || @schema
+        base = resolver_for(owner).resolve(name)&.declaration
+        base.is_a?(Model::Declarations::Type) &&
+          enumeration_includes_item?(base, item, seen + [declaration])
+      end
+
+      def find_entity(keyword)
+        resolver.entity(keyword)&.declaration
       end
 
       def find_type(name)
-        Array(@schema&.types).find do |type|
-          type.id&.safe_downcase == name&.safe_downcase
-        end
+        resolver.type(name)&.declaration
       end
 
-      def qualified_name(declaration)
-        return declaration.id.upcase unless @schema&.id
+      # ---- schema / interface resolution helpers ----
 
-        "#{@schema.id.upcase}.#{declaration.id.upcase}"
+      def resolver
+        @resolver ||= TypeResolver.new(@schema)
+      end
+
+      def resolver_for(schema)
+        return resolver if schema.nil? || schema.equal?(@schema)
+
+        (@resolvers ||= {}.compare_by_identity)[schema] ||=
+          TypeResolver.new(schema)
       end
 
       # ---- 15.20 ROLESOF / 15.26 USEDIN role references ----
@@ -759,15 +1072,20 @@ module Expressir
                    end
         partials.flat_map do |partial, complex|
           values = Array(partial.params)
-          role_slots(partial, complex).filter_map do |role, index|
-            role if params_reference?(values[index], reference)
+          role_slots(partial, complex).flat_map do |roles, index|
+            params_reference?(values[index], reference) ? roles : []
           end
         end.uniq
       end
 
-      # [role, param index] in Part 21 slot order: a simple record
+      # [role names, param index] in Part 21 slot order: a simple record
       # lists inherited attributes before the entity's own; a complex
       # partial record lists its own entity's explicit attributes.
+      # Role names are the fully qualified SCHEMA.ENTITY.ATTRIBUTE names
+      # of 15.20 for every schema-qualified name the entity carries
+      # through the USE / REFERENCE interface chain (the
+      # THIS_SCHEMA.LINE.START + THAT_SCHEMA.LINE.START duplication of
+      # the 15.20 example).
       def role_slots(partial, complex)
         entity = find_entity(partial.keyword)
         return [] unless entity
@@ -780,7 +1098,7 @@ module Expressir
                     end
                   end
         entries.each_with_index.map do |(owner, attribute), index|
-          [role_name(owner, attribute), index]
+          [role_names(owner, attribute), index]
         end
       end
 
@@ -789,9 +1107,10 @@ module Expressir
           .select { |attr| attr.instance_of?(Model::Declarations::Attribute) }
       end
 
-      def role_name(entity, attribute)
-        [@schema&.id&.upcase, entity.id.upcase, attribute.id.upcase]
-          .compact.join(".")
+      def role_names(entity, attribute)
+        resolver.names_for(entity).map do |name|
+          "#{name}.#{attribute.id.upcase}"
+        end.uniq
       end
 
       def params_reference?(param, reference)

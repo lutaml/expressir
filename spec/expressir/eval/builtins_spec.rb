@@ -303,15 +303,63 @@ RSpec.describe Expressir::Eval::Builtins do
   end
 
   describe "clause 15 aggregate functions" do
-    it "answers SIZEOF, HIINDEX, HIBOUND, LOINDEX and LOBOUND" do
+    def bounded(kind, elements, low, high)
+      Expressir::Eval::Values::Aggregate.of(
+        kind, elements,
+        bounds: Expressir::Eval::Values::Bounds.new(low: low, high: high)
+      )
+    end
+
+    it "answers HIINDEX, LOINDEX and SIZEOF over element counts (15.11, 15.17, 15.22)" do
       aggregate = list(1, 2, 3)
-      expect(call_builtin("SIZEOF", aggregate)).to eq(3)
       expect(call_builtin("HIINDEX", aggregate)).to eq(3)
-      expect(call_builtin("HIBOUND", aggregate)).to eq(3)
       expect(call_builtin("LOINDEX", aggregate)).to eq(1)
-      expect(call_builtin("LOBOUND", aggregate)).to eq(1)
+      expect(call_builtin("SIZEOF", aggregate)).to eq(3)
       expect(call_builtin("SIZEOF", bag(1, 1))).to eq(2)
       expect(call_builtin("SIZEOF", set)).to eq(0)
+      expect(call_builtin("HIINDEX", bounded(:set, [1, 2, 3], 2, 4))).to eq(3)
+      expect(call_builtin("LOINDEX", bounded(:set, [1, 2, 3], 2, 4))).to eq(1)
+    end
+
+    it "answers HIBOUND and LOBOUND over declared bounds (15.10, 15.13)" do
+      expect(call_builtin("HIBOUND", bounded(:list, [1, 2, 3], 1, 5))).to eq(5)
+      expect(call_builtin("LOBOUND", bounded(:list, [1, 2, 3], 1, 5))).to eq(1)
+      expect(call_builtin("HIBOUND", bounded(:set, [1, 2], 2, 4))).to eq(4)
+      expect(call_builtin("LOBOUND", bounded(:set, [1, 2], 2, 4))).to eq(2)
+      expect(call_builtin("HIBOUND", bounded(:bag, [], 3, 9))).to eq(9)
+      expect(call_builtin("LOBOUND", bounded(:bag, [], 3, 9))).to eq(3)
+    end
+
+    it "returns indeterminate for an unbounded LIST/SET/BAG upper bound (15.10, 8.2.2)" do
+      unbounded = Expressir::Eval::Values::Aggregate.of(
+        :list, [1, 2, 3],
+        bounds: Expressir::Eval::Values::Bounds.new(low: 0, high: nil)
+      )
+      expect(call_builtin("HIBOUND", unbounded)).to equal(indeterminate)
+      expect(call_builtin("LOBOUND", unbounded)).to eq(0)
+      # No declared bounds at all: the implicit [0:?] limits of 8.2.2.
+      expect(call_builtin("HIBOUND", list(1, 2, 3))).to equal(indeterminate)
+      expect(call_builtin("LOBOUND", list(1, 2, 3))).to eq(0)
+      expect(call_builtin("HIBOUND", set(1))).to equal(indeterminate)
+      expect(call_builtin("LOBOUND", set(1))).to eq(0)
+      expect(call_builtin("HIBOUND", bag(1))).to equal(indeterminate)
+      expect(call_builtin("LOBOUND", bag(1))).to eq(0)
+    end
+
+    it "answers ARRAY bounds by declared index (15.10, 15.11, 15.13, 15.17, 15.22)" do
+      array = bounded(:array, [1, 2, 3], -3, 19)
+      expect(call_builtin("HIBOUND", array)).to eq(19)
+      expect(call_builtin("HIINDEX", array)).to eq(19)
+      expect(call_builtin("LOBOUND", array)).to eq(-3)
+      expect(call_builtin("LOINDEX", array)).to eq(-3)
+      expect(call_builtin("SIZEOF", array)).to eq(23)
+    end
+
+    it "returns indeterminate for an ARRAY with unknown declared bounds" do
+      array = Expressir::Eval::Values::Aggregate.of(:array, [])
+      %w[HIBOUND HIINDEX LOBOUND LOINDEX SIZEOF].each do |name|
+        expect(call_builtin(name, array)).to equal(indeterminate), name
+      end
     end
 
     it "rejects non-aggregate arguments" do
@@ -757,9 +805,8 @@ RSpec.describe Expressir::Eval::Builtins do
         .to raise_error(Expressir::Eval::Error, /L shall be a LIST/)
     end
 
-    it "reports a user-defined procedure call as not evaluated" do
-      expect { procedure_interpreter.call("call_noop", []) }
-        .to raise_error(Expressir::Eval::Error, /user-defined procedure 'NOOP'/)
+    it "evaluates a user-defined procedure call (13.8)" do
+      expect(procedure_interpreter.call("call_noop", [])).to eq(1)
     end
   end
 

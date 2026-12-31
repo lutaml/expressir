@@ -124,23 +124,23 @@ registered as non-standard extensions.
 | 15.7 | EXISTS | implemented | ? → false; logical unknown → true |
 | 15.8 | EXP | implemented | |
 | 15.9 | FORMAT | implemented | symbolic 15.9.1, picture 15.9.2, standard 15.9.3 (Tables 20/22) |
-| 15.10 | HIBOUND | implemented | evaluated aggregates: element count; declared bounds not tracked |
-| 15.11 | HIINDEX | implemented | evaluated aggregates: element count |
+| 15.10 | HIBOUND | implemented | declared upper index (ARRAY) / upper bound (BAG, LIST, SET); `?` when unbounded/undeclared |
+| 15.11 | HIINDEX | implemented | declared upper index (ARRAY) / actual element count |
 | 15.12 | LENGTH | implemented | |
-| 15.13 | LOBOUND | implemented | evaluated aggregates: 1; declared lower index not tracked |
+| 15.13 | LOBOUND | implemented | declared lower index (ARRAY) / lower bound (BAG, LIST, SET), 0 when undeclared |
 | 15.14 | LOG | implemented | condition V > 0 |
 | 15.15 | LOG2 | implemented | condition V > 0 |
 | 15.16 | LOG10 | implemented | condition V > 0 |
-| 15.17 | LOINDEX | implemented | evaluated aggregates: 1 |
+| 15.17 | LOINDEX | implemented | declared lower index (ARRAY) / 1 (BAG, LIST, SET) |
 | 15.18 | NVL | implemented | |
 | 15.19 | ODD | implemented | |
-| 15.20 | ROLESOF | implemented | SCHEMA.ENTITY.ATTRIBUTE roles from population references; single-schema |
+| 15.20 | ROLESOF | implemented | SCHEMA.ENTITY.ATTRIBUTE roles incl. USE/REFERENCE interface chains |
 | 15.21 | SIN | implemented | |
-| 15.22 | SIZEOF | implemented | evaluated aggregates: element count |
+| 15.22 | SIZEOF | implemented | declared element count (ARRAY) / actual element count |
 | 15.23 | SQRT | implemented | condition V >= 0 |
-| 15.24 | TAN | implemented | odd multiples of pi/2 yield ? |
-| 15.25 | TYPEOF | implemented | simple/aggregate values, entity closure + SELECT membership, enumeration names |
-| 15.26 | USEDIN | implemented | role filter (SCHEMA.ENTITY.ATTRIBUTE); empty R reports every usage |
+| 15.24 | TAN | implemented | odd multiples of pi/2 yield `?` |
+| 15.25 | TYPEOF | implemented | simple/aggregate, entity closure + SELECT membership, defined-type chains, extensible enumerations, USE/REFERENCE interface names |
+| 15.26 | USEDIN | implemented | role filter (SCHEMA.ENTITY.ATTRIBUTE, interface-chained); empty R reports every usage |
 | 15.27 | VALUE | implemented | 7.5.3 integer/real literal grammar; non-literals → ? |
 | 15.28 | VALUE_IN | implemented | signature (C, V); unknown rules incl. indeterminate elements |
 | 15.29 | VALUE_UNIQUE | implemented | false beats unknown; indeterminate pairs are not equal |
@@ -179,25 +179,47 @@ atan2), `BOUNDS` (evaluated aggregates `[1, size]`), single-argument
 - `FORMAT` was not implemented; clause 16 `INSERT`/`REMOVE` were not
   implemented (procedure calls raised).
 
+### Implemented in issue #1031
+
+- Declared aggregate bounds (8.2.1-8.2.4) travel on `Values::Aggregate`
+  (`bounds: Values::Bounds`) through Part 21 attribute conversion (nested
+  aggregate element types included), local-variable declarations and
+  assignments, and function result declarations. HIBOUND/HIINDEX/LOBOUND/
+  LOINDEX/SIZEOF answer the declared bounds per 15.10/15.11/15.13/15.17/
+  15.22: ARRAY returns its declared indices and element count; LIST/SET/BAG
+  return the declared lower bound (0 when omitted, 8.2.2-8.2.4) and upper
+  bound (`?` when omitted or `?`); unknown declared bounds yield `?`.
+  Aggregate indexing honours the ARRAY declared lower index and returns `?`
+  outside LOINDEX..HIINDEX (12.6.1).
+- TYPEOF follows defined-type chains, extensible-enumeration extensions
+  (8.4.1 `BASED_ON`/extending relationships in the schema's interface
+  context), extensible SELECT extensions and USE/REFERENCE interface names
+  (renames and chained USE, 11.1-11.3) for aggregates, enumerations and
+  entity instances; values carry their declared type from attributes,
+  locals, parameters' actual values and function results (15.25 NOTE).
+- ROLESOF/USEDIN emit and accept the full interface-chained role-name set
+  (`THIS_SCHEMA.LINE.START` + `THAT_SCHEMA.LINE.START`, including chained
+  USE renames) resolved through the schema's interface graph (15.20, 15.26).
+- User-defined procedure calls (13.8, 9.5.2, 9.5.3) are interpreted:
+  local variables with declared types, non-VAR parameters by value, VAR
+  parameters written back to variables, aggregate elements and instance
+  attributes, RETURN without expression (13.7), nested PROCEDUREs in an
+  enclosing algorithm scope (modifying outer-scope variables, 9.5.2), and
+  entity instance mutation through arguments (9.5.1 NOTE, 13.2).
+
 ### Documented residuals (out of scope, with reason)
 
-- Declared aggregate bounds (`HIBOUND`/`LOBOUND`/`HIINDEX`/`LOINDEX`/
-  `SIZEOF` over ARRAY or bounded LIST/SET/BAG): the value model's
-  `Aggregate` carries kind + elements only; declared bounds are not
-  preserved through expression construction or Part 21 attribute
-  conversion, so the bound functions answer evaluated aggregates
-  (`[1, size]`).
-- `TYPEOF` defined-type chains, extensible-enumeration extensions and
-  USE/REFERENCE interface names: values do not carry declared named
-  type or interfaced-schema identities; entity instances answer
-  closure + SELECT membership; enumeration values answer their named
-  type (+ `based_on` chain).
-- `ROLESOF`/`USEDIN` interface-chained role names (the `THIS_SCHEMA.x`
-  + `THAT_SCHEMA.x` duplication of the 15.20 example): the evaluator
-  operates on one schema, so roles are `SCHEMA.ENTITY.ATTRIBUTE` for
-  the evaluated schema.
-- User-defined procedure calls (13.8) remain unevaluated (not a
-  built-in; `Interpreter` raises a clear error). Only the clause 16
-  built-in procedures are interpreted.
+- Declared-type identity of simple values: NUMBER-family, STRING, BINARY
+  and LOGICAL values are Ruby natives with no declaration identity, so a
+  defined type over a simple type (`TYPE posint = INTEGER;`) is not named
+  by TYPEOF; aggregate, enumeration and entity-instance declaration chains
+  are tracked (the 15.25 worked examples are aggregate types).
+- Nested FUNCTION declarations and algorithm-scoped CONSTANT declarations
+  inside a function/procedure body are not resolved by the interpreter
+  (schema and imported functions, and nested PROCEDUREs, are callable);
+  ALIAS statements remain unimplemented.
+- Interface resolution locates foreign schemas through the model's parent
+  chain (same file / compiled repository); an interface whose target
+  schema is absent from the loaded model contributes no chain names.
 
 ## Status: done

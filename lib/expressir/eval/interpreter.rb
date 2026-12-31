@@ -11,6 +11,11 @@ module Expressir
       V = Expressir::Eval::Values
       EX = Expressir::Eval::Expression
 
+      # Thrown by RETURN (13.7): carries the value and the environment
+      # at the point of return (a procedure's RETURN stops the
+      # procedure, not an enclosing function).
+      ReturnResult = Struct.new(:value, :env, keyword_init: true)
+
       def initialize(schema:, population: nil)
         @schema = schema
         @population = population
@@ -18,7 +23,10 @@ module Expressir
 
       def function(name)
         key = name.to_s.safe_downcase
-        Array(@schema&.functions).find { |f| f.id&.safe_downcase == key }
+        local = Array(@schema&.functions).find { |f| f.id&.safe_downcase == key }
+        return local if local
+
+        TypeResolver.new(@schema).function(name)&.declaration
       end
 
       def call(name, arguments)
@@ -29,7 +37,8 @@ module Expressir
       end
 
       def execute_function(function, arguments)
-        env = Environment.new(schema: @schema, population: @population)
+        function_schema = TypeResolver.schema_of(function) || @schema
+        env = Environment.new(schema: function_schema, population: @population)
         parameters = Array(function.parameters)
         parameters.each_with_index do |param, index|
           env = env.define(param.id, arguments.fetch(index, V::INDETERMINATE))
@@ -37,17 +46,29 @@ module Expressir
 
         Array(function.variables).each do |variable|
           value = variable.expression ? EX.evaluate(variable.expression, env) : V::INDETERMINATE
-          env = env.define(variable.id, value)
+          if variable.type
+            value = EX.apply_declared_type(value, variable.type, env.schema)
+          end
+          env = env.define(variable.id, value, type: variable.type)
         end
 
         result = catch(:eval_return) do
           execute_statements(function, Array(function.statements), env)
           nil
         end
-        return result.first if result.is_a?(Array) && result.size == 1
-        return result unless result.nil?
+        return finish_function(function, result.value, env) if
+          result.is_a?(ReturnResult)
 
         raise Error, "function '#{function.id}' ended without RETURN (13.7)"
+      end
+
+      # The expression type of a function call is its declared return
+      # type (13.3): apply it so bounds and TYPEOF identity of the
+      # result carry the declaration (15.25 NOTE).
+      def finish_function(function, value, env)
+        return value if value.nil? || function.return_type.nil?
+
+        EX.apply_declared_type(value, function.return_type, env.schema)
       end
 
       def execute_statements(owner, statements, env)
@@ -65,11 +86,12 @@ module Expressir
         when Model::Statements::If then execute_if(owner, statement, env)
         when Model::Statements::Case then execute_case(owner, statement, env)
         when Model::Statements::Repeat then execute_repeat(owner, statement, env)
-        when Model::Statements::Return then throw(:eval_return, [evaluate_return(statement, env)])
+        when Model::Statements::Return
+          execute_return(owner, statement, env)
         when Model::Statements::Escape then throw(:eval_escape, env)
         when Model::Statements::Skip then throw(:eval_skip, env)
         when Model::Statements::ProcedureCall
-          execute_procedure_call(statement, env)
+          execute_procedure_call(owner, statement, env)
         when Model::Statements::Alias
           raise Error, "ALIAS statements arrive with TODO.sota/02 step 3+"
         else
@@ -77,41 +99,19 @@ module Expressir
         end
       end
 
-      def evaluate_return(statement, env)
-        statement.expression ? EX.evaluate(statement.expression, env) : nil
+      def execute_return(owner, statement, env)
+        if owner.is_a?(Model::Declarations::Procedure) && statement.expression
+          raise Error, "RETURN in procedure '#{owner.id}' shall not specify " \
+                       "an expression (13.7)"
+        end
+
+        value = statement.expression ? EX.evaluate(statement.expression, env) : nil
+        throw(:eval_return, ReturnResult.new(value: value, env: env))
       end
 
       def execute_assignment(statement, env)
         value = EX.evaluate(statement.expression, env)
-        target = statement.ref
-        case target
-        when Model::References::SimpleReference
-          env.define(target.id, value)
-        when Model::References::IndexReference
-          execute_indexed_assignment(target, value, env)
-        else
-          raise Error, "assignment to instance attributes requires a " \
-                       "population (step 3)"
-        end
-      end
-
-      def execute_indexed_assignment(target, value, env)
-        raise Error, "aggregate element assignment expects one index" if target.index2
-
-        base = target.ref
-        unless base.is_a?(Model::References::SimpleReference)
-          raise Error, "nested indexed assignment requires a population (step 3)"
-        end
-
-        aggregate = env.lookup(base.id)
-        unless aggregate.is_a?(V::Aggregate)
-          raise Error, "indexed assignment requires an aggregate variable"
-        end
-
-        index = EX.evaluate(target.index1, env) - 1
-        elements = aggregate.elements.dup
-        elements[index] = value
-        env.define(base.id, V::Aggregate.of(aggregate.kind, elements))
+        LValue.of(statement.ref).write(value, env)
       end
 
       def execute_if(owner, statement, env)
@@ -204,14 +204,20 @@ module Expressir
 
       # ---- procedure call statements (13.8, clause 16 built-ins) ----
 
-      def execute_procedure_call(statement, env)
+      def execute_procedure_call(owner, statement, env)
         name = procedure_name(statement.procedure)
         case name
         when "INSERT" then execute_insert(statement.parameters, env)
         when "REMOVE" then execute_remove(statement.parameters, env)
         else
-          raise Error, "user-defined procedure '#{name}' is not evaluated " \
-                       "(only the built-in INSERT and REMOVE, clause 16)"
+          found = find_procedure(name, owner)
+          unless found
+            raise Error, "unknown procedure '#{name}' (13.8)"
+          end
+
+          procedure, nested = found
+          execute_user_procedure(procedure, statement.parameters, env,
+                                 nested: nested)
         end
       end
 
@@ -221,29 +227,135 @@ module Expressir
         raise Error, "unsupported procedure reference #{procedure.class.name}"
       end
 
+      # 13.8: a user-defined procedure call. The declaration is looked
+      # up in the enclosing algorithm scopes first (nested procedures
+      # can modify outer-scope variables, 9.5.2), then the schema and
+      # its REFERENCE interfaces.
+      def find_procedure(name, owner)
+        key = name.to_s.safe_downcase
+        scope = owner
+        while scope
+          if scope.respond_to?(:procedures)
+            nested = Array(scope.procedures).find do |candidate|
+              candidate.id&.safe_downcase == key
+            end
+            return [nested, true] if nested
+          end
+          scope = enclosing_algorithm(scope)
+        end
+
+        local = Array(@schema&.procedures).find do |candidate|
+          candidate.id&.safe_downcase == key
+        end
+        return [local, false] if local
+
+        resolved = TypeResolver.new(@schema).procedure(name)
+        return [resolved.declaration, false] if resolved
+
+        nil
+      end
+
+      def enclosing_algorithm(scope)
+        parent = scope.respond_to?(:parent) ? scope.parent : nil
+        return parent if parent.is_a?(Model::Declarations::Function) ||
+          parent.is_a?(Model::Declarations::Procedure)
+
+        nil
+      end
+
+      # 9.5.2/9.5.3: non-VAR parameters receive the value (changes are
+      # local to the procedure); VAR parameters write back to the
+      # caller variable, aggregate element or instance attribute. Local
+      # variables take their declared type; entity instance mutation
+      # through an instance argument is visible to the caller (9.5.1
+      # NOTE: instances are assigned by reference).
+      def execute_user_procedure(procedure, parameters, env, nested: false)
+        actuals = Array(parameters)
+        formals = Array(procedure.parameters)
+        unless actuals.length == formals.length
+          raise Error, "procedure '#{procedure.id}' expects " \
+                       "#{formals.length} argument(s), got #{actuals.length} (13.8)"
+        end
+
+        procedure_schema = TypeResolver.schema_of(procedure) || @schema
+        base_env = if nested
+                     env
+                   else
+                     Environment.new(schema: procedure_schema,
+                                     population: @population)
+                   end
+        proc_env = base_env.push({})
+        var_bindings = []
+        formals.each_with_index do |formal, index|
+          actual = actuals[index]
+          if formal.var
+            lvalue = LValue.of(actual,
+                               message: "procedure '#{procedure.id}': VAR " \
+                                        "parameter '#{formal.id}' requires a " \
+                                        "variable actual (13.8)")
+            value = lvalue.read(env)
+            var_bindings << [formal, lvalue]
+          else
+            value = EX.evaluate(actual, env)
+          end
+          proc_env = proc_env.define(formal.id, value)
+        end
+
+        Array(procedure.variables).each do |variable|
+          value = variable.expression ? EX.evaluate(variable.expression, proc_env) : V::INDETERMINATE
+          if variable.type
+            value = EX.apply_declared_type(value, variable.type,
+                                           proc_env.schema)
+          end
+          proc_env = proc_env.define(variable.id, value, type: variable.type)
+        end
+
+        result = catch(:eval_return) do
+          final_env = execute_statements(procedure,
+                                         Array(procedure.statements), proc_env)
+          ReturnResult.new(value: nil, env: final_env)
+        end
+        body_env = result.is_a?(ReturnResult) ? result.env : proc_env
+
+        result_env = nested ? body_env.drop_frame : env
+        var_bindings.each do |formal, lvalue|
+          final = body_env.lookup(formal.id)
+          result_env = lvalue.write(final, result_env)
+        end
+        result_env
+      end
+
       # 16.1 INSERT (VAR L; E; P): the procedure is not performed when
       # any argument is indeterminate.
       def execute_insert(parameters, env)
         params = procedure_parameters("INSERT", parameters, 3, "16.1")
-        target = variable_reference("INSERT", params[0], "16.1")
-        list = EX.evaluate(target, env)
+        target = LValue.of(
+          params[0],
+          message: "INSERT: the first argument shall be a variable (VAR L, 16.1)",
+        )
+        list = target.read(env)
         element = EX.evaluate(params[1], env)
         position = EX.evaluate(params[2], env)
         return env if procedure_indeterminate?(list, element, position)
 
-        env.define(target.id, builtins.insert_list(list, element, position))
+        target.write(env.interpreter.builtins.insert_list(list, element,
+                                                          position), env)
       end
 
       # 16.2 REMOVE (VAR L; P): the procedure is not performed when
       # any argument is indeterminate.
       def execute_remove(parameters, env)
         params = procedure_parameters("REMOVE", parameters, 2, "16.2")
-        target = variable_reference("REMOVE", params[0], "16.2")
-        list = EX.evaluate(target, env)
+        target = LValue.of(
+          params[0],
+          message: "REMOVE: the first argument shall be a variable (VAR L, 16.2)",
+        )
+        list = target.read(env)
         position = EX.evaluate(params[1], env)
         return env if procedure_indeterminate?(list, position)
 
-        env.define(target.id, builtins.remove_from_list(list, position))
+        target.write(env.interpreter.builtins.remove_from_list(list, position),
+                     env)
       end
 
       def procedure_parameters(name, parameters, count, clause)
@@ -252,13 +364,6 @@ module Expressir
 
         raise Error, "#{name}: expects #{count} argument(s), got " \
                      "#{params.length} (#{clause})"
-      end
-
-      def variable_reference(name, parameter, clause)
-        return parameter if parameter.is_a?(Model::References::SimpleReference)
-
-        raise Error, "#{name}: the first argument shall be a variable " \
-                     "(VAR L, #{clause})"
       end
 
       def procedure_indeterminate?(*values)

@@ -1,0 +1,80 @@
+SCHEMA complete;
+
+  USE FROM shared_schema (shared_entity, shared_type AS renamed_type);
+  REFERENCE FROM other_schema (other_type);
+
+  CONSTANT max_count : INTEGER := 10; END_CONSTANT;
+
+  TYPE color = ENUMERATION OF (red, green); END_TYPE;
+  TYPE generics_select = EXTENSIBLE GENERIC_ENTITY SELECT (a, b); END_TYPE;
+  TYPE positive = INTEGER;
+    WHERE
+      wr_pos : SELF > 0;
+  END_TYPE;
+
+  ENTITY a
+    ABSTRACT SUPERTYPE OF (ONEOF(b, c));
+    x : INTEGER;
+    g : GENERIC;
+    labelled : GENERIC : item;
+    ge : GENERIC_ENTITY;
+    shared : shared_entity;
+    renamed : renamed_type;
+    ref_other : other_type;
+    DERIVE
+      d : INTEGER := x * 2;
+    UNIQUE
+      ur1 : x;
+    WHERE
+      wr1 : x > 0;
+  END_ENTITY;
+
+  ENTITY b
+    SUBTYPE OF (a);
+    y : STRING;
+  END_ENTITY;
+
+  ENTITY c
+    SUBTYPE OF (a);
+    z : REAL;
+  END_ENTITY;
+
+  SUBTYPE_CONSTRAINT sc_a FOR a;
+    ABSTRACT SUPERTYPE;
+    TOTAL_OVER (b, c);
+    ONEOF (b, c);
+  END_SUBTYPE_CONSTRAINT;
+
+  FUNCTION f(p : INTEGER; q : REAL) : INTEGER;
+    LOCAL
+      r : INTEGER;
+    END_LOCAL;
+    r := p + 1;
+    RETURN (r);
+  END_FUNCTION;
+
+  FUNCTION pick(choice1 : GENERIC : item) : GENERIC : item;
+    RETURN (choice1);
+  END_FUNCTION;
+
+  PROCEDURE proc(p : INTEGER; VAR q : REAL);
+    q := p;
+  END_PROCEDURE;
+
+  RULE rule1 FOR (a);
+    WHERE
+      wr_rule : SIZEOF(a) > 0;
+  END_RULE;
+
+END_SCHEMA;
+
+SCHEMA shared_schema;
+  ENTITY shared_entity;
+    id : INTEGER;
+  END_ENTITY;
+  TYPE shared_type = STRING; END_TYPE;
+END_SCHEMA;
+
+SCHEMA other_schema;
+  TYPE other_type = BOOLEAN; END_TYPE;
+END_SCHEMA;

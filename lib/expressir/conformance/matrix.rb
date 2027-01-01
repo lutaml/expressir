@@ -230,16 +230,15 @@ module Expressir
         {
           "id" => "xmi",
           "format" => "UML 2.5.1 / XMI 2.5.1",
-          "status" => "partial",
-          "gate" => "UML classes, generalizations, properties, enumerations, " \
-                    "select data types and defined types",
-          "residuals" => [
-            "Documented scope limits: WHERE/UNIQUE rules, derived expressions, " \
-            "subtype constraints, GENERIC, functions/rules/procedures and " \
-            "cross-schema references",
-          ],
+          "status" => "implemented",
+          "gate" => "Deterministic UML classes, generalizations, " \
+                    "properties, constraints (WHERE/UNIQUE/derived/subtype), " \
+                    "generic types, operations (functions/procedures/rules), " \
+                    "constants, package imports and cross-schema stubs, " \
+                    "structurally validated against the XMI/UML subset",
           "evidence" => [
             "lib/expressir/interop/uml_xmi.rb",
+            "spec/fixtures/uml_xmi/complete_schema.exp",
             "spec/expressir/interop/uml_xmi_spec.rb",
             "spec/expressir/commands/export_uml_xmi_spec.rb",
             "docs/_guides/interop/uml-xmi.adoc",

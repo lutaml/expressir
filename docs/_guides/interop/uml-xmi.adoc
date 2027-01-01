@@ -28,7 +28,13 @@ The output is `<xmi:XMI>` in the XMI 2.5.1 namespace
 (`http://www.omg.org/spec/UML/20161101`), an `xmi:Documentation`
 element carrying the exporter name and version, and one `uml:Model`
 named after the schema. All declarations are `packagedElement`
-children of the model (the schema is one flat package).
+children of the model (the schema is one flat package), followed by
+`packageImport` and `elementImport` entries for schema imports.
+Output is deterministic: top-level declarations, constraints,
+imports and external packages are sorted by identifier, and every
+`xmi:id` derives from the declaration identifier. Repeated exports of
+the same schema (and exports of schemas whose top-level declarations
+were reordered) are byte-identical.
 
 Entities::
 Each entity becomes a `uml:Class` with `name` equal to the EXPRESS
@@ -36,19 +42,24 @@ identifier. An `ABSTRACT` entity sets `isAbstract="true"`.
 
 Supertypes::
 Each `SUBTYPE OF` reference that resolves to an entity in the schema
-becomes a `uml:Generalization` child of the subtype class, with
-`general` pointing at the supertype class's `xmi:id`. Multiple
-supertypes produce multiple generalizations.
+(or to a resolved external entity stub) becomes a `uml:Generalization`
+child of the subtype class, with `general` pointing at the supertype
+class's `xmi:id`. Multiple supertypes produce multiple
+generalizations, ordered by target identifier. A `SUPERTYPE OF (...)`
+expression on the supertype becomes a constraint on that supertype
+class (see Subtype constraints); UML generalization sets and
+discriminators are not emitted.
 
 Explicit attributes::
 Each explicit attribute becomes an `ownedAttribute` with
 `xmi:type="uml:Property"`, `name` equal to the attribute identifier,
 and `type` pointing at the classifier's `xmi:id` (entity class,
-enumeration, select data type, defined-type data type or primitive
-type). OPTIONAL attributes carry multiplicity `0..1`; required
-attributes carry `1..1`. Multiplicity is serialized the UML 2 way:
-`lowerValue` (`uml:LiteralInteger`) and `upperValue`
-(`uml:LiteralUnlimitedNatural`, `value="*"` when unbounded).
+enumeration, select data type, defined-type data type, generic data
+type, external stub or primitive type). OPTIONAL attributes carry
+multiplicity `0..1`; required attributes carry `1..1`. Multiplicity is
+serialized the UML 2 way: `lowerValue` (`uml:LiteralInteger`) and
+`upperValue` (`uml:LiteralUnlimitedNatural`, `value="*"` when
+unbounded).
 
 Aggregates::
 `LIST`, `ARRAY`, `SET` and `BAG` attributes keep the element type as
@@ -63,9 +74,60 @@ innermost element classifier (documented loss).
 
 Derived and inverse attributes::
 `DERIVE` attributes become derived properties (`isDerived="true"`).
-`INVERSE` attributes become derived, read-only properties
-(`isDerived="true"`, `isReadOnly="true"`); the `FOR` target is not
-exported.
+Each `DERIVE` expression also becomes a `uml:Constraint` owned by the
+entity class with id `constraint-derive-<entity>-<attribute>`, name
+`derive-<attribute>`, body `<attribute> := <expression>` (EXPRESS
+syntax, `language="EXPRESS"`) and `constrainedElement` pointing at the
+derived property. `INVERSE` attributes become derived, read-only
+properties (`isDerived="true"`, `isReadOnly="true"`); the `FOR` target
+is not exported as a reference (documented loss).
+
+WHERE rules::
+`WHERE` rules on an entity, a type or a `RULE` become a
+`uml:Constraint` (`ownedRule`) owned by the class, data type or
+schema-scope class. The id is
+`constraint-where-<owner>-<label>` (an unlabelled rule uses
+`unnamed-<n>`, in source order, and omits `name`); `name` is the
+EXPRESS rule label when present. `constrainedElement` (`xmi:idref`)
+points at the owning class or data type, or at the rule operation for
+a `RULE` declaration. Its `specification` is a `uml:OpaqueExpression`
+whose `<body>` is the formatted EXPRESS expression text and whose
+`<language>` is `EXPRESS`.
+
+UNIQUE rules::
+Each `UNIQUE` rule becomes a `uml:Constraint` owned by the entity
+class with id `constraint-unique-<entity>-<label>`, `name` equal to
+the rule label when present, body `UNIQUE (a, b)` (`language="EXPRESS"`)
+and `constrainedElement` pointing at the entity class.
+
+Subtype constraints::
+An entity `SUPERTYPE OF (...)` expression becomes a `uml:Constraint`
+owned by the supertype class: id `constraint-supertypes-<entity>`,
+name `SUPERTYPE OF`, body `SUPERTYPE OF (<formatted expression>)`,
+`constrainedElement` the supertype class. Each schema-level
+`SUBTYPE_CONSTRAINT` declaration becomes a `uml:Constraint` tied to
+the `applies_to` supertype class: id `constraint-subtype-<id>`, name
+the subtype constraint identifier, `constrainedElement` the supertype
+class, and a body with one clause per line (`ABSTRACT SUPERTYPE;`,
+`TOTAL_OVER (a, b);`, the formatted supertype expression followed by
+`;`). When `applies_to` is not a declaration of the exported schema,
+the constraint is owned by the model and its `constrainedElement`
+points at the resolved external stub when one exists. Subtype
+expressions (`ONEOF`, `AND`, `ANDOR`, `TOTAL_OVER`, `ABSTRACT
+SUPERTYPE`) are preserved verbatim as EXPRESS bodies instead of being
+approximated as UML generalization sets or discriminators.
+
+GENERIC and GENERIC_ENTITY::
+`GENERIC` and `GENERIC_ENTITY` type expressions (attributes,
+function/procedure parameters, return types, constants) resolve to
+`uml:DataType` elements emitted only for the generic types in use:
+`datatype-generic` (`name="GENERIC"`) and `datatype-generic-entity`
+(`name="GENERIC_ENTITY"`). A labelled generic type (`GENERIC : item`,
+`GENERIC_ENTITY : item`) gets a distinct type per label:
+`datatype-generic-label-<label>` or
+`datatype-generic-entity-label-<label>` with `name` equal to the
+EXPRESS type expression. An `EXTENSIBLE GENERIC_ENTITY SELECT` records
+its flags in the select comment body.
 
 Built-in types::
 The EXPRESS built-ins become `uml:PrimitiveType` packaged elements,
@@ -76,33 +138,131 @@ primitive counterpart and is a documented loss.
 
 Enumerations::
 An `ENUMERATION` type becomes a `uml:Enumeration` with one
-`ownedLiteral` (`uml:EnumerationLiteral`) per item. `BASED_ON` chains
-are folded into the full literal list, matching the JSON Schema and
-OWL exporters.
+`ownedLiteral` (`uml:EnumerationLiteral`) per item, in declaration
+order. `BASED_ON` chains are folded into the full literal list,
+matching the JSON Schema and OWL exporters.
 
 SELECT::
 A `SELECT` type becomes a `uml:DataType` (UML has no union type) with
-an `ownedComment` whose body records the member list
-(`SELECT (edge, edge_logical_structure)`) plus one `uml:Dependency`
+an `ownedComment` whose body records the modifiers and member list
+(`SELECT (edge, edge_logical_structure)`,
+`EXTENSIBLE GENERIC_ENTITY SELECT (a, b)`) plus one `uml:Dependency`
 packaged element per resolved member type, with `client` on the select
-data type and `supplier` on the member classifier. `BASED_ON` chains
-are folded. Members declared outside the schema stay in the comment
-only — no dangling `xmi:idref` is emitted.
+data type and `supplier` on the member classifier (local or external
+stub). `BASED_ON` chains are folded. Members declared outside the
+schema and not importable stay in the comment only — no dangling
+`xmi:idref` is emitted.
 
 Defined types::
-A defined type over a primitive or another declaration becomes a
-`uml:DataType` carrying a `uml:Generalization` to that underlying
-classifier (the defined type is the specific classifier). A defined
-type over an aggregate carries an `ownedComment` recording the
+A defined type over a primitive, a generic type or another declaration
+becomes a `uml:DataType` carrying a `uml:Generalization` to that
+underlying classifier (the defined type is the specific classifier). A
+defined type over an aggregate carries an `ownedComment` recording the
 underlying type expression (`Underlying type: SET [1:?] OF INTEGER`);
 the aggregate itself is expressed on attributes referencing the type.
 
-Not exported::
-`WHERE` and `UNIQUE` rules, derived expressions, subtype constraint
-expressions, `GENERIC`/`GENERIC_ENTITY`, functions, rules and
-procedures. They have no direct UML/XMI counterpart and are left to
-the consumer's semantic layer. Cross-schema references (`USE FROM`,
-`REFERENCE FROM`) resolve to no declaration and are dropped.
+Functions, procedures, rules and constants::
+When a schema declares functions, procedures, rules or constants, a
+schema-scope `uml:Class` is emitted with id `scope-<schema>`, name
+`<schema>_scope` and `isAbstract="true"`.
++
+--
+* Schema `CONSTANT` declarations become static, read-only properties
+  (`ownedAttribute`, `xmi:type="uml:Property"`, id
+  `constant-<id>`, `isReadOnly="true"`, `isStatic="true"`); a
+  `defaultValue` `uml:OpaqueExpression` carries the EXPRESS
+  initialization expression as body (`language="EXPRESS"`). Aggregate
+  constant types carry multiplicity bounds and ordering/uniqueness
+  flags.
+* `FUNCTION` and `PROCEDURE` declarations become `ownedOperation`
+  elements (`xmi:type="uml:Operation"`, id `function-<id>` or
+  `procedure-<id>`, `name` the identifier, `isStatic="true"`;
+  functions also set `isQuery="true"`). Each formal parameter becomes
+  an `ownedParameter` (`xmi:type="uml:Parameter"`, id
+  `parameter-<operation-id>-<parameter>`, `direction="in"`, or
+  `"inout"` for `VAR` parameters); a function return type becomes a
+  parameter with `direction="return"` (id
+  `parameter-<operation-id>-return`). Aggregate parameter types carry
+  `lowerValue`/`upperValue` multiplicity bounds and
+  `isOrdered`/`isUnique` flags; each parameter's `type` points at the
+  resolved classifier.
+* `RULE` declarations become `ownedOperation` elements
+  (`xmi:type="uml:Operation"`, id `rule-<id>`, `isStatic="true"`). A
+  rule has no UML parameters or return type: its `applies_to` list
+  and body statements are preserved in the operation's EXPRESS body
+  comment, and each `WHERE` clause becomes a constraint owned by the
+  scope class (id `constraint-where-rule-<rule>-<label>`,
+  `constrainedElement` pointing at the rule operation).
+* Every operation carries an `ownedComment`
+  (`comment-<operation-id>`) whose body is the declaration formatted
+  back to EXPRESS, preserving `LOCAL` declarations, statements and
+  `WHERE` clauses verbatim. Nested declarations inside algorithms are
+  therefore preserved in the comment rather than as separate UML
+  elements (documented limit).
+--
+
+Cross-schema references::
+Each foreign schema named by `USE FROM` or `REFERENCE FROM` becomes an
+external `uml:Package` (`xmi:type="uml:Package"`, id
+`package-<schema>`, `name` the schema identifier) under the model.
++
+--
+* Each interface clause emits one `packageImport`
+  (`xmi:type="uml:PackageImport"`, id
+  `package-import-<use|reference>-<schema>`, `importedPackage` the
+  external package, `visibility="public"` for `USE` and `"private"`
+  for `REFERENCE`).
+* Each listed (or aliased) item emits one `elementImport`
+  (`xmi:type="uml:ElementImport"`, id
+  `element-import-<use|reference>-<schema>-<local>`, `importedElement`
+  the stub id, `alias` when renamed).
+* Every listed item gets a stub `packagedElement` inside the foreign
+  package: id `external-<schema>-<item>`, `name` the original
+  EXPRESS identifier, `xmi:type="uml:Class"` for a resolved foreign
+  entity (`isAbstract="true"` when abstract) and `"uml:DataType"`
+  otherwise. An `ownedComment` records `External declaration <item>
+  from schema <schema>`, or `Unresolved external declaration ...` when
+  the foreign schema is not present in the parse repository.
+* Implicit `USE FROM <schema>;` (without an item list) emits the
+  `packageImport` only; declarations referenced by the schema become
+  stubs on demand.
+* References to imported names in attributes, aggregates, select
+  dependencies, parameters, return types, generalizations and subtype
+  constraints point at the stub `xmi:id`. External declarations are
+  stubs, not full copies.
+--
+
+== Validation
+
+`Expressir::Interop::UmlXmi.validate(xml)` checks the emitted document
+with the same moxml parser used by the exporter. It verifies XML
+well-formedness, the XMI/UML namespace declarations and `xmi:version`,
+exactly one `uml:Model`, unique `xmi:id` values, required `uml:`
+`xmi:type` attributes on typed elements, resolvable IDREFs (`type`,
+`general`, `client`, `supplier`, `importedElement`, `importedPackage`,
+`xmi:idref`) and non-empty `uml:OpaqueExpression` bodies and languages.
+It returns an array of error strings, empty when the document is
+valid. Callers should treat an empty array as passing the structural
+schema check; no offline copy of the full OMG UML 2.5.1 XMI schema is
+shipped with Expressir.
+
+== Expressivity limits
+
+* Constraint bodies are EXPRESS text (`language="EXPRESS"`) inside
+  `uml:OpaqueExpression`; no OCL translation is generated.
+* UML generalization sets and discriminators are not emitted;
+  `SUPERTYPE OF`, `ONEOF`/`AND`/`ANDOR`, `TOTAL_OVER` and `ABSTRACT
+  SUPERTYPE` are preserved verbatim as constraints on the supertype.
+* `SELECT` is a `uml:DataType` with a member comment and dependencies,
+  not a UML union type; `BASED_ON` chains are folded.
+* `INVERSE` `FOR` targets are not exported as references.
+* Nested aggregates collapse to the outermost multiplicity and the
+  innermost element classifier; `LOGICAL`'s `UNKNOWN` has no UML
+  primitive counterpart.
+* Algorithm bodies, `LOCAL` declarations, nested declarations and
+  `RULE` `applies_to` lists are preserved in operation body comments,
+  not as separate UML elements.
+* External schema declarations are stubs, not full copies.
 
 == Programmatic use
 
@@ -110,6 +270,8 @@ the consumer's semantic layer. Cross-schema references (`USE FROM`,
 ----
 schema = Expressir::Express::Parser.from_file("example.exp").schemas.first
 xmi = Expressir::Interop::UmlXmi.new(schema).export
+errors = Expressir::Interop::UmlXmi.validate(xmi)
+raise errors.join("\n") unless errors.empty?
 File.write("example.xmi", xmi)
 ----
 
@@ -117,4 +279,7 @@ File.write("example.xmi", xmi)
 
 The XMI document is built with moxml's node API; the emitted XML is
 well-formed and carries the namespaces inline, so it is a standalone
-interchange file.
+interchange file. Declaration order is normalised (sorted by
+identifier) while member order with EXPRESS semantics (enumeration
+literals, attributes, parameters and select members) follows the
+source.

@@ -7,7 +7,9 @@
     "id": "schemas-stuff-whatsits-widgets-things-gadgets-whosits",
     "layoutOptions": {
       "elk.algorithm": "layered",
-      "elk.direction": "DOWN"
+      "elk.direction": "RIGHT",
+      "elk.spacing.nodeNode": "48",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "120"
     },
     "children": [
       {
@@ -109,7 +111,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "use-widgets-whosits",
@@ -124,7 +129,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "use-widgets-gadgets",
@@ -139,7 +147,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "reference-widgets-things",
@@ -154,7 +165,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "use-gadgets-stuff",
@@ -169,7 +183,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "reference-gadgets-things",
@@ -184,7 +201,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "reference-whosits-stuff",
@@ -199,7 +219,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "reference-whosits-whatsits",
@@ -214,7 +237,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       }
     ]
   }

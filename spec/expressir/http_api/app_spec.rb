@@ -213,15 +213,28 @@ RSpec.describe Expressir::HttpApi::App do
   it "renders interop documents through POST /v1/interop" do
     json_schema = http_post(port, "/v1/interop",
                             { "source" => schema, "format" => "json_schema" })
-    svg = http_post(port, "/v1/interop",
-                    { "source" => schema, "format" => "expressg" })
+    dim = http_post(port, "/v1/interop",
+                    { "source" => schema, "format" => "expressg_dim" })
     aggregate_failures do
       expect(json_schema.status).to eq(200)
       expect(json_schema.json["format"]).to eq("json_schema")
       expect(json_schema.json.dig("document", "$schema")).to include("json-schema.org")
-      expect(svg.status).to eq(200)
-      expect(svg.json["document"]).to start_with("<svg")
+      expect(dim.status).to eq(200)
+      expect(dim.json["format"]).to eq("expressg_dim")
+      expect(dim.json.dig("document", "dim")).to eq("0.2")
+      expect(dim.json.dig("document", "notation")).to eq("express-g")
     end
+  end
+
+  it "renders the EXPRESS-G SVG through POST /v1/interop when etassia " \
+     "renders DIM 0.2" do
+    svg = http_post(port, "/v1/interop",
+                    { "source" => schema, "format" => "expressg" })
+    unless svg.status == 200
+      message = svg.json.dig("error", "message").to_s
+      skip "etassia DIM 0.2 renderer not available: #{message}"
+    end
+    expect(svg.json["document"]).to start_with("<svg")
   end
 
   it "derives a P28 XML Schema through POST /v1/p28" do

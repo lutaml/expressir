@@ -35,7 +35,13 @@ RSpec.describe Expressir::Interop::Expressg::Dim do
     expect(described_class.valid?(document)).to be(true)
     expect(document["dim"]).to eq("0.2")
     expect(document["graph"]["layoutOptions"]).to eq(
-      "elk.algorithm" => "layered", "elk.direction" => "DOWN",
+      "elk.algorithm" => "layered",
+      "elk.direction" => "RIGHT",
+      "elk.spacing.nodeNode" => "48",
+      "elk.layered.spacing.nodeNodeBetweenLayers" => "120",
+    )
+    expect(document["graph"]["edges"].first["layoutOptions"]).to eq(
+      "edge.routing" => "orthogonal",
     )
   end
 

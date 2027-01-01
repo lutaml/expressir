@@ -116,6 +116,11 @@ The EXPRESS-G mapping is:
 * relations carry line weight and style (`solid`/`dashed`/`thick`) and
   endpoint glyphs (`open-circle`, `open-arrow`), with role names,
   cardinalities and `(DER)`/`(INV)`/`(RT)` markers as positioned labels;
+  an ONEOF/AND branch marker (`1`/`&`) is emitted once per branch group,
+  on the first subtype edge of the group, as in Annex D;
+* the graph asks the layout engine for a layered left-to-right layout with
+  orthogonal edge routing (`edge.routing: orthogonal`) and generous node
+  and layer spacing; the emitter itself computes no positions;
 * document `title` and `description` become the SVG `<title>` and
   `<desc>` ("Complete entity level diagram of … (Page X of N)");
 * hotspot links from `[.svgmap]` lists become node `link` hrefs.

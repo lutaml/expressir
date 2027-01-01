@@ -328,6 +328,7 @@ module Expressir
         end
 
         def emit_subtype_edges
+          emitted_markers = {}
           entities(schema).each do |entity|
             Array(read(entity.subtype_of)).each_with_index do |reference, index|
               supertype_key = resolve_reference(reference, entity_only: true)
@@ -340,11 +341,15 @@ module Expressir
                 .dig(supertype_id.to_s.downcase, entity.id.to_s.downcase)
               labels = []
               if marker&.any?
-                labels << {
-                  "text" => marker.first,
-                  "placement" => "source",
-                  "side" => "above",
-                }
+                key = [supertype_id.to_s.downcase, marker.first]
+                unless emitted_markers[key]
+                  emitted_markers[key] = true
+                  labels << {
+                    "text" => marker.first,
+                    "placement" => "source",
+                    "side" => "above",
+                  }
+                end
               end
               add_edge(
                 id: "subtype-#{entity.id}-#{index}",

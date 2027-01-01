@@ -201,21 +201,21 @@ RSpec.describe Expressir::Interop::Expressg::EntityLevel do
   end
 
   it "draws subtype edges thick with the circle at the subtype end and " \
-     "ONEOF branch markers from the subtype constraint" do
+     "one ONEOF branch marker per branch group" do
     %w[subtype-female-0 subtype-male-0].each do |id|
       edge = edge_by_id(j1, id)
       expect(edge).to include(
         "sources" => ["entity-person"], "line" => "thick",
         "ends" => { "target" => "open-circle" }
       )
-      expect(edge_labels(edge)).to eq(["1"])
-      expect(edge["labels"].first).to include(
-        "placement" => "source", "side" => "above",
-      )
     end
-    expect(edge_by_id(j1, "subtype-female-0")["targets"]).to eq(
-      ["entity-female"],
+    marked = edge_by_id(j1, "subtype-female-0")
+    expect(edge_labels(marked)).to eq(["1"])
+    expect(marked["labels"].first).to include(
+      "placement" => "source", "side" => "above",
     )
+    expect(edge_labels(edge_by_id(j1, "subtype-male-0"))).to eq([])
+    expect(marked["targets"]).to eq(["entity-female"])
     expect(edge_by_id(j1, "subtype-male-0")["targets"]).to eq(
       ["entity-male"],
     )
@@ -274,8 +274,9 @@ RSpec.describe Expressir::Interop::Expressg::EntityLevel do
       edge = edge_by_id(document, id)
       expect(edge["sources"]).to eq(["entity-loop"])
       expect(edge["line"]).to eq("thick")
-      expect(edge_labels(edge)).to eq(["1"])
     end
+    expect(edge_labels(edge_by_id(document, "subtype-eloop-0"))).to eq(["1"])
+    expect(edge_labels(edge_by_id(document, "subtype-vloop-0"))).to eq([])
   end
 
   it "emits the relationship-sampler rules (scls-j2)" do
@@ -333,8 +334,9 @@ RSpec.describe Expressir::Interop::Expressg::EntityLevel do
       expect(edge["sources"]).to eq(["entity-sub2"])
       expect(edge["line"]).to eq("thick")
       expect(edge["ends"]).to eq("target" => "open-circle")
-      expect(edge_labels(edge)).to eq(["1"])
     end
+    expect(edge_labels(edge_by_id(document, "subtype-sub3-0"))).to eq(["1"])
+    expect(edge_labels(edge_by_id(document, "subtype-sub4-0"))).to eq([])
     %w[subtype-sub1-0 subtype-sub2-0 subtype-sub5-0].each do |id|
       expect(edge_labels(edge_by_id(document, id))).to eq([])
     end
@@ -427,13 +429,13 @@ RSpec.describe Expressir::Interop::Expressg::EntityLevel do
     expect(node_text(node_by_id(document, "entity-s"))).to eq(["*s"])
     expect(edge_labels(edge_by_id(document, "attr-a-x"))).to eq(["*x"])
 
-    %w[subtype-b-0 subtype-c-0].each do |id|
-      expect(edge_labels(edge_by_id(document, id))).to eq(["1"])
-    end
+    expect(edge_labels(edge_by_id(document, "subtype-b-0"))).to eq(["1"])
+    expect(edge_labels(edge_by_id(document, "subtype-c-0"))).to eq([])
     %w[subtype-b2-0 subtype-c2-0].each do |id|
-      expect(edge_labels(edge_by_id(document, id))).to eq(["&"])
       expect(edge_by_id(document, id)["sources"]).to eq(["entity-a2"])
     end
+    expect(edge_labels(edge_by_id(document, "subtype-b2-0"))).to eq(["&"])
+    expect(edge_labels(edge_by_id(document, "subtype-c2-0"))).to eq([])
 
     total = %w[
       sc-sc_gender-total-b sc-sc_gender-total-c

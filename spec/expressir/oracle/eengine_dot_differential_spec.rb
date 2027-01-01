@@ -132,7 +132,8 @@ RSpec.describe "eengine dot graph differential" do # rubocop:disable RSpec/Descr
       File.read(File.join(out_dir, "root_arm-interface.dot"))
     end
 
-    it "matches the live interface graph and its option variants" do
+    it "matches the live interface graph and its option variants",
+       oracle_operation: "eengine.dot.interface" do
       variants = {
         "root_arm-interface.dot" => [],
         "root_arm-interface-use.dot" => ["-iface", "use"],
@@ -150,7 +151,7 @@ RSpec.describe "eengine dot graph differential" do # rubocop:disable RSpec/Descr
       end
     end
 
-    it "matches the live path graphs" do
+    it "matches the live path graphs", oracle_operation: "eengine.dot.path" do
       requests = {
         "base-path.dot" => %w[base child],
         "child-path.dot" => %w[child base],
@@ -168,7 +169,8 @@ RSpec.describe "eengine dot graph differential" do # rubocop:disable RSpec/Descr
       end
     end
 
-    it "matches the live supertype graphs" do
+    it "matches the live supertype graphs",
+       oracle_operation: "eengine.dot.supertype" do
       expected = supertype_graphs
       %w[child base].each do |name|
         Dir.mktmpdir("eengine-oracle-") do |dir|

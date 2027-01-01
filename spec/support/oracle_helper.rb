@@ -45,6 +45,7 @@ module OracleHelper
     return executable_or_nil(explicit) unless explicit.nil? || explicit.empty?
 
     [
+      File.join(Expressir.root.to_s, "tmp", "oracle", "eep"),
       File.join(Dir.home, "bin", "eep"),
       on_path("eep"),
     ].compact.find { |path| File.executable?(path) }

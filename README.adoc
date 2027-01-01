@@ -1816,19 +1816,27 @@ as differential oracles where a binary is available:
 
 [source, sh]
 ----
-bundle exec rake oracle:fetch         # fetch the pinned eengine release into tmp/oracle
+bundle exec rake oracle:fetch         # fetch eengine 5.1.0 into tmp/oracle/eengine
+bundle exec rake oracle:fetch_eep     # fetch EEP V1.4.45 into tmp/oracle/eep
+bundle exec rake oracle:differential  # run live differentials + parity report
 EENGINE_BIN=/path/to/eengine EEP_BIN=/path/to/eep bundle exec rake oracle:differential
 ----
 
 The differential specs compare expressir's dot graphs, pretty output,
 cleanup_parens, compare/patch and population validation against
-eengine 5.1.0, and its edition gating, ISO 10303-28 XML export shape,
-pretty output, comment parsing and information surface against EEP
-V1.4.45. The committed golden outputs under `spec/fixtures/oracle/`
-are checked in CI without any binary; the live differential examples
-skip with a notice when the binary is absent. The recorded run and its
-classified divergences are documented in
-`docs/_guides/compat/oracle-verification.adoc`.
+eengine 5.1.0, and its edition gating, pretty output and comment
+parsing against EEP V1.4.45 (the recorded legacy EEP XML export, `-i`
+and `errors.em` surfaces remain documented but are excluded from the
+required live CI scope). The committed golden outputs under
+`spec/fixtures/oracle/` are checked in CI without any binary (the
+blocking fast gate); the live differential examples skip with a notice
+when the binary is absent. The scheduled/manual `oracle-differential`
+workflow runs the live differential over the shared fixtures and
+SRL/module corpus subsets and publishes a deterministic parity report
+(`oracle-parity-report.json` + `.md`). The workflow, recorded run,
+classified divergences and golden refresh instructions are documented
+in `docs/_guides/compat/oracle-verification.adoc` and
+`spec/fixtures/oracle/README.md`.
 
 == Lazy compiled-set access
 

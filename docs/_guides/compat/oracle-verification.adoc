@@ -21,39 +21,123 @@ is available:
   published. The recorded run used V1.4.45, the latest archived
   release.
 
-No CI job depends on either binary. The differential specs gate the
-live oracle examples on `EENGINE_BIN` / `EEP_BIN` and skip with a
-notice when the binary is absent; the fixture-level goldens under
-`spec/fixtures/oracle/` are checked in CI without any binary. The
-oracle fixture layout, capture commands, normalization rules and
-regeneration steps are documented in `spec/fixtures/oracle/README.md`.
+The fixture-level goldens under `spec/fixtures/oracle/` are checked in
+CI without any binary (the blocking fast gate); the differential specs
+gate the live oracle examples on `EENGINE_BIN` / `EEP_BIN` and skip
+with a notice when the binary is absent. A scheduled/manual workflow
+(`.github/workflows/oracle-differential.yml`, issue #1096) fetches the
+pinned public binaries and runs the live differential over the shared
+fixtures and corpus subsets, publishing a deterministic parity report.
+The oracle fixture layout, capture commands, normalization rules and
+refresh steps are documented in `spec/fixtures/oracle/README.md`.
 
 == Running locally
 
 [source,shell]
 ----
-# eengine: EENGINE_BIN, then tmp/oracle/eengine (rake oracle:fetch),
-# then ~/bin/eengine, then eengine on PATH
-bundle exec rake oracle:fetch
-EENGINE_BIN=/path/to/eengine bundle exec rake oracle:differential
+# fetch the pinned oracles into tmp/oracle
+bundle exec rake oracle:fetch       # eengine 5.1.0 -> tmp/oracle/eengine
+bundle exec rake oracle:fetch_eep   # EEP V1.4.45 -> tmp/oracle/eep
+                                    # (Rosetta wrapper on Apple Silicon)
 
-# EEP: point EEP_BIN at the binary (or a wrapper script)
-EEP_BIN=/path/to/eep bundle exec rake oracle:differential
+# run the differential + write the parity report
+bundle exec rake oracle:differential
+# report: tmp/oracle/report/oracle-parity-report.{json,md}
 
-# both at once
+# explicit binaries override the tmp/oracle cache
 EENGINE_BIN=/path/to/eengine EEP_BIN=/path/to/eep \
   bundle exec rake oracle:differential
 ----
 
-The task runs the three specs below; their always-on examples also run
-in the default suite:
+Binary resolution order: `EENGINE_BIN`, then `tmp/oracle/eengine`, then
+`~/bin/eengine`, then `eengine` on PATH; for EEP `EEP_BIN`, then
+`tmp/oracle/eep`, then `~/bin/eep`, then `eep` on PATH. The versions,
+release tags, asset names and SHA-256 digests are pinned in
+`lib/expressir/oracle/pins.rb` (the committed goldens were captured
+with these versions).
+
+`rake oracle:differential` runs the shared oracle specs and the corpus
+subset specs, and writes the parity report to `ORACLE_REPORT_DIR`
+(default `tmp/oracle/report/`). By default the non-required legacy EEP
+live examples are excluded (`--tag ~eep_legacy`); set
+`ORACLE_INCLUDE_LEGACY=1` to run them too. Corpus subset examples run
+when an `iso-10303` / STEPmod checkout exists at `STEPMOD_ROOT`
+(default `~/src/mn/iso-10303`); `SHTOLO_CORPUS_LIMIT` bounds the
+module subset (`modules.lst`, default 10) and `ORACLE_SRL_LIMIT` the
+SRL resource subset (`resources.lst`, default 5). Corpus examples skip
+with a notice when the checkout is absent.
+
+Besides the three shared-fixture specs below, the differential runs:
+
+* `spec/expressir/oracle/corpus_differential_spec.rb` — SRL resource
+  subset pretty round-trip against `eengine --pretty -mode resource`
+* `spec/expressir/express/shtolo_corpus_differential_spec.rb` — module
+  subset SHTOLO longform against eengine `--concat_schema` /
+  `--concat_compare`
+* `spec/expressir/express/shtolo_eengine_oracle_differential_spec.rb` —
+  `description_assignment` module longform differential
+
+The shared-fixture specs:
 
 * `spec/expressir/oracle/eengine_dot_differential_spec.rb`
 * `spec/expressir/oracle/eengine_differential_spec.rb`
 * `spec/expressir/oracle/eep_differential_spec.rb`
 
-TIP: EEP's released macOS binaries are x86-64. On Apple Silicon, run
-them through Rosetta by pointing `EEP_BIN` at a wrapper:
+== CI workflow
+
+`.github/workflows/oracle-differential.yml` runs daily
+(`30 4 * * *` UTC) and on `workflow_dispatch` with inputs
+`corpus_limit`, `srl_limit` and `include_legacy_eep`.
+
+`goldens`::
+The binary-less fast gate. Runs the oracle specs with `EENGINE_BIN` /
+`EEP_BIN` forced absent so only the committed-golden checks execute.
+This job is blocking (the live job depends on it); the same
+binary-less checks also run in the default CI suite.
+
+`live`::
+Fetches the pinned eengine 5.1.0 and EEP V1.4.45 binaries, cached by
+the pins file hash, then runs `rake oracle:differential`. The job is
+not a required pull-request check (the workflow has no `pull_request`
+trigger): drift marks the scheduled run failed and is itemized in the
+parity report. It checks out `metanorma/iso-10303` sparse
+`schemas/modules` + `schemas/resources` with
+`secrets.EXPRESSIR_CI_PAT_TOKEN`, exposes `data -> schemas` for
+eengine's STEPmod resolution and sets `STEPMOD_ROOT` / `STEPMOD` /
+`STEPMOD_DIR`. If the private corpus checkout is unavailable the
+corpus subset examples skip and the report lists them under skipped
+operations with a clear reason. The `oracle-parity-report` artifact
+carries `oracle-parity-report.json` and `oracle-parity-report.md`; the
+Markdown is also appended to the job summary.
+
+== Deterministic parity report
+
+`rake oracle:differential` and the CI live job write
+`oracle-parity-report.json` and `oracle-parity-report.md` to
+`ORACLE_REPORT_DIR` (default `tmp/oracle/report/`).
+`Expressir::Oracle::Report` combines the RSpec example results
+(attached through `oracle_operation` metadata) with the operation
+catalog and the classified divergences:
+
+* `summary` — drift flag, covered / passed / failed / skipped /
+  excluded operation counts, oracle example counts and golden check
+  counts.
+* `covered_operations` — required operations that ran (passed or
+  failed), each with its examples and related divergence ids.
+* `skipped_operations` — excluded-scope operations and runtime-skipped
+  required operations, with reasons (machine paths normalized to
+  `<path>`).
+* `classified_divergences` — the recorded classification and
+  resolution entries.
+
+The report has fixed key order, sorted operation/divergence lists, and
+no timestamps or machine paths, so identical runs report identical
+bytes. New drift sets `summary.drift_detected` to `true` and lists the
+failed operations.
+
+TIP: EEP's released macOS binaries are x86-64. On Apple Silicon,
+`rake oracle:fetch_eep` writes the Rosetta wrapper automatically; to
+point `EEP_BIN` at your own wrapper:
 
 [source,shell]
 ----
@@ -71,67 +155,89 @@ was audited from the released binary (`-h`) and the
 
 == Coverage
 
-[cols="1,1,2,2",options="header"]
+[cols="1,1,2,2,1",options="header"]
 |===
-| Oracle | Operation | Oracle invocation | Expressir counterpart
+| Oracle | Operation | Oracle invocation | Expressir counterpart | Live CI scope
 
 | eengine | interface graph
 | `--dot -graph interface` (`-iface`, `-depth`, `-prune`)
 | `Expressir::Express::InterfaceDot`
+| required
 
 | eengine | path graph
 | `--dot -graph path -entity ...`
 | `Expressir::Express::PathDot`
+| required
 
 | eengine | supertype graph
 | `--dot -graph supertype -entity ...`
 | `Expressir::Express::SupertypeDot`
+| required
 
 | eengine | pretty
 | `--pretty -mode arm_longform`
 | `Expressir::Express::PrettyFormatter`
+| required
 
 | eengine | cleanup parens
 | `--cleanup_parens`
 | `Expressir::Express::CleanupParens`
+| required
 
 | eengine | compare
 | `--compare -trial_schema ... -reference_schema ...`
 | `Expressir::Express::SchemaCompare`
+| required
 
 | eengine | patch
 | `--patch -patch_schema ...`
 | `Expressir::Express::PatchSchema`
+| required
 
 | eengine | population validation
 | `--validate -schema ... -population ...`
 | `Expressir::P21::Validator`
+| required
 
 | EEP | edition gating
 | `-2`, `-t`, `-o`
 | `Expressir::Express::Dialect` + `Checker`
+| required
 
 | EEP | pretty
 | `-f`
 | `Expressir::Express::PrettyFormatter`
+| required
 
 | EEP | ISO 10303-28 XML
 | `-x`
 | expressir model inventory / `P28`
+| excluded (legacy XML surface)
 
 | EEP | comment parsing
-| `-c -f`, `-c -x`
+| `-c -f`; `-c -x`
 | remark preservation
+| required for `-c -f`; `-c -x` excluded with legacy XML
 
 | EEP | information
 | `-i`
 | (no expressir counterpart)
+| excluded (non-required surface)
 
 | EEP | reference errors
 | exit 1 + `errors.em`
 | `Checker` `check_unresolved_ref`
+| excluded (non-required `errors.em` compatibility)
 
 |===
+
+The live CI scope excludes the non-required legacy EEP surfaces —
+legacy XML export (`-x`, including `-c -x`), `-i` information messages
+and `errors.em` diagnostic compatibility. Their goldens and recorded
+behaviour remain checked by the binary-less golden gate and documented
+below; the corresponding live examples carry the `eep_legacy` tag and
+do not run in the scheduled workflow unless `ORACLE_INCLUDE_LEGACY=1`
+is set locally.
 
 == Recorded run (2027-01-01)
 
@@ -273,3 +379,26 @@ EEP exits 1 with
 `REFERENCE ERROR: at line 3 "NOSUCHTYPE" not found`; expressir's
 Checker flags the same schema with `check_unresolved_ref` (error;
 `valid?` false).
+
+NOTE: The recorded run audits all of the operations above, including
+the EEP legacy surfaces (XML export, `-i`, `errors.em`) that the
+scheduled live CI scope excludes by policy. Their goldens remain
+checked by the binary-less gate.
+
+== Refreshing goldens
+
+1. Update `lib/expressir/oracle/pins.rb` if the oracle version changes
+   (version, release tag, asset names, SHA-256 digests), then fetch:
+   `bundle exec rake oracle:fetch` and `bundle exec rake oracle:fetch_eep`.
+2. Run `bundle exec rake oracle:differential` and inspect
+   `tmp/oracle/report/oracle-parity-report.md` for drift and
+   classified divergences.
+3. Re-capture the affected outputs with the commands in
+   `spec/fixtures/oracle/README.md`, update the goldens and the
+   `golden/manifest.json` version/capture fields, and re-run the
+   binary-less gate:
+   `bundle exec rspec spec/expressir/oracle/ --tag '~eep_legacy'`.
+4. Re-run `bundle exec rake oracle:differential` (with
+   `ORACLE_INCLUDE_LEGACY=1` when refreshing the EEP legacy goldens);
+   both the live differential and the binary-less gate must pass with
+   no unexplained drift.

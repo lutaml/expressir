@@ -232,8 +232,8 @@ RSpec.describe "EEP oracle differential" do # rubocop:disable RSpec/DescribeClas
   describe "live EEP binary" do
     before do
       unless OracleHelper.eep_bin
-        skip "EEP oracle not present (set EEP_BIN; binary-only releases at " \
-             "https://github.com/expresslang/eep-releases)"
+        skip "EEP oracle not present (set EEP_BIN, run rake oracle:fetch_eep; " \
+             "binary-only releases at https://github.com/expresslang/eep-releases)"
       end
     end
 
@@ -252,7 +252,8 @@ RSpec.describe "EEP oracle differential" do # rubocop:disable RSpec/DescribeClas
       }
     end
 
-    it "reproduces the edition acceptance matrix for every dialect fixture" do
+    it "reproduces the edition acceptance matrix for every dialect fixture",
+       oracle_operation: "eep.edition_gating" do
       matrix = JSON.parse(golden("dialect-matrix.json"))
       edition_flags = %w[-2 -t -o]
       Dir.mktmpdir("eep-oracle-") do |dir|
@@ -286,7 +287,8 @@ RSpec.describe "EEP oracle differential" do # rubocop:disable RSpec/DescribeClas
       end
     end
 
-    it "reproduces the golden pretty export across the edition flags" do
+    it "reproduces the golden pretty export across the edition flags",
+       oracle_operation: "eep.pretty" do
       Dir.mktmpdir("eep-oracle-") do |dir|
         %w[-2 -t -o].each do |flag|
           result = run_eep(dir, "pretty#{flag}", [flag, "-f"], "simple.exp")
@@ -299,7 +301,8 @@ RSpec.describe "EEP oracle differential" do # rubocop:disable RSpec/DescribeClas
       end
     end
 
-    it "reproduces the golden XML export and its inventory" do
+    it "reproduces the golden XML export and its inventory",
+       :eep_legacy, oracle_operation: "eep.legacy_xml" do
       Dir.mktmpdir("eep-oracle-") do |dir|
         result = run_eep(dir, "xml", ["-2", "-x"], "simple.exp")
         expect(result[:status].success?).to be(true), result[:stdout]
@@ -313,7 +316,8 @@ RSpec.describe "EEP oracle differential" do # rubocop:disable RSpec/DescribeClas
       end
     end
 
-    it "reproduces the golden comment parsing with and without -c" do
+    it "reproduces the golden comment parsing for the pretty export",
+       oracle_operation: "eep.comments" do
       Dir.mktmpdir("eep-oracle-") do |dir|
         with_comments = run_eep(dir, "comments-c-f", ["-2", "-c", "-f"], "comments.exp")
         expect(with_comments[:status].success?).to be(true), with_comments[:stdout]
@@ -322,16 +326,24 @@ RSpec.describe "EEP oracle differential" do # rubocop:disable RSpec/DescribeClas
         expect(pretty).not_to include("a trailing comment")
 
         without = run_eep(dir, "comments-f", ["-2", "-f"], "comments.exp")
+        expect(without[:status].success?).to be(true), without[:stdout]
         expect(File.read(File.join(without[:dir], "Model.exp")))
           .to eq(golden("comments-pretty-without-c.exp"))
+      end
+    end
 
+    it "reproduces the golden comment XML export",
+       :eep_legacy, oracle_operation: "eep.legacy_xml" do
+      Dir.mktmpdir("eep-oracle-") do |dir|
         xml = run_eep(dir, "comments-c-x", ["-2", "-c", "-x"], "comments.exp")
+        expect(xml[:status].success?).to be(true), xml[:stdout]
         expect(File.read(File.join(xml[:dir], "Model.xml")))
           .to eq(golden("comments.xml"))
       end
     end
 
-    it "emits the recorded information lines only with -i" do
+    it "emits the recorded information lines only with -i",
+       :eep_legacy, oracle_operation: "eep.information" do
       manifest = JSON.parse(golden("manifest.json"))
       Dir.mktmpdir("eep-oracle-") do |dir|
         quiet = run_eep(dir, "quiet", "-2", "simple.exp")
@@ -347,7 +359,8 @@ RSpec.describe "EEP oracle differential" do # rubocop:disable RSpec/DescribeClas
       end
     end
 
-    it "emits the recorded reference error for the unresolved type fixture" do
+    it "emits the recorded reference error for the unresolved type fixture",
+       :eep_legacy, oracle_operation: "eep.reference_errors" do
       manifest = JSON.parse(golden("manifest.json"))
       Dir.mktmpdir("eep-oracle-") do |dir|
         run_dir = File.join(dir, "ref")

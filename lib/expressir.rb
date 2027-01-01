@@ -86,6 +86,7 @@ module Expressir
   autoload :Changes, "#{__dir__}/expressir/changes"
   autoload :Eval, "#{__dir__}/expressir/eval"
   autoload :Conformance, "#{__dir__}/expressir/conformance"
+  autoload :Oracle, "#{__dir__}/expressir/oracle"
   autoload :Package, "#{__dir__}/expressir/package"
   autoload :Manifest, "#{__dir__}/expressir/manifest"
   autoload :Profiles, "#{__dir__}/expressir/profiles"

@@ -1,4 +1,4 @@
-# Oracle differential fixtures (issues #1067)
+# Oracle differential fixtures (issues #1067, #1096)
 
 Fixture-level expectations for the differential verification suites
 against the two legacy reference EXPRESS tools:
@@ -22,6 +22,17 @@ available the same specs run the live binary and compare expressir
 with it directly; when the binary is absent the live examples skip with
 a notice (`rake oracle:differential`).
 
+The pinned oracle versions, release tags, asset names and SHA-256
+digests live in `lib/expressir/oracle/pins.rb`; the scheduled
+`oracle-differential` workflow and `rake oracle:fetch` /
+`rake oracle:fetch_eep` read them. `rake oracle:differential` runs the
+shared fixtures plus the corpus subset specs and writes the
+deterministic parity report (`tmp/oracle/report/` by default; see
+`docs/_guides/compat/oracle-verification.adoc`). The non-required EEP
+legacy live examples (legacy XML export, `-i`, `errors.em`) are tagged
+`:eep_legacy` and excluded by default; set `ORACLE_INCLUDE_LEGACY=1`
+to run them.
+
 ## Layout
 
 ```
@@ -35,6 +46,28 @@ eep/
 
 `eengine/golden/manifest.json` and `eep/golden/manifest.json` record the
 exact oracle versions, platform, flags and normalization rules.
+
+## Corpus subsets
+
+When a STEPmod/`iso-10303` checkout is available (`STEPMOD_ROOT`,
+default `~/src/mn/iso-10303`), the live differential also runs bounded
+corpus subsets:
+
+- **module subset** — the first `SHTOLO_CORPUS_LIMIT` entries of
+  `spec/fixtures/eeng/modules.lst` (default 10) through
+  `spec/expressir/express/shtolo_corpus_differential_spec.rb`
+  (`eengine --concat_schema` / `--concat_compare`), plus the
+  `description_assignment` module through
+  `spec/expressir/express/shtolo_eengine_oracle_differential_spec.rb`.
+- **SRL resource subset** — the first `ORACLE_SRL_LIMIT` entries of
+  `spec/fixtures/eeng/resources.lst` (default 5) through
+  `spec/expressir/oracle/corpus_differential_spec.rb`
+  (`eengine --pretty -mode resource`, structural fingerprint
+  round-trip).
+
+The corpus examples skip with a notice when the checkout or the
+matching binary is absent; the parity report lists them under skipped
+operations with the reason.
 
 ## eengine capture
 
@@ -72,15 +105,37 @@ Normalization applied before committing goldens:
 
 ## Regenerating
 
-Re-run the commands above with the new oracle binary and update the
-goldens and the `manifest.json` version/capture fields. The always-on
-specs fail as soon as expressir's output drifts from the updated
-goldens; the live specs compare expressir directly with the running
-binary. The generator-free capture scripts used for the 2027-01-01 run
-are summarized by the commands above.
+Fetch the pinned oracles first:
 
-EEP on Apple Silicon: the released macOS binaries are x86-64; run them
-through Rosetta and point `EEP_BIN` at a small wrapper script:
+```sh
+bundle exec rake oracle:fetch       # eengine 5.1.0 -> tmp/oracle/eengine
+bundle exec rake oracle:fetch_eep   # EEP V1.4.45 -> tmp/oracle/eep
+```
+
+The capture commands above were run with `-out-dir <dir>` against
+`schemas/`. To refresh a golden:
+
+1. Run the affected command with the pinned binary and normalize the
+   output using the rules above.
+2. Replace the golden file and update the `version`, `platform_captured`
+   and `capture_date` fields in the matching `golden/manifest.json`
+   (and the fixture notes when inputs change).
+3. Check the binary-less gate:
+   `bundle exec rspec spec/expressir/oracle/ --tag '~eep_legacy'`.
+4. Run `bundle exec rake oracle:differential` and inspect the parity
+   report at `tmp/oracle/report/oracle-parity-report.{json,md}`; add or
+   update a classified divergence when the new oracle behaviour differs
+   from expressir. Set `ORACLE_INCLUDE_LEGACY=1` when refreshing the
+   EEP legacy goldens (`-x`, `-i`, `errors.em`).
+
+The always-on specs fail as soon as expressir's output drifts from the
+updated goldens; the live specs compare expressir directly with the
+running binary.
+
+EEP on Apple Silicon: `rake oracle:fetch_eep` downloads the x86-64
+`eep-macos-12-x64` asset into `tmp/oracle/eep-x64` and writes a
+`tmp/oracle/eep` wrapper that runs it through Rosetta. A manual
+wrapper works the same way:
 
 ```sh
 #!/bin/sh

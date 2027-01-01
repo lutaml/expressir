@@ -30,8 +30,8 @@ below is computed from the implementation at generation time.
 | Part 21 baked parse trees | 6
 | Part 28 fixtures | 8
 | Interop gates | 7
-| Interop implemented | 3
-| Interop partial | 4
+| Interop implemented | 4
+| Interop partial | 3
 | LSP capabilities | 27
 |===
 
@@ -255,7 +255,7 @@ Fixtures `spec/fixtures/p28`: 8 files — `configured_demo.config.xml`, `configu
 |===
 | Gate | Format | Status | Round-trip gate | Residuals
 | `json-schema` | JSON Schema 2020-12 | implemented | Part 21 population JSON interchange validated against the exported schema (Annex H round trip) plus a resource-slice export sweep | —
-| `owl` | OWL 2 / RDF Turtle | partial | Entity classes, supertype subClassOf, defined types, attributes, SELECT union classes and enumeration individuals | WHERE/UNIQUE rules, subtype constraints, derived/inverse attributes and aggregate bounds are not exported (documented scope)
+| `owl` | OWL 2 / RDF Turtle | implemented | Entity classes, supertype subClassOf, defined types, attributes, SELECT union classes and enumeration individuals, plus SUPERTYPE OF / SUBTYPE_CONSTRAINT class axioms, DERIVED/INVERSE property characteristics, WHERE/UNIQUE and global Rule nodes (owl:hasKey for UNIQUE) and aggregate bound annotations; Turtle parsed and structurally validated by the deterministic OwlGate over construct fixtures, the SRL shape_aspect_definition_schema fixture and the gated corpus sweep | —
 | `xsd` | XML Schema (XSD) | implemented | Clause 7 default-binding XSD validating emitted clause 9 uos end-to-end, plus the Expressir::Express::Xsd writer | —
 | `express-g` | EXPRESS-G Annex D (DIM 0.2 + etassia SVG) | partial | Entity-, schema- and page-level DIM 0.2 emitters (Annex D formation vocabulary, hotspot links, page plan) validating against dim-0.2.schema.json; SVG is rendered by etassia from DIM 0.2 (gated on a DIM 0.2 etassia engine) | SVG rendering requires etassia with DIM 0.2 support (etassia/etassia#597, etassia/etassia-rs#117); SVG specs skip with a notice on engines that predate it Documented emitter losses: SUPERTYPE OF expressions, WHERE rules and UNIQUE constraints are not drawn; page contents follow the __expressg remark plan or automatic pagination
 | `xmi` | UML 2.5.1 / XMI 2.5.1 | partial | UML classes, generalizations, properties, enumerations, select data types and defined types | Documented scope limits: WHERE/UNIQUE rules, derived expressions, subtype constraints, GENERIC, functions/rules/procedures and cross-schema references
@@ -264,7 +264,7 @@ Fixtures `spec/fixtures/p28`: 8 files — `configured_demo.config.xml`, `configu
 |===
 
 * `json-schema` evidence: `lib/expressir/interop/json_schema.rb`, `spec/expressir/interop/json_schema_spec.rb`, `docs/_guides/interop/json-schema.adoc`
-* `owl` evidence: `lib/expressir/interop/owl.rb`, `spec/expressir/interop/owl_spec.rb`, `docs/_guides/interop/owl-rdf.adoc`
+* `owl` evidence: `lib/expressir/interop/owl.rb`, `spec/expressir/interop/owl_spec.rb`, `spec/expressir/commands/export_owl_spec.rb`, `spec/support/owl_gate.rb`, `spec/fixtures/interop/owl/constructs.exp`, `spec/fixtures/interop/owl/shape_aspect_definition_schema.exp`, `docs/_guides/interop/owl-rdf.adoc`
 * `xsd` evidence: `lib/expressir/express/xsd.rb`, `lib/expressir/p28/xsd.rb`, `spec/expressir/commands/xsd_spec.rb`, `spec/expressir/p28/xsd_spec.rb`, `docs/_pages/p28.adoc`
 * `express-g` evidence: `lib/expressir/express/expressg_exporter.rb`, `lib/expressir/interop/expressg.rb`, `lib/expressir/interop/expressg/renderer.rb`, `lib/expressir/interop/expressg/remark_plan.rb`, `lib/expressir/interop/expressg_svg.rb`, `spec/expressir/interop/expressg/entity_level_spec.rb`, `spec/expressir/interop/expressg/schema_level_spec.rb`, `spec/expressir/interop/expressg/pages_spec.rb`, `spec/expressir/interop/expressg/page_plan_spec.rb`, `spec/expressir/interop/expressg/renderer_spec.rb`, `spec/expressir/interop/expressg/remark_plan_spec.rb`, `spec/expressir/commands/export_expressg_spec.rb`, `docs/_guides/interop/express-g-svg.adoc`
 * `xmi` evidence: `lib/expressir/interop/uml_xmi.rb`, `spec/expressir/interop/uml_xmi_spec.rb`, `spec/expressir/commands/export_uml_xmi_spec.rb`, `docs/_guides/interop/uml-xmi.adoc`

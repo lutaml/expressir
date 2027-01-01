@@ -1,0 +1,91 @@
+SCHEMA owl_constructs;
+
+TYPE measure = REAL;
+END_TYPE;
+
+TYPE colour = ENUMERATION OF (red, green);
+WHERE
+  WR1 : TRUE;
+END_TYPE;
+
+TYPE bounded_list = LIST [1:3] OF UNIQUE INTEGER;
+END_TYPE;
+
+TYPE thing_select = SELECT (thing_base, reference_link);
+END_TYPE;
+
+ENTITY thing_base ABSTRACT SUPERTYPE OF (ONEOF(thing_child, thing_leaf) ANDOR thing_extra);
+  name : STRING;
+  code : INTEGER;
+  sizes : ARRAY [2:4] OF OPTIONAL UNIQUE REAL;
+  tags : LIST [0:?] OF UNIQUE STRING;
+  bag_values : BAG [1:2] OF INTEGER;
+  set_values : OPTIONAL SET [0:5] OF colour;
+  bounded : bounded_list;
+  chosen : OPTIONAL thing_select;
+INVERSE
+  owned_children : SET [0:?] OF thing_child FOR parent_ref;
+UNIQUE
+  UR1 : code, name;
+WHERE
+  WR1 : code > 0;
+  WR2 : SIZEOF(tags) <= 10;
+END_ENTITY;
+
+ENTITY thing_child SUBTYPE OF (thing_base);
+  parent_ref : thing_base;
+END_ENTITY;
+
+ENTITY thing_leaf SUBTYPE OF (thing_base);
+END_ENTITY;
+
+ENTITY thing_extra SUBTYPE OF (thing_base);
+END_ENTITY;
+
+ENTITY reference_link;
+  target : thing_base;
+END_ENTITY;
+
+ENTITY special_leaf SUBTYPE OF (thing_base);
+INVERSE
+  links : SET [0:?] OF reference_link FOR target;
+END_ENTITY;
+
+ENTITY owner;
+  base_ref : thing_base;
+  child_ref : thing_child;
+DERIVE
+  label : STRING := base_ref.name;
+  children : SET [0:?] OF thing_child := [];
+END_ENTITY;
+
+ENTITY partitioned;
+  key : STRING;
+END_ENTITY;
+
+ENTITY partitioned_a SUBTYPE OF (partitioned);
+END_ENTITY;
+
+ENTITY partitioned_b SUBTYPE OF (partitioned);
+END_ENTITY;
+
+SUBTYPE_CONSTRAINT sc_thing FOR thing_base;
+  ABSTRACT SUPERTYPE;
+  TOTAL_OVER (thing_child, thing_leaf, thing_extra);
+  ONEOF (thing_child, thing_leaf);
+END_SUBTYPE_CONSTRAINT;
+
+SUBTYPE_CONSTRAINT sc_thing_nested FOR thing_base;
+  (thing_child ANDOR thing_leaf) AND thing_extra;
+END_SUBTYPE_CONSTRAINT;
+
+SUBTYPE_CONSTRAINT sc_partitioned FOR partitioned;
+  ONEOF (partitioned_a, partitioned_b);
+END_SUBTYPE_CONSTRAINT;
+
+RULE global_check FOR (thing_base, owner);
+WHERE
+  WR1 : SIZEOF(thing_base) >= 0;
+END_RULE;
+
+END_SCHEMA;

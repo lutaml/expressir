@@ -41,10 +41,17 @@ exists) — every decision is documented in the output module's docs.
   attributes as object/datatype properties with domain and range,
   SELECT as an `owl:unionOf` equivalent class, ENUMERATION items as
   individuals, primitive defined types as `rdfs:Datatype` with XSD
-  equivalences; aggregates range over `rdf:List`. WHERE/UNIQUE bodies,
-  cardinalities and aggregate bounds are documented scope limits. CLI:
-  `expressir export-owl`. Decisions and the ifcOWL lineage citations:
-  `docs/_guides/interop/owl-rdf.adoc`.
+  equivalences; aggregates range over `rdf:List`. SUPERTYPE OF and
+  SUBTYPE_CONSTRAINT expressions map to OWL 2 class axioms
+  (`owl:disjointUnionOf` / union, intersection and complement
+  expressions), DERIVED/INVERSE attributes carry markers and property
+  characteristics (`owl:FunctionalProperty`, `owl:inverseOf` /
+  inverse property expressions, `owl:InverseFunctionalProperty`),
+  WHERE/UNIQUE and global Rule nodes are deterministic `express:`
+  annotation links (`owl:hasKey` for UNIQUE), and aggregate bounds are
+  `express:` annotations (see #1089). WHERE rule bodies remain a
+  documented expressivity limit. CLI: `expressir export-owl`. Decisions
+  and the ifcOWL lineage citations: `docs/_guides/interop/owl-rdf.adoc`.
 - Part 3 (UML/XMI): `Expressir::Interop::UmlXmi` renders XMI 2.5.1
   (UML 2.5.1 namespace) — entities as `uml:Class` (ABSTRACT →
   `isAbstract`), `SUBTYPE OF` as `uml:Generalization`, explicit

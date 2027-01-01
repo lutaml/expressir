@@ -29,7 +29,9 @@ The mapping follows the published EXPRESS-to-OWL work:
   Construction_ 57, 2015, 188-201.
 
 The last reference is the source of our scope decision on WHERE rules:
-this exporter does not translate rule bodies (see below).
+arbitrary EXPRESS rule bodies are not translated into OWL 2 class axioms
+(see "Expressivity limits" below). They are carried as deterministic
+annotation links instead of being dropped.
 
 == Mapping decisions
 
@@ -37,16 +39,20 @@ Entities::
 Each entity becomes an `owl:Class` with one `rdfs:subClassOf` per
 `SUBTYPE OF` parent. Abstract entities carry an `rdfs:comment
 "EXPRESS ABSTRACT SUPERTYPE"`; they are not made equivalent to their
-subtype union.
+subtype union. An entity `SUPERTYPE OF` expression adds the OWL 2 class
+axioms described under "Supertype expressions and subtype constraints"
+and an `express:supertypeExpression` literal with the formatted EXPRESS
+expression.
 
 Explicit attributes::
 Each explicit attribute becomes a property with `rdfs:domain` on its
 entity and `rdfs:range` from the attribute type. Entity, select and
 enumeration ranges are object properties; primitive ranges are
-datatype properties. `OPTIONAL` is recorded as an `rdfs:comment`
-rather than an OWL cardinality restriction, because cardinalities
-belong to the entity class and would multiply restrictions per
-attribute.
+datatype properties. `OPTIONAL` is recorded as an `rdfs:comment
+"OPTIONAL"` rather than an OWL cardinality restriction, because
+cardinalities belong to the entity class and would multiply restrictions
+per attribute. Aggregate attributes also carry the aggregate
+annotations described under "Aggregate bounds".
 
 Primitive types::
 `INTEGER` → `xsd:integer`; `REAL`/`NUMBER` → `xsd:double`; `STRING` →
@@ -58,6 +64,11 @@ emitted as `rdfs:Datatype` with `owl:equivalentClass` to the XSD type.
 Aggregates::
 `LIST`, `ARRAY`, `SET` and `BAG` attributes are object properties with
 range `rdf:List`; element type and ordering live in the RDF collection.
+The declared aggregate metadata is recorded with the `express:`
+annotation properties listed under "Aggregate bounds", both on the
+property and on a defined type whose underlying type is an aggregate
+(so `TYPE edges = LIST [1:3] OF INTEGER;` carries the bounds on
+`ex:edges` and on every attribute typed `edges`).
 
 SELECT::
 A named select becomes an `owl:Class` with an `owl:equivalentClass`
@@ -68,11 +79,179 @@ Enumerations::
 An enumeration becomes an `owl:Class`; each item becomes an
 `owl:NamedIndividual` of that class. `BASED_ON` chains are folded.
 
-Not exported::
-`WHERE` and `UNIQUE` rule bodies, subtype constraint expressions,
-derived and inverse attributes, and aggregate bounds. Rule translation
-is a research problem in its own right (see Terkaj & Sojic); consumers
-that need rule semantics should consume the EXPRESS model directly.
+Supertype expressions and subtype constraints::
+Both an entity `SUPERTYPE OF ( ... )` expression and a
+`SUBTYPE_CONSTRAINT ... FOR entity; ... END_SUBTYPE_CONSTRAINT;`
+declaration are translated to OWL 2 class axioms:
+
+* a top-level `ONEOF(a, b, ...)` with two or more entity-name operands
+  becomes `ex:E owl:disjointUnionOf ( ex:a ex:b ... )` (exact disjoint
+  partition; operands are the declared subtypes);
+* a single-operand `ONEOF(a)` collapses to `rdfs:subClassOf ex:a`;
+* `ANDOR` becomes an `owl:unionOf` class expression;
+* `AND` becomes an `owl:intersectionOf` class expression;
+* a nested or complex `ONEOF` becomes an OWL 2 exact-one class
+  expression: the union of the operands intersected with the
+  complement of the union of all pairwise operand intersections
+  (`owl:unionOf`, `owl:intersectionOf`, `owl:complementOf`);
+* `TOTAL_OVER (a, b, ...)` becomes `rdfs:subClassOf` with the
+  `owl:unionOf` of the listed entities;
+* `ABSTRACT SUPERTYPE` has no OWL 2 class axiom (OWL 2 cannot declare a
+  class abstract). The entity carries `rdfs:comment "EXPRESS ABSTRACT
+  SUPERTYPE"` and the constraint node carries
+  `express:abstract "true"^^xsd:boolean`.
+
+Each `SUBTYPE_CONSTRAINT` also becomes an `express:SubtypeConstraint`
+named-individual node linked from the constrained entity (or from the
+ontology when the entity does not resolve in the schema) with
+`express:ruleId`, `express:appliesTo`, `express:totalOver`,
+`express:expression` and `express:source`.
+
+DERIVED attributes::
+A `DERIVED` attribute becomes a property with `rdfs:domain`,
+`rdfs:range`, the marker `rdfs:comment "EXPRESS DERIVED"` and the
+formatted derivation expression as `express:expression`. A
+single-valued (non-aggregate) derived attribute is declared
+`owl:FunctionalProperty`; an aggregate derived attribute is not (it is
+multi-valued in EXPRESS) and carries the aggregate annotations instead.
+
+INVERSE attributes::
+An `INVERSE` attribute becomes a property with `rdfs:domain` on the
+declaring entity, `rdfs:range` on the element type of its declared
+`SET`/`BAG` type (not `rdf:List`: the inverse property denotes the
+reference relation itself), the marker `rdfs:comment "EXPRESS INVERSE"`
+and `express:forAttribute "<FOR attribute id>"`. Its characteristic
+axioms:
+
+* when the `FOR` attribute resolves to a single-valued explicit
+  attribute of this schema and the forward property's domain/range
+  mirror the inverse exactly, the property carries
+  `owl:inverseOf ex:<FOR attribute>`;
+* when the `FOR` attribute resolves and is single-valued but the
+  forward range is a supertype of the inverse's domain (or the inverse
+  range a supertype of the forward domain), the property carries
+  `rdfs:subPropertyOf [ owl:inverseOf ex:<FOR attribute> ]` — the
+  sound, restricted inverse that OWL 2 can state;
+* when the `FOR` attribute is unresolved (for example a foreign schema
+  attribute) or is itself aggregate, no `owl:inverseOf` /
+  `rdfs:subPropertyOf` axiom is emitted; the `express:forAttribute`
+  annotation keeps the link;
+* the forward attribute referenced by a single-valued `FOR` gains
+  `owl:FunctionalProperty`;
+* an inverse linked to a single-valued forward attribute gains
+  `owl:InverseFunctionalProperty`; a non-aggregate (single-valued)
+  inverse attribute gains `owl:FunctionalProperty`.
+
+WHERE and UNIQUE rules::
+Entity and type `WHERE` rules become deterministic
+`express:WhereRule` named-individual nodes linked from the owning class
+with `express:whereRule`, carrying `express:ruleId`,
+`express:expression` (the formatted expression) and `express:source`
+(the formatted rule declaration). Schema-level `RULE ... FOR (...);`
+declarations become `express:Rule` nodes linked from the ontology with
+`express:rule`, with `express:appliesTo` and their `express:WhereRule`
+children.
+
+A `UNIQUE` rule becomes an `express:UniqueRule` node linked from the
+entity with `express:uniqueRule`, carrying `express:ruleId`,
+`express:attribute` (one triple per listed attribute),
+`express:expression` and `express:source`. The rule also emits the
+OWL 2 `owl:hasKey ( ex:a ex:b ... )` axiom on the entity class, which
+is OWL 2's native uniqueness construct. Keys that name an inherited or
+foreign attribute not declared in this schema remain in `owl:hasKey`
+and are named by `express:attribute`; OWL 2 defines `hasKey` over
+named individuals, which is the documented limit of the axiom.
+
+Aggregate bounds::
+Aggregate metadata is encoded with `express:` annotation properties on
+the property (explicit, derived and inverse) and on an aggregate
+defined-type class:
+
+* `express:aggregateKind` — `"ARRAY"`, `"LIST"`, `"SET"` or `"BAG"`;
+* `express:lowerBound` / `express:upperBound` — a canonical decimal
+  integer typed `xsd:nonNegativeInteger`; the literal `"?"` for an
+  unbounded upper bound; or the formatted EXPRESS expression for a
+  non-literal bound;
+* `express:unique` — `xsd:boolean`; `true` for `SET`, `false` for
+  `BAG`, and the declared `UNIQUE` flag for `ARRAY`/`LIST`;
+* `express:optional` — `xsd:boolean` on explicit aggregate attributes,
+  reflecting the attribute's `OPTIONAL`;
+* `express:elementOptional` — `xsd:boolean` on `ARRAY` attributes,
+  reflecting `OF OPTIONAL`.
+
+OWL 2 cannot count the members of an RDF list, so aggregate length and
+uniqueness are annotations rather than OWL cardinality axioms; the SHACL
+companion export (`Interop::Shacl`) carries `sh:minCount`/`sh:maxCount`
+for count validation. `OPTIONAL` scalar attributes keep the existing
+`rdfs:comment "OPTIONAL"` marker for output stability.
+
+Attribute IRIs and collisions::
+EXPRESS attribute names are entity-scoped. Explicit attributes keep the
+flat `ex:<attribute id>` property IRI (matching the SHACL `sh:path`
+convention). A derived or inverse attribute whose identifier is also
+declared by another attribute in the schema gets the entity-qualified
+IRI `ex:<entity id>_<attribute id>` (with a numeric suffix if that is
+still taken), so two declarations never merge into one property subject.
+Schemas without new constructs and without colliding attribute names
+render byte-identically to the pre-scope exporter; the `express:` prefix
+is emitted only when a vocabulary term is used.
+
+== The `express:` vocabulary
+
+The EXPRESS-specific annotation properties and rule-node classes live at
+`https://expressir.org/owl/express#` (prefix `express:`). The prefix is
+emitted only when one of these terms is used.
+
+Annotation properties: `express:whereRule`, `express:uniqueRule`,
+`express:subtypeConstraint`, `express:rule`, `express:appliesTo`,
+`express:attribute`, `express:totalOver`, `express:ruleId`,
+`express:expression`, `express:source`, `express:abstract`,
+`express:supertypeExpression`, `express:forAttribute`,
+`express:aggregateKind`, `express:lowerBound`, `express:upperBound`,
+`express:unique`, `express:optional`, `express:elementOptional`.
+
+Classes for rule nodes: `express:WhereRule`, `express:UniqueRule`,
+`express:SubtypeConstraint`, `express:Rule`.
+
+== Expressivity limits
+
+* WHERE rule bodies are not translated to OWL 2 axioms: arbitrary
+  EXPRESS expressions include arithmetic, aggregate queries, `SIZEOF`,
+  `TYPEOF`, functions and quantification that OWL 2 DL cannot express.
+  They are carried deterministically as `express:WhereRule` nodes with
+  the formatted expression and source, linked from their owner. Rule
+  translation remains a research problem in its own right (Terkaj &
+  Sojic); consumers that need rule semantics can consume the EXPRESS
+  model directly.
+* EXPRESS `UNKNOWN` has no XSD counterpart and maps to
+  `xsd:boolean`, as before.
+* `ABSTRACT SUPERTYPE` is an annotation: OWL 2 has no abstract-class
+  axiom.
+* Aggregate length and uniqueness are annotations; count validation is
+  provided by the SHACL companion shapes.
+* A restricted inverse (forward range supertype, foreign or aggregate
+  `FOR` attribute) is a `rdfs:subPropertyOf` inverse expression or an
+  `express:forAttribute` annotation, never an over-strong global
+  `owl:inverseOf`.
+* `owl:hasKey` covers named individuals per OWL 2, while EXPRESS UNIQUE
+  ranges over all instances; foreign/inherited key attributes are named
+  by `express:attribute`.
+
+== Verification
+
+The exporter specs (spec/expressir/interop/owl_spec.rb) parse every
+emitted document with the spec-local Turtle reader and run the
+deterministic `Expressir::OwlGate` structural gate: fixed prefixes, one
+ontology header, closed `express:` vocabulary, well-formed property
+axioms/characteristics, valid `owl:hasKey`/`owl:inverseOf`/inverse
+property expressions, resolved rule-node links and no orphan rule
+nodes. Coverage includes isolated construct schemas, the committed
+fixtures `spec/fixtures/interop/owl/constructs.exp` and the SRL schema
+`spec/fixtures/interop/owl/shape_aspect_definition_schema.exp`
+(rules, subtype constraints, derived/inverse attributes and aggregate
+bounds), with byte-identical output required across the Ruby grammar,
+native grammar and core parse lanes. Under `EXPRESSIR_CONFORMANCE`, the
+stepmod resource slice is exported and gated schema by schema.
 
 == Programmatic use
 

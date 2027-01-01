@@ -1,0 +1,402 @@
+{
+  "dim": "0.2",
+  "notation": "express-g",
+  "title": "Complete entity level diagram of etr (Page 1 of 1)",
+  "description": "EXPRESS-G entity level diagram of schema etr",
+  "graph": {
+    "id": "schema-etr",
+    "layoutOptions": {
+      "elk.algorithm": "layered",
+      "elk.direction": "DOWN"
+    },
+    "children": [
+      {
+        "id": "entity-super",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "super",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-sub_1",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "sub_1",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-sub_2",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "sub_2",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-an_ent",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "an_ent",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-from_ent",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "from_ent",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-to_ent",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "to_ent",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "type-choice",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "stroke": "dashed",
+        "bars": "left",
+        "content": [
+          {
+            "kind": "label",
+            "text": "choice",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "type-name",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "stroke": "dashed",
+        "content": [
+          {
+            "kind": "label",
+            "text": "name",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "type-strings",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "stroke": "dashed",
+        "content": [
+          {
+            "kind": "label",
+            "text": "strings",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "simple-INTEGER",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "bars": "right",
+        "content": [
+          {
+            "kind": "label",
+            "text": "INTEGER",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "simple-REAL",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "bars": "right",
+        "content": [
+          {
+            "kind": "label",
+            "text": "REAL",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "simple-STRING",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "bars": "right",
+        "content": [
+          {
+            "kind": "label",
+            "text": "STRING",
+            "role": "title"
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "subtype-sub_1-0",
+        "sources": [
+          "entity-super"
+        ],
+        "targets": [
+          "entity-sub_1"
+        ],
+        "style": "generalization",
+        "line": "thick",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "subtype-sub_2-0",
+        "sources": [
+          "entity-super"
+        ],
+        "targets": [
+          "entity-sub_2"
+        ],
+        "style": "generalization",
+        "line": "thick",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "attr-sub_1-attr",
+        "sources": [
+          "entity-sub_1"
+        ],
+        "targets": [
+          "entity-from_ent"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "attr",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-sub_2-pick",
+        "sources": [
+          "entity-sub_2"
+        ],
+        "targets": [
+          "type-choice"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "pick",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-an_ent-int",
+        "sources": [
+          "entity-an_ent"
+        ],
+        "targets": [
+          "simple-INTEGER"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "int",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-from_ent-description",
+        "sources": [
+          "entity-from_ent"
+        ],
+        "targets": [
+          "entity-to_ent"
+        ],
+        "style": "association",
+        "line": "dashed",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "description",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-from_ent-values",
+        "sources": [
+          "entity-from_ent"
+        ],
+        "targets": [
+          "simple-REAL"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "values *A[1:3]",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-to_ent-text",
+        "sources": [
+          "entity-to_ent"
+        ],
+        "targets": [
+          "type-strings"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "text",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "select-choice-an_ent",
+        "sources": [
+          "type-choice"
+        ],
+        "targets": [
+          "entity-an_ent"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "select-choice-name",
+        "sources": [
+          "type-choice"
+        ],
+        "targets": [
+          "type-name"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "type-name-repr",
+        "sources": [
+          "type-name"
+        ],
+        "targets": [
+          "simple-STRING"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "type-strings-repr",
+        "sources": [
+          "type-strings"
+        ],
+        "targets": [
+          "simple-STRING"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "L[1:?]",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      }
+    ]
+  }
+}

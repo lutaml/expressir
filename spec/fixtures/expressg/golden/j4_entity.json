@@ -1,0 +1,211 @@
+{
+  "dim": "0.2",
+  "notation": "express-g",
+  "title": "Complete entity level diagram of redecl (Page 1 of 1)",
+  "description": "EXPRESS-G entity level diagram of schema redecl",
+  "graph": {
+    "id": "schema-redecl",
+    "layoutOptions": {
+      "elk.algorithm": "layered",
+      "elk.direction": "DOWN"
+    },
+    "children": [
+      {
+        "id": "entity-sup_a",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "sup_a",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-sub_a",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "sub_a",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-sup_b",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "sup_b",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-sub_b",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "sub_b",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "simple-NUMBER",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "bars": "right",
+        "content": [
+          {
+            "kind": "label",
+            "text": "NUMBER",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "simple-REAL",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "bars": "right",
+        "content": [
+          {
+            "kind": "label",
+            "text": "REAL",
+            "role": "title"
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "subtype-sub_a-0",
+        "sources": [
+          "entity-sup_a"
+        ],
+        "targets": [
+          "entity-sub_a"
+        ],
+        "style": "generalization",
+        "line": "thick",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "subtype-sub_b-0",
+        "sources": [
+          "entity-sup_b"
+        ],
+        "targets": [
+          "entity-sub_b"
+        ],
+        "style": "generalization",
+        "line": "thick",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "attr-sup_a-attr",
+        "sources": [
+          "entity-sup_a"
+        ],
+        "targets": [
+          "entity-sup_b"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "attr",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-sub_a-attr",
+        "sources": [
+          "entity-sub_a"
+        ],
+        "targets": [
+          "entity-sub_b"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "(RT) attr",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-sup_b-num",
+        "sources": [
+          "entity-sup_b"
+        ],
+        "targets": [
+          "simple-NUMBER"
+        ],
+        "style": "association",
+        "line": "dashed",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "num",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-sub_b-num",
+        "sources": [
+          "entity-sub_b"
+        ],
+        "targets": [
+          "simple-REAL"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "(RT) num",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      }
+    ]
+  }
+}

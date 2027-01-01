@@ -1,0 +1,44 @@
+SCHEMA managed_model_sample;
+
+TYPE label = STRING;
+END_TYPE;
+
+TYPE identifier = STRING;
+END_TYPE;
+
+ENTITY representation_item;
+  name : label;
+DERIVE
+  display_name : label := name;
+END_ENTITY;
+
+ENTITY representation;
+  representation_id : identifier;
+  items : SET [1:?] OF representation_item;
+END_ENTITY;
+
+ENTITY product;
+  product_id : identifier;
+  name : OPTIONAL label;
+END_ENTITY;
+
+ENTITY product_definition;
+  definition_id : identifier;
+  described_product : product;
+  shape : OPTIONAL representation;
+INVERSE
+  related_definitions : SET [0:?] OF product_definition_relationship FOR related;
+END_ENTITY;
+
+ENTITY product_definition_relationship;
+  relationship_id : identifier;
+  relating : product_definition;
+  related : product_definition;
+  relation_type : OPTIONAL label;
+END_ENTITY;
+
+ENTITY product_definition_with_associated_documents SUBTYPE OF (product_definition);
+  documents : SET [0:?] OF label;
+END_ENTITY;
+
+END_SCHEMA;

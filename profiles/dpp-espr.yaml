@@ -1,0 +1,114 @@
+id: dpp-espr
+title: EU Digital Product Passport (ESPR) profile
+summary: >-
+  EXPRESS schema and Part 21 exchange-structure profile for EU Digital
+  Product Passport work under Regulation (EU) 2024/1781 (ESPR) and the
+  battery passport of Regulation (EU) 2023/1542 (mandatory from
+  2027-02-18), with the ISO 10303-242 (AP242) liaison path.
+dialect: "10303-11:2004"
+standards:
+  - id: ESPR-2024-1781
+    title: Regulation (EU) 2024/1781 establishing a framework for the setting of ecodesign requirements for sustainable products
+    reference: "Regulation (EU) 2024/1781"
+    status: in-force
+  - id: BATTERY-2023-1542
+    title: Regulation (EU) 2023/1542 concerning batteries and waste batteries
+    reference: "Regulation (EU) 2023/1542, Article 77 (battery passport)"
+    status: in-force
+    milestone: "2027-02-18 battery passport mandatory"
+  - id: ISO-10303-242-2025
+    title: ISO 10303-242:2025 Managed model based 3D engineering (AP242)
+    reference: "ISO 10303-242:2025 (Edition 4)"
+    status: liaison
+  - id: ISO-10303-11-2004
+    title: ISO 10303-11:2004 Description methods - The EXPRESS language reference manual
+    reference: "ISO 10303-11:2004"
+    status: normative
+  - id: ISO-10303-21
+    title: ISO 10303-21 Implementation methods - Clear text encoding of the exchange structure
+    reference: "ISO 10303-21"
+    status: normative
+  - id: ISO-10303-28-2007
+    title: ISO 10303-28:2007 XML representations of EXPRESS schemas and data, using XML schemas
+    reference: "ISO 10303-28:2007"
+    status: normative
+  - id: W3C-SHACL-1.0
+    title: W3C Shapes Constraint Language (SHACL) 1.0
+    reference: "W3C Recommendation, 20 July 2017"
+    status: semantic-layer
+  - id: W3C-JSON-LD-1.1
+    title: W3C JSON-LD 1.1
+    reference: "W3C Recommendation, 16 July 2020"
+    status: semantic-layer
+roadmap:
+  - id: battery-passport-2027
+    title: Battery passport mandatory under Regulation (EU) 2023/1542
+    status: "milestone 2027-02-18"
+  - id: espr-delegated-acts
+    title: ESPR product-group delegated acts and DPP data-carrier rules
+    status: watch
+  - id: step-dpp-liaison
+    title: ISO 10303-242 (STEP) to DPP data-model liaison
+    status: watch
+checks:
+  - id: iso-10303-11-semantic
+    kind: checker
+    description: ISO 10303-11 semantic rules via Expressir::Express::Checker
+  - id: iso-10303-11-dialect
+    kind: dialect
+    dialect: "10303-11:2004"
+    description: Edition gating - 2004-only constructs and Annex K deprecated syntax
+  - id: p21-conformance
+    kind: p21
+    description: Part 21 structural, semantic and typing validation of populations against the schema
+  - id: p28-xsd-uos
+    kind: p28
+    description: ISO 10303-28 XSD derivation and uos XML round-trip
+  - id: interop-exports
+    kind: exports
+    formats:
+      - json_schema
+      - owl
+      - shacl
+      - jsonld_context
+      - p28_xsd
+    description: Deterministic JSON Schema, OWL, SHACL, JSON-LD context and P28 XSD exports
+  - id: validation-receipt
+    kind: receipt
+    description: Deterministic clause-cited validation receipt (no timestamp)
+  - id: expected-artifacts
+    kind: artifacts
+    description: All declared profile artifacts are produced
+artifacts:
+  - format: json_schema
+    filename: "{schema}.schema.json"
+    media_type: application/schema+json
+  - format: owl
+    filename: "{schema}.owl.ttl"
+    media_type: text/turtle
+  - format: shacl
+    filename: "{schema}.shacl.ttl"
+    media_type: text/turtle
+  - format: jsonld_context
+    filename: "{schema}.jsonld.context.json"
+    media_type: application/ld+json
+  - format: p28_xsd
+    filename: "{schema}.p28.xsd"
+    media_type: application/xml
+  - format: validation_receipt
+    filename: validation-receipt.json
+    media_type: application/json
+boundaries:
+  - Not a regulatory certification or conformity assessment; the profile checks EXPRESS, Part 21 and ISO 10303-28 artifacts and does not interpret ESPR or battery-passport delegated acts.
+  - No geometry or 3D-model validation; geometry is outside the scope of the EXPRESS/Part 21 structure checks.
+  - DPP registry submission formats, EU DPP service interfaces and data-carrier encoding are not validated; no network access is performed.
+  - SHACL and JSON-LD exports are structural translations of the schema; WHERE and UNIQUE rules are not translated.
+  - Battery-passport dates and delegated-act requirements are external legal facts recorded for context, not enforced.
+corpus:
+  env: EXPRESSIR_DPP_CORPUS
+  description: Optional local directory of ESPR/DPP schemas and Part 21 populations (searched recursively)
+fixtures:
+  schemas:
+    - spec/fixtures/profiles/dpp_espr/battery_passport.exp
+  populations:
+    - spec/fixtures/profiles/dpp_espr/battery_passport.p21

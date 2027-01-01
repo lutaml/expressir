@@ -9,10 +9,11 @@ has_children: true
 == Purpose
 
 Expressir can render an EXPRESS schema into JSON Schema, OWL/RDF,
-UML/XMI and an EXPRESS-G SVG diagram. No ISO mapping exists for these
-renderings: they are contributions of the Expressir project, and the
-decisions behind them are documented in the child guides so consumers
-can rely on stable semantics.
+SHACL 1.0 shapes, JSON-LD context, UML/XMI and an EXPRESS-G SVG
+diagram. No ISO mapping exists for these renderings: they are
+contributions of the Expressir project, and the decisions behind them
+are documented in the child guides so consumers can rely on stable
+semantics.
 
 == Commands
 
@@ -20,10 +21,13 @@ can rely on stable semantics.
 ----
 expressir export-json-schema path/to/schema.exp -o schema.json
 expressir export-owl path/to/schema.exp -o schema.ttl
+expressir export-shacl path/to/schema.exp -o schema.shacl.ttl
+expressir export-shacl --format context path/to/schema.exp -o schema.context.jsonld
 expressir export-uml-xmi path/to/schema.exp -o schema.xmi
 expressir export-expressg-svg path/to/schema.exp -o schema.svg
 ----
 
 The Ruby API is available as `Expressir::Interop::JsonSchema`,
-`Expressir::Interop::Owl`, `Expressir::Interop::UmlXmi` and
+`Expressir::Interop::Owl`, `Expressir::Interop::Shacl`,
+`Expressir::Interop::JsonLd`, `Expressir::Interop::UmlXmi` and
 `Expressir::Interop::ExpressgSvg`.

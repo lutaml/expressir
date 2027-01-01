@@ -1,0 +1,38 @@
+SCHEMA ifc_sample;
+
+TYPE ifc_label = STRING;
+END_TYPE;
+
+TYPE ifc_identifier = STRING;
+END_TYPE;
+
+TYPE ifc_wall_type_enum = ENUMERATION OF (
+  standard,
+  shear,
+  retaining);
+END_TYPE;
+
+ENTITY ifc_root ABSTRACT SUPERTYPE;
+  global_id : ifc_identifier;
+END_ENTITY;
+
+ENTITY ifc_object_definition ABSTRACT SUPERTYPE SUBTYPE OF (ifc_root);
+  name : OPTIONAL ifc_label;
+END_ENTITY;
+
+ENTITY ifc_product ABSTRACT SUPERTYPE SUBTYPE OF (ifc_object_definition);
+  product_id : OPTIONAL ifc_identifier;
+END_ENTITY;
+
+ENTITY ifc_element SUBTYPE OF (ifc_product);
+  tag : OPTIONAL ifc_label;
+END_ENTITY;
+
+ENTITY ifc_wall SUBTYPE OF (ifc_element);
+  height : REAL;
+  width : OPTIONAL REAL;
+  is_external : BOOLEAN;
+  wall_type : ifc_wall_type_enum;
+END_ENTITY;
+
+END_SCHEMA;

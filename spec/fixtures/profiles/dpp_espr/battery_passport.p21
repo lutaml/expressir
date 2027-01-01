@@ -1,0 +1,13 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('Battery passport profile sample'),'2;1');
+FILE_NAME('battery_passport.p21','2027-01-01T00:00:00',('Expressir'),(''),'','','');
+FILE_SCHEMA(('BATTERY_PASSPORT'));
+ENDSEC;
+DATA;
+#1=OPERATOR('OP-001','DE');
+#2=CELL('CELL-001',5.0,22.5);
+#3=CELL('CELL-002',5.0,$);
+#4=BATTERY_PASSPORT('BP-2027-0001','2027-01-01',.lithium_ion.,62.5,#1,(#2,#3));
+ENDSEC;
+END-ISO-10303-21;

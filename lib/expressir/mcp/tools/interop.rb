@@ -3,16 +3,18 @@
 module Expressir
   module Mcp
     module Tools
-      # `interop`: render a schema to JSON Schema, OWL/Turtle, XSD,
-      # EXPRESS-G SVG or UML/XMI.
+      # `interop`: render a schema to JSON Schema, OWL/Turtle, SHACL,
+      # JSON-LD context, XSD, EXPRESS-G SVG or UML/XMI.
       class Interop < Tool
-        FORMATS = %w[json_schema owl xsd expressg xmi].freeze
+        FORMATS = %w[json_schema owl shacl jsonld xsd expressg xmi].freeze
 
         define(
           name: "interop",
           description: "Render the first EXPRESS schema of an input to another " \
                        "notation: json_schema (JSON Schema 2020-12 object), owl " \
-                       "(OWL 2 / Turtle, optional base_iri), xsd (XML Schema " \
+                       "(OWL 2 / Turtle, optional base_iri), shacl (W3C SHACL 1.0 " \
+                       "shapes graph Turtle, optional base_iri), jsonld (JSON-LD " \
+                       "@context object, optional base_iri), xsd (XML Schema " \
                        "text), expressg (EXPRESS-G SVG text) or xmi (UML 2.5.1 " \
                        "/ XMI 2.5.1 text).",
           schema: {
@@ -60,6 +62,10 @@ module Expressir
             Expressir::Interop::JsonSchema.new(schema).export
           when "owl"
             Expressir::Interop::Owl.export(schema, base_iri: base_iri)
+          when "shacl"
+            Expressir::Interop::Shacl.export(schema, base_iri: base_iri)
+          when "jsonld"
+            Expressir::Interop::JsonLd.new(schema, base_iri: base_iri).document
           when "xsd"
             Expressir::Express::Xsd.format(schema)
           when "expressg"

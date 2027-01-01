@@ -18,6 +18,7 @@ The guides are organized by topic area:
 * *Manifests* - Managing schema collections with manifests
 * *Changes* - Tracking and managing schema changes
 * *Liquid* - Template integration and documentation generation
+* *Profiles* - Vertical profile checks (DPP/ESPR, AP242, IFC/IDS)
 * *Deployment* - Production deployment patterns
 
 == Guide Categories
@@ -104,6 +105,17 @@ Generate documentation using Liquid templates.
 
 ---
 
+=== link:../profiles/[Vertical Profiles]
+
+Check EXPRESS schemas and Part 21 populations against the 2027 vertical
+profiles (DPP/ESPR, AP242, IFC/IDS).
+
+*Available profiles:*
+
+* link:../profiles/index.html[Vertical Profiles] - Profile manifests, `expressir profile check`, artifacts, honest boundaries and the 2027 roadmap/watch list
+
+---
+
 === link:../deployment/[Deployment Guides]
 
 Deploy Expressir in production environments.
@@ -137,6 +149,7 @@ Each guide follows a structured format:
 * Manage schema collections → See link:../manifests/[Manifest Guides]
 * Track changes → Check link:../changes/[Changes Guides]
 * Generate docs → See link:../liquid/[Liquid Guides]
+* Check a vertical profile (DPP/ESPR, AP242, IFC) → See link:../profiles/[Vertical Profiles]
 * Deploy to production → Review link:../deployment/[Deployment Guides]
 
 === Quick Reference

@@ -3,7 +3,7 @@
   "name": "io.github.expressir/expressir",
   "title": "Expressir",
   "description": "Deterministic EXPRESS (ISO 10303-11) and STEP (ISO 10303-21/28) engine tools for agents.",
-  "version": "2.5.53",
+  "version": "2.5.54",
   "websiteUrl": "https://www.expressir.org",
   "repository": {
     "url": "https://github.com/expressir/expressir",
@@ -15,7 +15,7 @@
       "registryType": "rubygems",
       "registryBaseUrl": "https://rubygems.org",
       "identifier": "expressir",
-      "version": "2.5.53",
+      "version": "2.5.54",
       "transport": {
         "type": "stdio"
       }

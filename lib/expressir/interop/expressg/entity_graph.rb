@@ -188,15 +188,15 @@ module Expressir
           key = "entity:#{entity.id.to_s.downcase}"
           name = entity.id.to_s
           name = "*#{name}" if @entity_rule_ids.include?(name.downcase)
-          flags = []
-          flags << "(AE)" if read(entity.abstract_entity)
-          flags << "(ABS)" if read(entity.abstract) && !read(entity.abstract_entity)
-          text = flags.empty? ? name : "#{flags.join(' ')} #{name}"
+          content = []
+          content << Dim.label("(AE)", "title") if read(entity.abstract_entity)
+          content << Dim.label("(ABS)", "title") if read(entity.abstract) && !read(entity.abstract_entity)
+          content << Dim.label(name, "title")
           record = NodeRecord.new(
             key: key,
             kind: :entity,
             id: "entity-#{entity.id}",
-            content: [Dim.label(text, "title")],
+            content: content,
             shape: "rect",
             metadata: { entity: entity, definition_id: entity.id.to_s },
           )

@@ -424,8 +424,8 @@ RSpec.describe Expressir::Interop::Expressg::EntityLevel do
       "line" => "thick", "ends" => { "target" => "open-circle" }
     )
 
-    expect(node_text(node_by_id(document, "entity-a"))).to eq(["(ABS) a"])
-    expect(node_text(node_by_id(document, "entity-ae"))).to eq(["(AE) ae"])
+    expect(node_text(node_by_id(document, "entity-a"))).to eq(["(ABS)", "a"])
+    expect(node_text(node_by_id(document, "entity-ae"))).to eq(["(AE)", "ae"])
     expect(node_text(node_by_id(document, "entity-s"))).to eq(["*s"])
     expect(edge_labels(edge_by_id(document, "attr-a-x"))).to eq(["*x"])
 

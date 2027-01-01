@@ -102,6 +102,9 @@ Client configuration for the HTTP transport (start the server first):
 | `concat_schema` | Concatenate the interface closure of a root schema file. |
 | `flatten_schema` | Flatten an input to an ISO 10303-11:1994 longform schema (SHTOLO). |
 | `slice_schema` | Extract the minimal declaration closure (slice) of a root schema as short-form EXPRESS with a dependency manifest; `metadata: "dim"` adds a DIM 0.2 schema-level document. |
+| `migrate` | Migrate an EXPRESS schema between ISO 10303-11:1994 and :2004 editions, returning the text and clause-cited diagnostics. |
+| `decompose_schema` | Split a longform schema into modular short-form schemas with USE FROM / REFERENCE FROM interfaces. |
+| `check_equivalence` | Semantic equivalence between a short-form closure and its longform, with clause-cited differences. |
 | `lsp_symbols` | Document symbols in LSP DocumentSymbol shape. |
 | `lsp_inventory` | Declarations and resolved references of a document. |
 | `lsp_rename_edits` | Rename edits for a declaration and its references. |

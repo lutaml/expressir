@@ -128,11 +128,12 @@ expressir mcp --http                 # http://127.0.0.1:8081/mcp
 expressir mcp --http --port 9000 --token-env EXPRESSIR_MCP_TOKEN
 ```
 
-The server exposes 22 tools (`parse_schema`, `check`, `format`,
+The server exposes 25 tools (`parse_schema`, `check`, `format`,
 `validate_population`, `validate_population_semantic`, `type_population`,
 `xref`, `compare`, `patch`, `interop`, `evaluate`, `p28`, `remarks`,
 `session`, `schema_inventory`, `coverage`, `concat_schema`, `flatten_schema`,
-`slice_schema`, `lsp_symbols`, `lsp_inventory`, `lsp_rename_edits`). Tool failures return
+`slice_schema`, `migrate`, `decompose_schema`, `check_equivalence`, `lsp_symbols`,
+`lsp_inventory`, `lsp_rename_edits`). Tool failures return
 `isError: true`; malformed requests return JSON-RPC errors. Registry metadata
 ships in `server.json`. See [references/mcp.md](references/mcp.md).
 

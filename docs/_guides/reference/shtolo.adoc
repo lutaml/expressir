@@ -34,3 +34,95 @@ annex wins; eeng output is a comparison input, not the contract.
 `Expressir::Express::SchemaCompare`/`SchemaPatch` provide the
 declaration-level diff used to verify that a generated longform has
 exactly the expected structural deltas.
+
+== Bidirectional conversion
+
+`Expressir::Express::Decomposer` implements the reverse direction
+(expressir#1087): it splits one long-form schema into modular
+short-form schemas linked with `USE FROM` / `REFERENCE FROM`
+interfaces.
+
+* Entities are imported with `USE FROM` (they remain subtypeable and
+  the G.1.6 dependent-instantiability rule is not re-triggered);
+  types, constants, functions and procedures use `REFERENCE FROM`.
+* Without a plan, SHTOLO's G.NM.1 clash munging
+  (`<schema>_dot_<name>`) is recovered: munged declarations are
+  grouped under the schema named by their prefix (casing from the
+  G.1.10 provenance remark) and un-munged. A local-name collision is
+  resolved with an interface item alias and references in that schema
+  are rewritten to it.
+* An explicit plan (`{ "schema_id" => ["declaration", ...] }`, or
+  `{ "schemas" => {...}, "root" => ..., "unmunge" => ... }`) assigns
+  long-form declarations to target schemas; unlisted declarations stay
+  in the root schema. A `SUBTYPE_CONSTRAINT` follows its entity and a
+  plan that separates them is rejected.
+* Remarks, constants, type/entity/rule/function boundaries and
+  declaration order travel with the declarations; schema-level
+  remarks, header, version and provenance stay on the root schema.
+* Qualified string literals (`'SCHEMA.ENTITY'`) are rewritten to the
+  target schema and un-munged local name so re-flattening restores the
+  longform qualification.
+
+The CLI surface is `expressir decompose PATH` (see the README and
+`docs/_guides/cli/decompose-equivalence.adoc`); the MCP tool is
+`decompose_schema`.
+
+== Short/long-form equivalence
+
+`Expressir::Express::Equivalence` compares a short-form repository with
+its flattened long-form schema (expressir#1087) without calling the
+flattener: it independently resolves interfaces and aliases, applies
+G.NM.1 munging, models the G.1.9 prune pass and the G.2 rewrites
+(`extenders: :all`/`:none`, subtype-constraint elimination,
+`GENERIC_ENTITY` → `GENERIC`, `RENAMED` → `DERIVE`, the G.1.6
+dependent-instantiability pair, `--typeof` TYPEOF remarks) and
+compares declaration sets, inheritance, attributes, types, rules,
+functions, constants and declaration remarks independent of ordering
+and formatting.
+
+Differences are `Equivalence::Difference` values carrying a `kind`
+(e.g. `:missing_declaration`, `:inheritance_difference`,
+`:attribute_difference`, `:rule_difference`, `:remarks_difference`,
+`:typeof_remark_difference`, `:unresolved_interface`), a
+declaration-qualified `path`, the ISO 10303-11 `clause` context and
+`expected`/`actual` values. Remarks compare by text at their owning
+node: tagged remark ids/grouping and remark-block indentation are
+formatting.
+
+The CLI surface is `expressir equivalent SHORT [LONGFORM]` (exit 0
+when equivalent, 1 when differences are reported); the MCP tool is
+`check_equivalence`.
+
+== eengine option parity and the round-trip corpus gate
+
+`spec/expressir/express/shtolo_option_parity_spec.rb` pins the
+eengine option semantics against the committed eengine fixtures and
+goldens, without requiring the oracle binary:
+
+* longform naming: eengine `--flat` names the longform after the root
+  schema (`SCHEMA must be the same as the longform schema`); `Shtolo`
+  defaults to the root id (`expressir flatten` keeps its historical
+  `<root>_lf` default and takes `--longform_name`).
+* `--extenders none` matches the eengine `--flat` default shape (an
+  empty `EXTENSIBLE GENERIC_ENTITY SELECT` stays empty);
+  `--extenders all` folds the closure entities/extenders per G.2.3 /
+  G.2.4. The eengine MIM concatenated fixture exercises an extensible
+  select chain.
+* `--typeof`: eengine records `-typeof option set to 'no'` per entity
+  when off; `Shtolo` emits one `TYPEOF => (...)` remark per entity
+  when on (`Equivalence` with `typeof: true` validates the full
+  schema-qualified supertype + select closure).
+* compare-concatenated: the concatenated short-form artifact from
+  eengine's `--concat_schema` fixture expands to the same section body
+  and compares equivalent to the eengine `--flat` golden.
+
+`spec/expressir/express/roundtrip_corpus_spec.rb` (opt-in:
+`SHTOLO_ROUNDTRIP_CORPUS=1`, corpus at `STEPMOD_ROOT`) runs short ->
+long -> short over bounded SRL module and resource sets: the longform
+and decomposed shortforms must re-parse cleanly, the short-form
+repository must compare equivalent to its longform, the decomposed
+shortform must compare equivalent to the original longform, and the
+re-flattened longform must compare equivalent again. The gate runs the
+Ruby Annex G stages (`Shtolo(..., native: false)`); the native core
+select-folding divergence on multi-level / `GENERIC_ENTITY` chains is
+an expressir-rs follow-up.

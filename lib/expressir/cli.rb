@@ -140,6 +140,53 @@ module Expressir
       Expressir::Commands::Slice.new(options).run(path)
     end
 
+    desc "decompose PATH",
+         "Decompose a long-form EXPRESS schema into modular short-form schemas (USE FROM / REFERENCE FROM)"
+    method_option :output, type: :string,
+                           aliases: "-o",
+                           desc: "Write the multi-schema document to PATH (defaults to stdout)"
+    method_option :output_dir, type: :string,
+                               desc: "Write one <schema>.exp file per decomposed schema into DIR"
+    method_option :plan, type: :string,
+                         desc: "YAML/JSON decomposition plan mapping schema ids to longform declaration names"
+    method_option :root_name, type: :string,
+                              desc: "Root schema id (default: the longform schema id or plan root)"
+    method_option :unmunge, type: :boolean,
+                            desc: "Restore <schema>_dot_<name> declarations to their original names"
+    method_option :schema, type: :string,
+                           desc: "Longform schema id to decompose when PATH declares several"
+    def decompose(path, _thor_options = nil)
+      Expressir::Commands::Decompose.new(options).run(path)
+    end
+
+    desc "equivalent SHORT [LONGFORM]",
+         "Check semantic equivalence between a short-form closure and its longform schema"
+    method_option :extenders, type: :string, default: "all",
+                              desc: "Extensible type handling the longform was flattened with: all|none"
+    method_option :prune, type: :boolean, default: true,
+                          desc: "Whether the G.1.9 prune pass was applied (--no-prune disables)"
+    method_option :typeof, type: :boolean, default: false,
+                           desc: "Validate TYPEOF remarks on the longform entities"
+    method_option :ignore_remarks, type: :boolean, default: false,
+                                   desc: "Skip declaration remark comparison"
+    method_option :format, type: :string, default: "text",
+                           desc: "Report format: text or json"
+    method_option :output, type: :string, aliases: "-o",
+                           desc: "Write the report to PATH (defaults to stdout)"
+    method_option :longform_name, type: :string,
+                                  desc: "Longform SCHEMA id when LONGFORM is generated (default: <root>_lf)"
+    method_option :engine, type: :string, default: "auto",
+                           desc: "Flatten engine when LONGFORM is generated: auto, ruby or native"
+    method_option :manifest, type: :string,
+                             desc: "ELF schema manifest YAML defining where schemas live"
+    method_option :stepmod, type: :string,
+                            desc: "STEPmod checkout root — explicit opt-in to directory-convention resolution"
+    method_option :schema, type: :string,
+                           desc: "Short-form root schema id to compare (default: the schema declared in SHORT)"
+    def equivalent(short_path, longform_path = nil)
+      Expressir::Commands::Equivalent.new(options).run(short_path, longform_path)
+    end
+
     desc "benchmark FILE_OR_YAML",
          "Benchmark schema loading performance for a file or list of files from YAML"
     method_option :ips, type: :boolean,

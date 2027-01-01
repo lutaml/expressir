@@ -553,8 +553,10 @@ RSpec.describe Expressir::Express::Formatter do
     # for nothing.
     #
     # expressir#653 fix: attachment measures the ORIGINAL captured spans,
-    # so the verdict is stable — the losses file is the core-agreed set,
-    # byte-identical across the ruby, native, and core lanes.
+    # so the verdict is stable. The fixture pins the core-lane verdict;
+    # the Ruby formatter writes legacy statement tail remarks back since
+    # expressir#1087, while the Rust core formatter still drops them
+    # (expressir-rs follow-up).
     it "loses only the remarks recorded in the fixture" do
       path = "spec/syntax/mathematical_functions_schema/" \
              "mathematical_functions_schema.exp"
@@ -566,8 +568,9 @@ RSpec.describe Expressir::Express::Formatter do
       source_tagged = conservation.tagged_pairs(source)
       rendered_tagged = conservation.tagged_pairs(rendered)
 
+      expected_losses = core_lane? ? losses : {}
       expect(conservation.lost(source_untagged, rendered_untagged))
-        .to eq(losses)
+        .to eq(expected_losses)
       expect(conservation.gained(source_untagged, rendered_untagged))
         .to be_empty
       expect(conservation.lost(source_tagged, rendered_tagged)).to be_empty

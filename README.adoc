@@ -414,7 +414,9 @@ Commands:
   expressir changes SUBCOMMAND                 # Commands for EXPRESS Changes files
   expressir clean PATH                         # Strip remarks and prettify EXPRESS schema at PATH
   expressir concat-compare BASE REVISED        # Compare two concatenated or expanded EXPRESS files
+  expressir decompose PATH                     # Decompose a long-form schema into modular short-form schemas
   expressir dot PATH                           # Write a GraphViz dot graph for the EXPRESS schema at PATH
+  expressir equivalent SHORT [LONGFORM]        # Check semantic equivalence between short-form and long-form schemas
   expressir expand PATH                        # Concatenate the interface closure into one .exp
   expressir export-shacl PATH                  # Write a W3C SHACL 1.0 shapes graph (Turtle/JSON-LD) or JSON-LD context
   expressir flatten PATH                       # Flatten the interface closure into an ISO 10303-11:1994 longform schema
@@ -918,6 +920,110 @@ adds the DIM document, `strict` mirrors `--strict`). The Rust core and the
 Python/TypeScript bindings do not yet expose slice (tracked as a binding
 follow-up); the Ruby engine is the reference implementation and the CLI/MCP
 lanes run on it.
+
+=== Decompose schema (long-form to short-form)
+
+The `decompose` command is the reverse direction of `flatten` (expressir#1087):
+it splits one long-form schema into modular short-form schemas linked by
+`USE FROM` / `REFERENCE FROM` interfaces. Entities are imported with `USE FROM`
+(so they can be subtyped and the G.1.6 dependent-instantiability rule is not
+re-triggered); types, constants, functions and procedures use `REFERENCE FROM`.
+Remarks, constants, type/entity/rule/function boundaries and subtype constraints
+travel with their declarations; a `SUBTYPE_CONSTRAINT` stays with its entity.
+
+With no plan, Annex G.NM.1 clash munging (`<schema>_dot_<name>`) is recovered:
+munged declarations are grouped under the schema named by their prefix and
+un-munged, and local-name collisions are resolved with interface item aliases
+(`dog AS pet_shows_dot_dog`). A plan assigns long-form declarations to target
+schemas explicitly; unlisted declarations stay in the root schema.
+
+[source, sh]
+----
+# Automatic: recover clash-munged schemas
+expressir decompose main_lf.exp --output-dir shortform/
+
+# Explicit plan: split declarations into two modules
+expressir decompose root_lf.exp --plan plan.yaml --output decomposed.exp
+----
+
+[source, yaml]
+----
+# plan.yaml — schema id => longform declaration names
+root:
+  - child
+  - r
+support_x:
+  - base_thing
+  - label
+  - max_len
+  - helper
+----
+
+[options="header"]
+|===
+| Option | Description
+| `--output PATH`, `-o PATH` | Write the multi-schema EXPRESS document to PATH (defaults to stdout)
+| `--output-dir DIR` | Write one `<schema>.exp` file per decomposed schema into DIR
+| `--plan PATH` | YAML/JSON decomposition plan mapping schema ids to longform declaration names
+| `--root-name ID` | Root schema id (default: the longform schema id or the plan's root)
+| `--[no-]unmunge` | Restore `<schema>_dot_<name>` declarations to `<name>` (default on without a plan, off with one)
+| `--schema NAME` | Longform schema id to decompose when PATH declares several
+|===
+
+Ruby API: `Expressir::Express::Decomposer.new(schema, plan:, root_name:, unmunge:).decompose`
+returns `#schemas`, `#root_schema`, `#assignments` (schema id => declaration names),
+`#imports` (derived interface summary), `#schema_texts` and `#text`. MCP:
+`decompose_schema`.
+
+=== Check short-form/long-form equivalence
+
+The `equivalent` command compares a short-form repository (root file plus its
+interface closure) with its flattened long-form schema (expressir#1087). It
+checks declaration sets, inheritance, subtype constraints (folded into
+`SUPERTYPE OF` / `TOTAL OVER` rules), interface resolution (aliases, name
+munging), attribute types, rules, functions, constants and declaration remarks,
+independent of declaration ordering and formatting. Each structural difference
+carries its ISO 10303-11 clause context and a declaration-qualified path.
+
+[source, sh]
+----
+# Compare a short-form root with an existing longform file
+expressir equivalent root.exp root_lf.exp
+
+# Generate the longform with the Ruby Annex G stages and check it
+expressir equivalent root.exp --engine ruby --format json
+
+# Check a longform flattened with --extenders none
+expressir equivalent root.exp root_none_lf.exp --extenders none
+----
+
+[options="header"]
+|===
+| Option | Description
+| `--extenders all|none` | Extensible type handling the longform was flattened with (default `all`)
+| `--[no-]prune` | Whether the G.1.9 prune pass was applied (default on)
+| `--typeof` | Validate the `TYPEOF => (...)` remarks on the longform entities
+| `--ignore-remarks` | Skip declaration remark comparison
+| `--format text|json` | Report format (default `text`); JSON carries `equivalent` and `differences`
+| `--output PATH`, `-o PATH` | Write the report to PATH (defaults to stdout)
+| `--longform_name ID` | Longform SCHEMA id when LONGFORM is omitted (default `<root>_lf`)
+| `--engine auto|ruby|native` | Flatten engine when LONGFORM is omitted (default `auto`)
+| `--manifest PATH` / `--stepmod DIR` | Schema resolution for the short-form closure (same rules as `flatten`/`expand`)
+| `--schema NAME` | Short-form root schema id to compare (default: the schema declared in SHORT)
+|===
+
+The command exits 0 when equivalent and 1 when structural differences are
+reported. Ruby API: `Expressir::Express::Equivalence.new(repository, longform,
+root:, extenders:, prune:, typeof:, ignore_remarks:).check` returns a result with
+`#equivalent?`, `#differences` (`kind`, `path`, `clause`, `message`, `expected`,
+`actual`), `#report` and `#to_h`. MCP: `check_equivalence`.
+
+The round-trip gate (`spec/expressir/express/roundtrip_corpus_spec.rb`, opt-in
+via `SHTOLO_ROUNDTRIP_CORPUS=1`) runs short -> long -> short over the SRL
+module and resource corpus; `spec/expressir/express/shtolo_option_parity_spec.rb`
+pins the eengine `--extenders` (`all`/`none`), `--typeof`, longform naming and
+compare-concatenated option behaviour against the committed eengine fixtures
+(no oracle binary required).
 
 === Fix schema (self-schema references)
 
@@ -1495,7 +1601,7 @@ newline-delimited JSON-RPC 2.0 on standard input and output. MCP clients
 engine: parse, check, format, evaluate, population validation (structural,
 semantic and typing), xref, compare, patch, interop exports (JSON Schema, OWL,
 SHACL, JSON-LD, XSD, EXPRESS-G SVG, UML/XMI), ISO 10303-28 bindings, remarks, incremental edit
-sessions, schema inventory, coverage, concat/flatten/slice and LSP symbols,
+sessions, schema inventory, coverage, concat/flatten/slice, decompose/equivalence and LSP symbols,
 inventory and rename edits. No network access is performed, and nothing but
 protocol responses is written to standard output.
 

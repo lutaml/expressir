@@ -157,19 +157,9 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
         "(mathematical_functions_schema)/"
     end
 
-    # Texts that lose exactly one copy through the round trip. How many
-    # copies go missing is already pinned in `mathematical_functions_losses.yml`;
-    # what is left here is the place count changing, which `moved` reports as
-    # a move. None of them is a remark changing owner.
-    #
-    # The place is pinned, not just the identity. Every copy of these texts
-    # sits alone in its own place, so pinning which place loses its copy fixes
-    # the surviving set exactly: a different copy departing is a different
-    # distribution, and it fails here even though the totals are unchanged.
-    #
-    # expressir#653: the two "Should be unreachable" copies used to depart
-    # because rendered-span drift misfiled them; under original-span
-    # measurement they hold, and only this entry remains.
+    # Core-lane verdict: the Rust core formatter does not render legacy
+    # statement tail remarks (expressir-rs follow-up), so the copies on
+    # those Return statements depart.
     let(:known_lost_copies) do
       {
         # The `derived` tail remark used to be triple-counted: the single
@@ -182,6 +172,27 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
           ["#{schema_prefix}functions[80]Declarations::Function(make_function_application)/statements[0]Statements::Return",
            nil, nil] => 1,
         },
+      }
+    end
+
+    # Legacy tail remarks attached inside a RETURN expression carry no
+    # placement in the source model; writing them back after the statement
+    # reattaches them to the same Return with inline placement. That
+    # placement upgrade is the only sanctioned move left now that statement
+    # remarks are emitted (expressir#1087): the owner stays the Return, and
+    # no copy is lost or gained.
+    let(:known_placement_upgrades) do
+      {
+        ["derived", "tail", false] => [
+          "#{schema_prefix}functions[57]Declarations::Function(make_abstracted_expression_function)/statements[0]Statements::Return",
+          "#{schema_prefix}functions[80]Declarations::Function(make_function_application)/statements[0]Statements::Return",
+        ],
+        ["2nd derived", "tail", false] => [
+          "#{schema_prefix}functions[85]Declarations::Function(make_listed_complex_number_data)/statements[0]Statements::Return",
+          "#{schema_prefix}functions[86]Declarations::Function(make_listed_data)/statements[0]Statements::Return",
+          "#{schema_prefix}functions[87]Declarations::Function(make_listed_integer_data)/statements[0]Statements::Return",
+          "#{schema_prefix}functions[89]Declarations::Function(make_listed_real_data)/statements[0]Statements::Return",
+        ],
       }
     end
 
@@ -230,24 +241,42 @@ RSpec.describe Expressir::Express::Formatter, :ruby_lane do
       # remark starts escaping again, this names it.
       expect(escapes.map(&:first)).to eq([])
 
-      # `moved` is keyed by [text, format, tagged], so listing the three
+      # `moved` is keyed by [text, format, tagged], so listing the
       # identities alone would pin which texts may appear here, not what kind
       # of move they are: relocate the surviving `derived` copy and the key is
       # unchanged, the entry stays allowed, and this passes.
       #
-      # So assert the places instead. Nothing may gain a copy, and each text
-      # must lose the exact copy recorded above.
-      expect(others.map(&:first)).to match_array(known_lost_copies.keys)
+      # So assert the places instead. Pin the core-lane losses and the
+      # Ruby-lane placement upgrades separately (the Ruby formatter writes
+      # legacy statement tail remarks back since expressir#1087; the Rust
+      # core formatter still drops them until expressir-rs catches up).
+      if core_lane?
+        expect(others.map(&:first))
+          .to match_array(known_lost_copies.keys)
 
-      others.each do |identity, (was, now)|
-        arrived = copies_beyond(now, was)
-        departed = copies_beyond(was, now)
+        others.each do |identity, (was, now)|
+          arrived = copies_beyond(now, was)
+          departed = copies_beyond(was, now)
 
-        expect(arrived)
-          .to eq({}), "#{identity.first.inspect} gained a copy somewhere"
-        expect(departed)
-          .to eq(known_lost_copies.fetch(identity)),
-              "#{identity.first.inspect} lost a different copy"
+          expect(arrived)
+            .to eq({}), "#{identity.first.inspect} gained a copy somewhere"
+          expect(departed)
+            .to eq(known_lost_copies.fetch(identity)),
+                "#{identity.first.inspect} lost a different copy"
+        end
+      else
+        expect(others.map(&:first))
+          .to match_array(known_placement_upgrades.keys)
+
+        others.each do |identity, (was, now)|
+          paths = known_placement_upgrades.fetch(identity)
+          expect(copies_beyond(was, now))
+            .to eq(paths.to_h { |path| [[path, nil, nil], 1] }),
+                "#{identity.first.inspect} lost a different copy"
+          expect(copies_beyond(now, was))
+            .to eq(paths.to_h { |path| [[path, "inline", nil], 1] }),
+                "#{identity.first.inspect} gained a copy somewhere"
+        end
       end
     end
   end

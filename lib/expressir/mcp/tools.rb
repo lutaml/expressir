@@ -22,6 +22,8 @@ module Expressir
       autoload :SchemaInventory, "#{__dir__}/tools/schema_inventory"
       autoload :Coverage, "#{__dir__}/tools/coverage"
       autoload :ConcatSchema, "#{__dir__}/tools/concat_schema"
+      autoload :CheckEquivalence, "#{__dir__}/tools/check_equivalence"
+      autoload :DecomposeSchema, "#{__dir__}/tools/decompose_schema"
       autoload :FlattenSchema, "#{__dir__}/tools/flatten_schema"
       autoload :SliceSchema, "#{__dir__}/tools/slice_schema"
       autoload :Migrate, "#{__dir__}/tools/migrate"

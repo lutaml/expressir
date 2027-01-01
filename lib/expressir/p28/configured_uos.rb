@@ -42,12 +42,11 @@ module Expressir
     # - attribute redeclarations occupy their inherited slot
     #   (8.6.2.4).
     #
-    # Residual boundaries (D-04): map="xs:year" keeps the 9.5.3
-    # INTEGER lexical encoding (the standard defines no xs:year
-    # lexical form); implementation (10.2.21) keeps the nominal
-    # 9.3.1.1/9.4 encoding (the user XML Schema type governs validity);
-    # an external ref declaration's content model is outside the
-    # configured derivation (10.2.19).
+    # D-04 residuals closed: map="xs:year" uses the explicit Year
+    # extension lexical mapping (10.2.13.2); implementation (10.2.21),
+    # ref (10.2.19) and containerObject implementation (10.3.7.3)
+    # encode values by their nominal EXPRESS type and validate against
+    # user-supplied XML Schema documents through P28::Validation.
     module ConfiguredUos
       XSI_NS = "http://www.w3.org/2001/XMLSchema-instance"
       SKIPPED_PARAMETER_VALUES = %i[unset derived].freeze
@@ -572,6 +571,8 @@ module Expressir
         end
 
         def encode_scalar_text(value, info, map)
+          return Year.encode(value) if map == "xs:year" && info.kind == :integer
+
           case value
           when P21::Enumeration
             BOOLEAN_KINDS.include?(info.kind) ? Uos.logical_text(value.name) : value.name
@@ -613,7 +614,9 @@ module Expressir
             P21::Enumeration.new(text)
           when :binary
             P21::Binary.new(decode_binary_text(text, map))
-          when :integer, :real, :number
+          when :integer
+            map == "xs:year" ? Year.decode(text) : Uos.numeric(text)
+          when :real, :number
             Uos.numeric(text)
           else
             text
@@ -1799,6 +1802,8 @@ module Expressir
         end
 
         def encode_scalar(value, info, map)
+          return Year.encode(value) if map == "xs:year" && info.kind == :integer
+
           case value
           when P21::Enumeration
             if BOOLEAN_KINDS.include?(info.kind)
@@ -2871,7 +2876,9 @@ module Expressir
             P21::Enumeration.new(text)
           when :binary
             P21::Binary.new(decode_binary(text, map))
-          when :integer, :real, :number
+          when :integer
+            map == "xs:year" ? Year.decode(text) : Uos.numeric(text)
+          when :real, :number
             Uos.numeric(text)
           else
             text

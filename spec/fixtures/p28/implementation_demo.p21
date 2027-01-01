@@ -1,0 +1,9 @@
+ISO-10303-21;
+HEADER;
+FILE_NAME('implementation_demo.p21','2027-01-01T00:00:00',(''),(''),'','','');
+FILE_SCHEMA(('IMPLEMENTATION_DEMO'));
+ENDSEC;
+DATA;
+#1=ROLE('Ronald');
+ENDSEC;
+END-ISO-10303-21;

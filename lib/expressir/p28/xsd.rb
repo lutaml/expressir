@@ -38,7 +38,11 @@ module Expressir
     # mapping (including 8.5.4.3/8.5.4.4 attribute redeclarations in
     # conformance class 2 and the class-1 redeclaration exception),
     # generate-keys identity constraints and the schema/document
-    # directives; residuals are registered as D-04.
+    # directives. The D-04 residuals are closed: map="xs:year" emits the
+    # xs-year extension simpleType (P28::Year); external schema content
+    # (implementation 10.2.21, ref 10.2.19, containerObject
+    # implementation 10.3.7.3) is declared via external_schema_locations
+    # and validated through P28::Validation.
     #
     # v1 boundary, stated: constrained widths/precisions do not emit
     # facet restrictions; SELECT accessors map their declared members
@@ -47,6 +51,7 @@ module Expressir
     # supertypes raise rather than silently dropping attributes.
     module Xsd
       XS = "http://www.w3.org/2001/XMLSchema"
+      CONTENT_DERIVATIONS = %w[complexContent simpleContent].freeze
 
       module_function
 
@@ -257,11 +262,17 @@ module Expressir
       # @param configuration [Configuration] clause 8 directives over
       #   the default binding (naming convention, target namespace,
       #   explicit renames)
+      # @param external_schema_locations [Hash<String, String>]
+      #   namespace URI => schemaLocation for user-supplied external
+      #   XML Schema documents referenced by ref (10.2.19),
+      #   implementation (10.2.21) or containerObject implementation
+      #   (10.3.7.3); each emits an xs:import declaration
       # @return [String] the serialized derived XML schema
       def format(schema, target_namespace: nil,
                  prefix: Uos.default_prefix(schema),
                  base_schema_location: "iso-10303-28-base.xsd",
-                 inline_base: false, configuration: Configuration.empty)
+                 inline_base: false, configuration: Configuration.empty,
+                 external_schema_locations: nil)
         config = configuration || Configuration.empty
         active = active_configuration(config)
         target_namespace ||= config.target_namespace ||
@@ -293,14 +304,19 @@ module Expressir
         # (same content, local names); the default emits the
         # normative 7.7.4 import.
         if inline_base
+          emit_external_schema_imports(doc, root, external_schema_locations)
           inline_base_components(doc, prefix)
         else
           root.add_child(import_node(doc, COMMON_NS, base_schema_location))
+          emit_external_schema_imports(doc, root, external_schema_locations)
         end
         if active
           config.schema_includes.each do |include|
             root.add_child(schema_include_node(doc, include))
           end
+        end
+        if active && config.year_map?
+          root.add_child(year_type_node(doc))
         end
         schema.types.to_a.each do |type|
           next if active && !config.type_kept?(type.id)
@@ -325,7 +341,14 @@ module Expressir
           next if active && !config.entity_kept?(entity.id)
 
           implementation = active && config.implementation_for_entity(entity.id)
+          implementation_type = nil
           if implementation
+            declaration = implementation_declaration(
+              implementation,
+              namespaces: fragment_namespaces(config, schema, prefix),
+              require_name: true,
+            )
+            implementation_type = declaration[:name]
             append_xml_fragment(
               doc, root, implementation,
               namespaces: fragment_namespaces(config, schema, prefix)
@@ -337,7 +360,8 @@ module Expressir
             nodes.each { |type_node| root.add_child(type_node) }
           end
           root.add_child(entity_element_node(doc, schema, prefix, entity,
-                                             inline_base, config))
+                                             inline_base, config,
+                                             type_name: implementation_type))
           if active && config.tag_values_for(entity.id)
             tag_source_elements(doc, prefix, entity, inline_base, config, root)
           end
@@ -560,10 +584,22 @@ module Expressir
       def emit_container_object_node(doc, schema, prefix, inline, config, root)
         object = config.container_object
         name = object.name
+        type_name = name
         if object.implementation
+          namespaces = fragment_namespaces(config, schema, prefix)
+          declaration = implementation_declaration(
+            object.implementation, namespaces: namespaces, require_name: true
+          )
+          unless declaration[:kind] == :complex_type
+            raise Expressir::UsageError,
+                  "containerObject implementation must be an xs:complexType " \
+                  "(10.3.7.3)"
+          end
+          reject_root_enumeration!(object.implementation,
+                                   namespaces: namespaces)
+          type_name = declaration[:name]
           append_xml_fragment(
-            doc, root, object.implementation,
-            namespaces: fragment_namespaces(config, schema, prefix)
+            doc, root, object.implementation, namespaces: namespaces
           )
         else
           complex = doc.create_element("xs:complexType")
@@ -580,11 +616,40 @@ module Expressir
         element = doc.create_element("xs:element")
         element.set_attributes(
           "name" => name,
-          "type" => "#{prefix}:#{name}",
+          "type" => "#{prefix}:#{type_name}",
           "abstract" => "true",
           "substitutionGroup" => inline ? "#{prefix}:uos_base" : "exp:uos",
         )
         root.add_child(element)
+      end
+
+      # 10.3.7.3: the containerObject implementation contains the
+      # complete XML implementation of the replacement type "except for
+      # the enumeration of all root elements". The derived context uos
+      # complexType supplies that root-element choice (uos_node), so an
+      # implementation that itself enumerates root elements is rejected
+      # instead of silently duplicating the split.
+      def reject_root_enumeration!(fragment, namespaces: {})
+        document = parse_fragment_document(fragment, namespaces: namespaces)
+        type_node = document.root.children.grep(Moxml::Element).first
+        choices = type_node.children.grep(Moxml::Element).flat_map do |child|
+          if CONTENT_DERIVATIONS.include?(child.name)
+            child.children.grep(Moxml::Element).flat_map do |derivation|
+              derivation.children.grep(Moxml::Element)
+                .select { |node| node.name == "choice" }
+            end
+          elsif child.name == "choice"
+            [child]
+          else
+            []
+          end
+        end
+        return if choices.empty?
+
+        raise Expressir::UsageError,
+              "containerObject implementation must not enumerate root " \
+              "elements (10.3.7.3); the derived schema supplies the " \
+              "root-element enumeration"
       end
 
       def append_added_attributes(doc, extension, added_attributes)
@@ -613,13 +678,39 @@ module Expressir
         "#{prefix}:#{name}"
       end
 
-      # The unit-of-serialization carrier: containerObject name (10.3.7.3)
-      # when configured, otherwise exp:uos (inline uos_base).
+      # The unit-of-serialization carrier element ref: containerObject
+      # name (10.3.7.3) when configured, otherwise exp:uos (inline
+      # uos_base).
       def carrier_ref(inline, prefix, config)
         object = active_configuration(config)&.container_object
         return "#{prefix}:#{object.name}" if object
 
         inline ? "#{prefix}:uos_base" : "exp:uos"
+      end
+
+      # The carrier complexType ref used as the context uos extension
+      # base: the containerObject implementation's declared type name
+      # (10.3.7.3; the name attribute may differ from the element name),
+      # otherwise exp:uos (inline uos_base).
+      def carrier_type_ref(inline, prefix, config, schema: nil)
+        object = active_configuration(config)&.container_object
+        if object
+          return "#{prefix}:#{container_object_type_name(config, prefix, schema)}"
+        end
+
+        inline ? "#{prefix}:uos_base" : "exp:uos"
+      end
+
+      def container_object_type_name(config, prefix, schema = nil)
+        object = active_configuration(config)&.container_object
+        return nil unless object
+        return object.name unless object.implementation
+
+        implementation_declaration(
+          object.implementation,
+          namespaces: fragment_namespaces(config, schema, prefix),
+          require_name: true,
+        )[:name]
       end
 
       # 7.4.3/8.4.3: the instance element declaration for a defined
@@ -811,16 +902,60 @@ module Expressir
       # implementation / ref fragments (10.2.19/10.2.21): verbatim XML
       # Schema fragments copied from the configuration value.
       def append_xml_fragment(doc, parent, fragment, namespaces: {})
+        wrapped = parse_fragment_document(fragment, namespaces: namespaces)
+        wrapped.root.children.grep(Moxml::Element).each do |child|
+          parent.add_child(clone_element(doc, child))
+        end
+      end
+
+      # 10.2.21/10.3.7.3: parses an implementation XML Schema type
+      # specification. The value shall be a single xs:complexType or
+      # xs:simpleType definition; returns its kind and declared name.
+      #
+      # Entity and containerObject implementations must be named (the
+      # name by which the data type is identified is referenced by the
+      # derived instance/carrier element declarations; 10.2.21 NOTE).
+      def implementation_declaration(fragment, namespaces: {},
+                                     require_name: false)
+        document = parse_fragment_document(fragment, namespaces: namespaces)
+        children = document.root.children.grep(Moxml::Element)
+        if children.length != 1
+          raise Expressir::UsageError,
+                "implementation must be a single xs:complexType or " \
+                "xs:simpleType definition (10.2.21)"
+        end
+
+        child = children.first
+        kind = { "complexType" => :complex_type,
+                 "simpleType" => :simple_type }[child.name]
+        unless kind
+          raise Expressir::UsageError,
+                "implementation must be an xs:complexType or xs:simpleType " \
+                "definition (10.2.21), got '#{child.name}'"
+        end
+
+        name = child.attribute("name")&.value
+        name = nil if name.nil? || name.empty?
+        if require_name && name.nil?
+          raise Expressir::UsageError,
+                "implementation type definition must declare a name (10.2.21 NOTE)"
+        end
+
+        { kind: kind, name: name }
+      end
+
+      def parse_fragment_document(fragment, namespaces: {})
         ns = { "xs" => XS, "exp" => COMMON_NS }.merge(namespaces || {})
         declarations = ns.map do |prefix, uri|
           "xmlns:#{prefix}=\"#{uri}\""
         end.join(" ")
-        wrapped = Moxml::Context.new.parse(
+        Moxml::Context.new.parse(
           "<__fragment #{declarations}>#{fragment}</__fragment>",
         )
-        wrapped.root.children.grep(Moxml::Element).each do |child|
-          parent.add_child(clone_element(doc, child))
-        end
+      rescue Moxml::ParseError => e
+        raise Expressir::UsageError,
+              "implementation is not a well-formed XML Schema fragment " \
+              "(10.2.21): #{e.message}"
       end
 
       def fragment_namespaces(config, schema, prefix)
@@ -1013,9 +1148,45 @@ module Expressir
 
       def import_node(doc, namespace, location)
         node = doc.create_element("xs:import")
-        node.set_attributes("namespace" => namespace,
-                            "schemaLocation" => location)
+        node.set_attributes("namespace" => namespace)
+        node.set_attributes("schemaLocation" => location) if location
         node
+      end
+
+      # 10.2.19/10.2.21/10.3.7.3: explicit xs:import declarations for
+      # user-supplied external XML Schema documents (namespace URI =>
+      # schemaLocation).
+      def emit_external_schema_imports(doc, root, locations)
+        return if locations.nil? || locations.empty?
+
+        locations.sort_by { |namespace, _| namespace.to_s }.each do |namespace, location|
+          next if namespace.nil? || namespace.to_s.empty?
+
+          root.add_child(import_node(doc, namespace.to_s, location))
+        end
+      end
+
+      # 10.2.13.2: the xs:year extension target-namespace simpleType
+      # (see Expressir::P28::Year).
+      def year_type_node(doc)
+        node = doc.create_element("xs:simpleType")
+        node.set_attributes("name" => Year::TYPE_NAME)
+        restriction = doc.create_element("xs:restriction")
+        restriction.set_attributes("base" => "xs:string")
+        pattern = doc.create_element("xs:pattern")
+        pattern.set_attributes("value" => Year::LEXICAL_PATTERN)
+        restriction.add_child(pattern)
+        node.add_child(restriction)
+        node
+      end
+
+      # 10.2.13.2: resolves a map value to the emitted XML Schema QName;
+      # xs:year is the expressir extension simpleType in the target
+      # namespace, other map values are the requested XML Schema types.
+      def mapped_type_name(map, prefix)
+        return map unless map == "xs:year"
+
+        prefix && !prefix.empty? ? "#{prefix}:#{Year::TYPE_NAME}" : Year::TYPE_NAME
       end
 
       # exp:base64Binary (8.2.1.1), mirroring exp:hexBinary.
@@ -1152,7 +1323,8 @@ module Expressir
         map = config_map_for_definition(config, info)
         if map
           config.validate_map!(map, info.map_fundamental)
-          return simple_type_node(doc, prefix, name, map)
+          return simple_type_node(doc, prefix, name,
+                                  mapped_type_name(map, prefix))
         end
 
         notation = config.notation_for(type_ids: info.type_ids)
@@ -2883,7 +3055,7 @@ module Expressir
         if info.defined_type
           if attr_map
             config.validate_map!(attr_map, info.map_fundamental)
-            return attr_map
+            return mapped_type_name(attr_map, prefix)
           end
           name = mapped(info.defined_type.id, config, :type)
           return prefix ? "#{prefix}:#{name}" : name
@@ -2903,9 +3075,12 @@ module Expressir
           else
             exp_name("hexBinary", inline, prefix || "exp")
           end
-        when :integer then map || "xs:integer"
-        when :real, :number then map || "xs:double"
-        when :string, :aggregate then map || "xs:string"
+        when :integer
+          map ? mapped_type_name(map, prefix) : "xs:integer"
+        when :real, :number
+          map ? mapped_type_name(map, prefix) : "xs:double"
+        when :string, :aggregate
+          map ? mapped_type_name(map, prefix) : "xs:string"
         when :enumeration
           raise Expressir::Error,
                 "anonymous enumeration type needs a defined TYPE wrapper"
@@ -2917,7 +3092,8 @@ module Expressir
 
       # 7.6.5/8.5.5: the global instance element, in the generic/root/
       # supertype substitution group.
-      def entity_element_node(doc, schema, prefix, entity, inline, config = nil)
+      def entity_element_node(doc, schema, prefix, entity, inline, config = nil,
+                              type_name: nil)
         active = active_configuration(config)
         name = mapped(entity.id, config, :entity)
         node = doc.create_element("xs:element")
@@ -2929,7 +3105,7 @@ module Expressir
                        end
         node.set_attributes(
           "name" => name,
-          "type" => "#{prefix}:#{name}",
+          "type" => "#{prefix}:#{type_name || name}",
           "substitutionGroup" => substitution,
         )
         if active
@@ -3061,9 +3237,10 @@ module Expressir
         # inline mode names the carrier uos_base (the derived type
         # is uos); the imported base schema names it exp:uos;
         # containerObject renames the carrier (10.3.7.3).
-        carrier = carrier_ref(inline, prefix, config)
+        carrier_element = carrier_ref(inline, prefix, config)
+        carrier_type = carrier_type_ref(inline, prefix, config, schema: schema)
         element_substitution = if active&.container_object
-                                 carrier
+                                 carrier_element
                                else
                                  (inline ? "#{prefix}:uos_base" : "exp:uos")
                                end
@@ -3082,7 +3259,7 @@ module Expressir
         node.set_attributes("name" => uos_name)
         complex_content = doc.create_element("xs:complexContent")
         extension = doc.create_element("xs:extension")
-        extension.set_attributes("base" => carrier)
+        extension.set_attributes("base" => carrier_type)
         choice = doc.create_element("xs:choice")
         choice.set_attributes("minOccurs" => "0", "maxOccurs" => "unbounded")
         head = doc.create_element("xs:element")

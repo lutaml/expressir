@@ -1,0 +1,11 @@
+<ymd:uos xmlns:ymd="URN:my_company.com:iso_10303_28/year_map_demo" xmlns:exp="urn:iso:std:iso:10303:-28:ed-2:tech:XMLschema:common" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="uos01" express="year_map_demo">
+  <ymd:Thing id="id1">
+    <Year>2026</Year>
+  </ymd:Thing>
+  <ymd:Thing id="id2">
+    <Year>0005</Year>
+  </ymd:Thing>
+  <ymd:Thing id="id3">
+    <Year>-0005</Year>
+  </ymd:Thing>
+</ymd:uos>

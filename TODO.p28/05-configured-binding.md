@@ -142,7 +142,13 @@ parsed and validated:
   encodes the value by its nominal EXPRESS type (entity values
   double-tag by reference, other values attribute-tag), with the
   configuration's schema namespace declarations on the uos root;
-  attribute `implementation` keeps the nominal 9.4/9.5 encoding;
+  attribute `implementation` keeps the nominal 9.4/9.5 encoding.
+  Entity/container `implementation` declarations are parsed by
+  `Xsd.implementation_declaration`, the derived instance/carrier
+  elements use the declared type name, external namespaces are imported
+  via `external_schema_locations` `xs:import` declarations, and
+  `P28::Validation` compiles the derived schema with the user-supplied
+  XML Schema documents (see Closed D-04 residuals below);
 - `inheritance="true"` (10.2.15/8.5.4): single-supertype extension
   chains with `xs:sequence`, supertype substitution groups and
   inherited slot order; multiple supertypes fall back to the
@@ -172,48 +178,54 @@ The clause 8/10 fixture corpus lives in `spec/fixtures/p28/`
 (`configured_demo.*`, `translation_demo.*` — the clause 10.3.4
 no-tag-simple example shape).
 
-## Residual (D-04)
+## Closed D-04 residuals (#1094)
 
-The remaining residuals are registered as divergence D-04 in
-`docs/_guides/compat/interchange.adoc`:
+The four D-04 residuals are closed and pinned in
+`spec/expressir/p28/validation_spec.rb` with fixtures/goldens under
+`spec/fixtures/p28/` (`year_map.*`, `implementation_demo.*`,
+`ref_demo.*`, `container_demo.*`); the divergence register
+`docs/_guides/compat/interchange.adoc` records the resolution and the
+one documented extension:
 
-- `map="xs:year"` lexical encoding (10.2.13.2): the directive is
-  accepted and the derived XSD emits `xs:year` (8.2.1.3), and the
-  10.2.13.2 NOTE states that choosing `year` also affects the
-  encoding. The standard's only encoding hook (9.5 preamble: "the value
-  shall be represented as specified in bibliography_11 for the XML
-  data type specified by the map directive") points at XML Schema Part
-  2 (bibliography_11), which defines no `year` datatype, and clause 9
-  defines no lexical form for `xs:year`; 9.5.3 covers values mapped to
-  `long` or the other XML Schema subtypes of `integer`, which
-  `xs:year` is not. The uos writer/reader keep the 9.5.3 integer
-  lexical encoding (optional hyphen followed by digits); the value
-  validates only against a schema that declares an `xs:year` type
-  accepting that form. Negative years keep the integer minus sign
-  (not an ISO 8601 expanded-year form).
-- `implementation` (10.2.21): the directive replaces the entity's
-  complexType or the accessor's XML Schema data type with an arbitrary
-  user-supplied XML Schema construct. Clause 9 encodes values by their
-  nominal EXPRESS type through the 8.6 mapping that `implementation`
-  replaces, so no instance encoding is derivable from the
-  configuration. The uos writer keeps the nominal encoding
-  (9.3.1.1 explicit attributes for an entity implementation, 9.4/9.5
-  for an attribute implementation); validity against the user type is
-  the user's responsibility (10.2.21 NOTE).
-- `ref` external declaration content model (10.2.19): the referenced
-  element/attribute declaration lives in an associated namespace
-  outside the derived schema, so its content model is external. The
-  uos faces apply the `ref` accessor form (XML attribute when
-  `attribute-content` applies, element otherwise) with the configured
-  schema namespace prefixes on the uos root and encode the value by its
-  nominal EXPRESS type (entity values double-tag by reference, other
-  values attribute-tag per 9.4); documents validate only when the
-  referenced declaration accepts that representation.
-- `containerObject` `implementation` (10.3.7.3): the implementation
-  value is inserted verbatim as the replacement complexType and the
-  context uos complexType extends it, adding the root-element choice;
-  the standard's "except for the enumeration of all root elements"
-  split is not otherwise interpreted.
+- `map="xs:year"` lexical encoding (10.2.13.2): the standard's
+  `xs:year` is not a W3C XML Schema datatype and clause 9 defines no
+  lexical form, while the NOTE states that choosing `year` also affects
+  the encoding. Expressir defines the extension `Expressir::P28::Year`:
+  the derived schema declares a target-namespace simpleType `xs-year`
+  restricting `xs:string` with `-?(0[0-9]{3}|[1-9][0-9]{3,})` (the W3C
+  gYear lexical core without a timezone); the uos writer encodes the
+  INTEGER value as the zero-padded year lexical form (`2026` -> `2026`,
+  `5` -> `0005`, `-5` -> `-0005`, `12345` -> `12345`) and the reader
+  accepts the canonical year lexical plus the 9.5.3 integer fallback
+  (`-?[0-9]+`), rejecting any other lexical form. `xs:year` resolves
+  through attribute, inverse and defined-type map directives and the
+  XSD validates the writer's output.
+- `implementation` (10.2.21): the user-supplied type definition is
+  emitted verbatim; the entity instance element is typed by the
+  implementation's declared type name (`Xsd.implementation_declaration`
+  enforces a single named `xs:complexType`/`xs:simpleType` for entity
+  implementations) and the accessor receives the type specification as
+  its data type. Clause 9 keeps the nominal 9.3.1.1/9.4/9.5 encoding;
+  `P28::Validation` compiles the derived schema against the user
+  construct and reports deterministic validation results (validity
+  remains the user's responsibility, 10.2.21 NOTE).
+- `ref` external declaration content model (10.2.19): the derived
+  schema emits `xs:import` declarations for the external namespaces
+  supplied through `external_schema_locations`; `P28::Validation`
+  compiles the referenced user XML Schema documents with the derived
+  schema, and `P28::Validation.external_declaration` resolves the
+  referenced element/attribute declaration (kind, type, namespace) from
+  the user documents. uos keeps the ref accessor form and nominal 9.4
+  encoding; validation records whether the external declaration accepts
+  it.
+- `containerObject` `implementation` root enumeration split (10.3.7.3):
+  the implementation is parsed as a named `xs:complexType`; the
+  replacement type name types the abstract carrier element and the
+  context uos complexType extension base, while the context uos
+  extension supplies the root-element choice. An implementation that
+  itself enumerates root elements (`xs:choice`) is rejected with a
+  `UsageError`, keeping the standard's split explicit; validity against
+  the user construct is recorded through `P28::Validation`.
 
 The following directives were previously listed here and are now
 applied (pinned in `spec/expressir/p28/configured_uos_residuals_spec.rb`
@@ -242,7 +254,7 @@ aggregates, schema `namespace` aliases, schema `include`,
 - Default binding writer/reader and XSD specs stay byte-identical for
   inactive configurations.
 
-## Status: done (#1006); D-04 residuals applied (#1032, #1049)
+## Status: done (#1006); D-04 residuals applied (#1032, #1049) and closed (#1094)
 
 - `Expressir::P28::Configuration`
   (`lib/expressir/p28/configuration.rb`): full clause 10 parse,
@@ -251,6 +263,11 @@ aggregates, schema `namespace` aliases, schema `include`,
 - `Expressir::P28::TypeInfo` (`lib/expressir/p28/type_info.rb`):
   defined-type/aggregate/fundamental resolution and instance-element
   wrapper names shared by the configured faces.
+- `Expressir::P28::Year` (`lib/expressir/p28/year.rb`): the
+  `map="xs:year"` extension lexical mapping (10.2.13.2).
+- `Expressir::P28::Validation` (`lib/expressir/p28/validation.rb`):
+  derived + user-supplied external XML Schema compilation/validation
+  and external declaration lookup (10.2.19/10.2.21/10.3.7.3).
 - `Expressir::P28::ConfiguredUos` (`lib/expressir/p28/configured_uos.rb`):
   configured clause 9 writer/reader; `P28::Uos.emit`/`parse` dispatch
   to it when `configuration.configured?` and keep the native/default
@@ -263,6 +280,8 @@ aggregates, schema `namespace` aliases, schema `include`,
 - Specs: `spec/expressir/p28/configuration_spec.rb`,
   `configured_uos_spec.rb`, `xsd_configured_spec.rb`,
   `configured_uos_residuals_spec.rb`, `xsd_configured_residuals_spec.rb`,
-  `document_spec.rb`, `spec/expressir/commands/p28_spec.rb`.
+  `validation_spec.rb`, `document_spec.rb`,
+  `spec/expressir/commands/p28_spec.rb`; fixtures/goldens
+  `spec/fixtures/p28/{year_map,implementation_demo,ref_demo,container_demo}.*`.
 - Docs: `docs/_pages/p28.adoc`, `docs/_guides/compat/interchange.adoc`
   (D-04), `docs/_guides/compat/toolchain.adoc`, `README.adoc`.

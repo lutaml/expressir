@@ -162,9 +162,9 @@ RSpec.describe Expressir::Conformance::Matrix do
       "clause-9-uos", "clause-5-9.2.1-document-envelope"
     )
     configured = p28["tiers"].find { |tier| tier["id"] == "clause-8-10-configured-binding" }
-    expect(configured["status"]).to eq("partial")
-    expect(configured["residuals"]).to include("D-04")
-    expect(p28["status"]).to eq("partial")
+    expect(configured["status"]).to eq("implemented")
+    expect(configured).not_to have_key("residuals")
+    expect(p28["status"]).to eq("implemented")
   end
 
   it "covers the seven interchange round-trip gates" do

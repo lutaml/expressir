@@ -1,0 +1,5 @@
+<cd:uos xmlns:cd="URN:my_company.com:iso_10303_28/container_demo" xmlns:exp="urn:iso:std:iso:10303:-28:ed-2:tech:XMLschema:common" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="uos01" express="container_demo">
+  <cd:Role id="id1">
+    <Name>Ronald</Name>
+  </cd:Role>
+</cd:uos>

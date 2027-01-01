@@ -52,9 +52,8 @@ from the source it names.
 
 | `p28`
 | `Expressir::P28` + `spec/fixtures/p28/`
-| Clause 7 default binding, clauses 8/10 configured binding (status
-  `partial`; residual divergence D-04), clause 9 uos, clause 5/9.2.1
-  document envelope.
+| Clause 7 default binding, clauses 8/10 configured binding (D-04
+  residuals closed), clause 9 uos, clause 5/9.2.1 document envelope.
 
 | `interop`
 | `Expressir::Interop` + `Expressir::Express::Shtolo` +
@@ -81,7 +80,7 @@ from the source it names.
   evidence spec pins it.
 * `partial` — the gate ships with documented residuals or mapping
   losses; the matrix lists them under `residuals` and cites the
-  residual ids (for example D-04) where one exists.
+  divergence ids (for example an open `D-xx` entry) where one exists.
 * `residual` — a gap tracked in the matrix without a shipped gate.
 
 == Regenerating and verifying

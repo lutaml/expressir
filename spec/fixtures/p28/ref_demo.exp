@@ -1,0 +1,8 @@
+SCHEMA ref_demo;
+  TYPE code = STRING;
+  END_TYPE;
+  ENTITY role;
+    name : STRING;
+    c : code;
+  END_ENTITY;
+END_SCHEMA;

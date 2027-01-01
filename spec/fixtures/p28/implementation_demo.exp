@@ -1,0 +1,5 @@
+SCHEMA implementation_demo;
+  ENTITY role;
+    name : STRING;
+  END_ENTITY;
+END_SCHEMA;

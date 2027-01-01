@@ -61,4 +61,21 @@ RSpec.describe Expressir::Express::NodePositionIndex do
     expect(described_class::COLLECTION_REGISTRY[Expressir::Model::Declarations::Schema])
       .to include(:entities, :types, :functions)
   end
+
+  it "indexes from the captured source_length without formatting the nodes" do
+    nodes = []
+    Expressir::Express::ModelTraversal.each_model([exp_file]) do |node, _key|
+      nodes << node if node.is_a?(Expressir::Model::ModelElement)
+    end
+    before = nodes.count { |node| node.instance_variable_defined?(:@formatted_source) }
+
+    described_class.new(exp_file, line_map)
+
+    after = nodes.count { |node| node.instance_variable_defined?(:@formatted_source) }
+    expect(after).to eq(before)
+    expect(index.nodes.map { |entry| entry[:node] }).to include(
+      a_kind_of(Expressir::Model::Declarations::Schema),
+      a_kind_of(Expressir::Model::Declarations::Entity),
+    )
+  end
 end

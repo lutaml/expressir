@@ -27,6 +27,7 @@ expressir export-uml-xmi path/to/schema.exp -o schema.xmi
 expressir export-expressg path/to/schema.exp -o schema.dim.json
 expressir export-expressg path/to/schema.exp --format svg -o schema.svg
 expressir export-expressg path/to/schema.exp --remark-plan --output-dir OUT
+expressir export-expressg path/to/schema.exp --remark-plan --dry-run
 expressir export-expressg-svg path/to/schema.exp -o schema.svg
 ----
 

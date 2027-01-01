@@ -210,6 +210,8 @@ module Expressir
                               desc: "Emit every page of the automatic page plan"
     method_option :remark_plan, type: :boolean, default: false,
                                 desc: "Emit one SVG per __expressg remark block at its image:: path, with a manifest"
+    method_option :dry_run, type: :boolean, default: false,
+                            desc: "With --remark-plan, validate and render pages without writing; print the manifest"
     method_option :output_dir, type: :string,
                                desc: "Directory root for generated page files and manifest"
     method_option :output, type: :string, aliases: "-o",

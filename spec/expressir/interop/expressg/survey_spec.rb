@@ -111,7 +111,8 @@ RSpec.describe Expressir::Interop::Expressg::Survey do
 
   describe "real iso-10303 sample (read-only)" do
     let(:sample_dir) do
-      "/Users/mulgogi/src/mn/iso-10303/schemas/resources/set_theory_schema"
+      root = ENV["ISO_10303_SCHEMAS"] || "/Users/mulgogi/src/mn/iso-10303/schemas"
+      File.join(root, "resources/set_theory_schema")
     end
 
     it "surveys the schema directory without modifying it" do

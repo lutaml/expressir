@@ -314,6 +314,33 @@ RSpec.describe Expressir::Commands::ExportExpressg do
       end
     end
 
+    it "validates and renders remark-plan pages without writing in dry-run" do
+      Dir.mktmpdir do |dir|
+        exp = File.join(dir, "set_theory_schema.exp")
+        FileUtils.cp(fixture_path("set_theory_schema"), exp)
+        before = Dir.children(dir).sort
+        output = begin
+          stdout, = capture_streams do
+            described_class.new(
+              { remark_plan: true, dry_run: true },
+            ).run(exp)
+          end
+          stdout
+        rescue Thor::Error => e
+          skip "etassia DIM 0.2 renderer not available: #{e.message}" if e.message.include?("etassia")
+          raise
+        end
+
+        expect(Dir.children(dir).sort).to eq(before)
+        entries = JSON.parse(output)
+        expect(entries.length).to eq(1)
+        entry = entries.first
+        expect(entry["path"]).to eq("set_theory_schemaexpg1.svg")
+        expect(entry["page"]).to eq(1)
+        expect(entry["ordinals"]).to eq((1..21).map(&:to_s))
+      end
+    end
+
     it "prints an empty manifest and warns when a schema has no __expressg blocks" do
       Dir.mktmpdir do |dir|
         exp = File.join(dir, "plain.exp")
@@ -378,6 +405,8 @@ RSpec.describe Expressir::Commands::ExportExpressg do
           .to raise_error(Thor::Error, /--remark-plan cannot be combined/)
         expect { described_class.new({ remark_plan: true, format: "dim" }).run(exp) }
           .to raise_error(Thor::Error, /--remark-plan emits SVG page files/)
+        expect { described_class.new({ dry_run: true }).run(exp) }
+          .to raise_error(Thor::Error, /--dry-run requires --remark-plan/)
         expect { described_class.new({ all_pages: true, page: "1" }).run(exp) }
           .to raise_error(Thor::Error, /use either --page or --all-pages/)
         expect do
@@ -411,8 +440,8 @@ RSpec.describe Expressir::Commands::ExportExpressg do
 
   describe "real iso-10303 sample (read-only)" do
     let(:corpus_exp) do
-      "/Users/mulgogi/src/mn/iso-10303/schemas/resources/set_theory_schema/" \
-        "set_theory_schema.exp"
+      root = ENV["ISO_10303_SCHEMAS"] || "/Users/mulgogi/src/mn/iso-10303/schemas"
+      File.join(root, "resources/set_theory_schema/set_theory_schema.exp")
     end
 
     it "emits the corpus page DIM documents without writing to the corpus" do

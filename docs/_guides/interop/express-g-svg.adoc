@@ -54,13 +54,18 @@ or `<anchor>.svg`) plus `manifest.json` under `--output-dir`; without
 `--output-dir` they write a JSON array of DIM documents to stdout. With
 `--format svg` the page documents are rendered by etassia.
 
-`--remark-plan` writes one SVG per `__expressg` block at the block's
-`image::` path relative to the `.exp` (rooted at `--output-dir` when
-given) and emits a manifest of `{path, sha256, page, ordinals}`:
+`--remark-plan` writes one SVG per plannable `__expressg` block at the
+block's `image::` path relative to the `.exp` (rooted at `--output-dir`
+when given) and emits a manifest of `{path, sha256, page, ordinals}`.
+Blocks whose `[.svgmap]` list is empty or absent carry no hotspot plan
+and are skipped (reported through the PagePlan diagnostics, legacy
+assets untouched). With `--dry-run` the pages are validated and
+rendered without writing and the manifest is printed to stdout:
 
 [source,shell]
 ----
 expressir export-expressg path/to/schema.exp --remark-plan --output-dir DIR
+expressir export-expressg path/to/schema.exp --remark-plan --dry-run
 expressir export-expressg path/to/schema.exp --remark-plan --manifest manifest.json
 ----
 
@@ -111,19 +116,44 @@ The EXPRESS-G mapping is:
 
 * entities are solid rect boxes; types are dashed boxes; subtype
   constraints are ellipses; simple types carry double bars; inter-schema
-  references are frame boxes; page references and inter-schema reference
-  symbols are rounded boxes;
+  references are rounded boxes inside a solid frame (USE) or a dashed
+  frame (REFERENCE) carrying the qualified `schema.def` name and any
+  rename below it; page references are rounded boxes `page,ref name`
+  (origin page) and `page,ref (origins)` (target page);
 * relations carry line weight and style (`solid`/`dashed`/`thick`) and
   endpoint glyphs (`open-circle`, `open-arrow`), with role names,
   cardinalities and `(DER)`/`(INV)`/`(RT)` markers as positioned labels;
-  an ONEOF/AND branch marker (`1`/`&`) is emitted once per branch group,
-  on the first subtype edge of the group, as in Annex D;
+  an ONEOF branch marker (`1`) or AND branch marker (`&`) is emitted
+  once per branch group, on the first subtype edge of the group, as in
+  Annex D; the subtype-constraint-to-supertype line is dashed and
+  `TOTAL_OVER` coverage lines are solid, all ending in open arrows;
+* constraints use Annex D's only constraint notation
+  (ISO 10303-11:2004 Annex D, scls-d53): `*` precedes the name of an
+  entity that is a rule parameter, an attribute constrained by a `WHERE`
+  or `UNIQUE` clause (explicit, derived or inverse, including a
+  qualified `SELF\entity.attribute` UNIQUE reference), a defined type
+  constrained by a `WHERE` clause, and a UNIQUE aggregation letter
+  (`*A[1:3]`); a subtype constraint carrying an ONEOF/AND expression is
+  marked `*` in its ellipse;
+* `SUPERTYPE OF` expressions use the Annex D branch markers: `1` for
+  each ONEOF group and `&` for each AND group (an AND chain is one
+  group); `ANDOR` and nested boolean structure have no EXPRESS-G
+  notation, so those subtype lines stay unmarked while any nested
+  ONEOF/AND groups are still marked;
+* schema-level diagrams draw the schema boxes (divider, name in the
+  upper half), USE lines solid and REFERENCE lines dashed with the open
+  circle at the used/referenced schema, and attach the definition names
+  (with `original > rename`) as relationship-line labels above (USE) or
+  below (REFERENCE) the line;
 * the graph asks the layout engine for a layered left-to-right layout with
   orthogonal edge routing (`edge.routing: orthogonal`) and generous node
   and layer spacing; the emitter itself computes no positions;
 * document `title` and `description` become the SVG `<title>` and
   `<desc>` ("Complete entity level diagram of … (Page X of N)");
-* hotspot links from `[.svgmap]` lists become node `link` hrefs.
+* hotspot links from `[.svgmap]` lists become node `link` hrefs,
+  numeric ordinals as `<a href="N">` and legacy name-form ordinals as
+  `<a href="name">`, so the svgmap list and the SVG anchors keep a
+  one-to-one correspondence.
 
 == Engine requirement
 
@@ -161,8 +191,26 @@ bundle exec rake expressg:survey
 EXPRESSG_SURVEY_JSON=/tmp/expressg-survey.json bundle exec rake expressg:survey
 ----
 
-Regenerate every referenced page SVG into a tree mirroring `schemas/`
-(and write `manifest.json` at its root):
+`expressg:check` is the dry-run: it parses every target schema, plans its
+pages, validates every DIM 0.2 document, renders through etassia and
+checks the SVG hotspot contract (each `<a href>` anchor matches a
+`[.svgmap]` ordinal token). It writes nothing and exits non-zero on a
+parse failure, a DIM validation error, a render failure or a hotspot
+mismatch. Known source diagnostics (`missing_image`,
+`non_contiguous_ordinals`, `unknown_schema`, ...) and blocks without a
+hotspot plan are reported, not treated as failures:
+
+[source,shell]
+----
+bundle exec rake expressg:check
+EXPRESSG_MANIFESTS=schemas-srl.yml,schemas_module.yml \
+  EXPRESSG_REPORT_JSON=/tmp/expressg-check.json bundle exec rake expressg:check
+EXPRESSG_RENDER=0 bundle exec rake expressg:check
+----
+
+Regenerate every plannable page SVG into a tree mirroring `schemas/`
+(and write `manifest.json` with `{path, sha256, page, ordinals}`
+entries at its root):
 
 [source,shell]
 ----
@@ -178,12 +226,82 @@ EXPRESSG_OUTPUT_DIR=~/src/mn/iso-10303/schemas \
 ----
 
 Both tasks honour `ISO_10303_SCHEMAS` (default
-`~/src/mn/iso-10303/schemas`). Regeneration fails fast with the
-renderer's message until an etassia release with DIM 0.2 support is
-installed.
+`~/src/mn/iso-10303/schemas`) and `EXPRESSG_MANIFESTS` (comma-separated
+schema manifests, paths relative to the working directory; default is
+every `.exp` file under the schemas root). `EXPRESSG_MANIFEST` points at
+an expected manifest to detect drift (`regenerate` then `check` with the
+emitted manifest). Blocks with no svgmap occurrence (`empty_svgmap`,
+`missing_svgmap`) or remark-only files with no schema declaration
+(`no_schema`) have no hotspot plan: they are reported under
+`skipped_blocks` and their legacy assets are left untouched.
+
+Rendering uses the same engine resolution as the CLI (`etassia` DIM 0.2).
+Set `EXPRESSIR_ETASSIA_LIB` to an `etassia-native` gem or checkout root
+to load the native engine in-process for a corpus pass; otherwise the
+per-page bridge or CLI is used, and regeneration fails fast with the
+renderer's message when no DIM 0.2 engine exists.
+
+== Annex D figure audit
+
+`spec/expressir/interop/expressg/annex_d_spec.rb` maps the canonical
+figures and rule clauses of ISO 10303-11:2004 Annex D to the emitted
+DIM 0.2 formations:
+
+[cols="1,3"]
+|===
+| Figure / clause | Formation covered
+
+| fig-d1, fig-d2, fig-d15 | Two-page complete entity diagram, page
+reference boxes `page,ref name` / `page,ref (origins)`, `(INV)` and
+domain-rule `*` role mark
+| fig-d3, fig-d4 | Simple data types and `GENERIC_ENTITY` with the right
+double rule
+| fig-d5 – fig-d7 | Dashed SELECT (left rule) and ENUMERATION (right
+rule), abbreviated defined-type symbol, no enumeration literal list
+| fig-d8, fig-d18 | `(EX)` extensible constructed types and thick
+extension lines with open circles at the extensions
+| fig-d9 – fig-d12 | Defined type dashed box, entity solid box, subtype
+constraint ellipse, schema box with divider
+| fig-d13, fig-d14, fig-d17 | Line styles, relationship directions, role
+names and cardinalities
+| fig-d16, fig-d24 | Inter-schema reference symbols in solid (USE) and
+dashed (REFERENCE) frames, rename below the qualified name
+| fig-d19, fig-d20 | `(ABS)` in a subtype-constraint ellipse and `(AE)`
+in an abstract entity box
+| fig-d21 | `TOTAL_OVER`: dashed line to the constrained supertype,
+solid coverage lines to the subtypes, open arrows; ONEOF `1` marker
+| fig-d22, fig-d23 | Inheritance trees with branch markers and `(RT)`
+redeclared attributes
+| fig-d25, fig-d26 | Schema-level diagrams: schema boxes, USE/REFERENCE
+lines with circles at the used/referenced schema, names and renames
+| scls-d53, scls-d54 | Constraint `*` marks (rule parameters, WHERE and
+UNIQUE attributes, constrained defined types, UNIQUE aggregations),
+constructed/defined data type notes
+|===
 
 == Scope limits
 
-The documented DIM losses carry through: `SUPERTYPE OF` expressions,
-`WHERE` rules and `UNIQUE` constraints are not drawn; a page contains the
-definitions and hotspot occurrences the remark block lists.
+* EXPRESS-G (ISO 10303-11:2004 Annex D) has no notation for EXPRESS's
+  constraint mechanisms beyond cardinalities and the `*` marker:
+  `WHERE` rules, `UNIQUE` clauses and `RULE` bodies are not drawn as
+  text. The emitter applies the Annex D `*` marks to the constrained
+  entity (rule parameter), attribute (WHERE/UNIQUE, explicit, derived or
+  inverse), defined type (WHERE) and UNIQUE aggregation (`*A[1:3]`), and
+  marks a subtype constraint `*` when it defines an ONEOF/AND relation.
+* `SUPERTYPE OF` expressions: Annex D defines only the ONEOF (`1`) and
+  AND (`&`) branch markers, the `*` subtype-constraint mark and
+  `TOTAL_OVER` coverage arrows. `ANDOR` and nested boolean expressions
+  have no EXPRESS-G notation; every subtype edge is still drawn and each
+  ONEOF/AND group is marked.
+* An enumeration's literal list is not drawn (Annex D scls-d54); the
+  emitter uses the abbreviated defined-type form for SELECT and
+  ENUMERATION representations.
+* Schema-level interface names ride the relationship line as DIM 0.2
+  labels; the separate arrow-headed connector lines of fig-d25 are not
+  part of the DIM 0.2 vocabulary.
+* A page contains the definitions and hotspot occurrences its
+  `__expressg` block lists (or the automatic page plan for schemas
+  without remarks). Blocks without a `[.svgmap]` hotspot plan are
+  reported by `expressg:check` / `expressg:regenerate` and their legacy
+  assets are left untouched.
+

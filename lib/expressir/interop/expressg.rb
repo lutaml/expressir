@@ -21,6 +21,7 @@ module Expressir
       # remark-plan writer).
       class Error < StandardError; end
 
+      autoload :Corpus, "#{__dir__}/expressg/corpus"
       autoload :Dim, "#{__dir__}/expressg/dim"
       autoload :EntityPageBuilder, "#{__dir__}/expressg/entity_page_builder"
       autoload :EntityGraph, "#{__dir__}/expressg/entity_graph"

@@ -86,6 +86,28 @@ RSpec.describe Expressir::Express::Core do
     end
   end
 
+  it "checks a serialized wire JSON string through check_model_hash_json" do
+    source = <<~EXP
+      SCHEMA a;
+      ENTITY e SUBTYPE OF (ghost);
+        x : STRING;
+      END_ENTITY;
+      END_SCHEMA;
+    EXP
+    wire = described_class.parse_to_model_hash(source, "a.exp")
+    wire_json = JSON.generate(wire)
+    signatures = lambda do |notes|
+      notes.map { |n| [n.id, n.severity, n.schema, n.message] }
+    end
+    notes = described_class.check_model_hash_json(wire_json)
+    aggregate_failures do
+      expect(notes).not_to be_empty
+      expect(notes).to all(be_a(Expressir::Core::CheckNote))
+      expect(signatures.call(notes))
+        .to eq(signatures.call(described_class.check_model_hash(wire)))
+    end
+  end
+
   it "re-parses edits through the incremental session with the full-parse wire" do
     skip "incremental session API unavailable" unless described_class.incremental_session_available?
 

@@ -46,6 +46,7 @@ module Expressir
         return check_via_core if @use_core && core_check_available?
 
         @notes = []
+        reset_lookup_caches
         @repository.schemas.compact.each { |schema| check_schema(schema) }
         self
       end
@@ -55,26 +56,101 @@ module Expressir
       end
 
       def check_via_core
-        # The Ruby Checker sees the whole repository (cross-file
-        # interfaces, self-schema defining schemas), so the wire keeps
-        # the repository shape when the model has one.
-        wire =
-          if @repository.respond_to?(:files)
-            {
-              "_class" => "Expressir::Model::Repository",
-              "files" => @repository.files.compact.map(&:to_hash),
-            }
-          else
-            @repository.to_hash
-          end
-        @notes = Expressir::Express::Core.check_model_hash(wire, @dialect)
-          .map do |note|
-            Note.new(
-              id: note.id.to_sym, severity: note.severity.to_sym,
-              schema: note.schema, message: note.message
-            )
-          end
+        @notes = core_check_notes.map do |note|
+          Note.new(
+            id: note.id.to_sym, severity: note.severity.to_sym,
+            schema: note.schema, message: note.message
+          )
+        end
         self
+      end
+
+      # The CheckNote list from the native core checker: the retained
+      # per-file core wires are passed straight through when every file
+      # carries one (issue #1063 — the single-file core parse lane keeps
+      # the exact attached wire, so the check skips rebuilding the
+      # repository hash from the model and encoding it); otherwise the
+      # wire is rebuilt from the model (the batch and Ruby lanes, and
+      # models whose retained wire was invalidated by a later mutation).
+      def core_check_notes
+        if (retained = retained_repository_wire_json)
+          Expressir::Express::Core.check_model_hash_json(retained, @dialect)
+        else
+          Expressir::Express::Core.check_model_hash(repository_wire, @dialect)
+        end
+      end
+
+      # The Ruby Checker sees the whole repository (cross-file
+      # interfaces, self-schema defining schemas), so the wire keeps
+      # the repository shape when the model has one.
+      def repository_wire
+        if @repository.respond_to?(:files)
+          {
+            "_class" => "Expressir::Model::Repository",
+            "files" => @repository.files.compact.map(&:to_hash),
+          }
+        else
+          @repository.to_hash
+        end
+      end
+
+      # The repository wire JSON assembled from the retained per-file
+      # core wires, or the retained wire of a single parsed ExpFile, or
+      # nil when any file has no usable retained wire. A stale wire is
+      # never trusted: attribute writers clear the owning ExpFile's wire
+      # (ModelElement#record_mutation), and the structural stamp check
+      # catches in-place collection edits; modified models take the
+      # model-rebuild path.
+      def retained_repository_wire_json
+        return retained_file_wire(@repository) if @repository.is_a?(Model::ExpFile)
+        return nil unless @repository.respond_to?(:files)
+
+        files = @repository.files&.compact
+        return nil if files.nil? || files.empty?
+
+        wires = files.map do |file|
+          wire = retained_file_wire(file)
+          return nil unless wire
+
+          wire
+        end
+        '{"_class":"Expressir::Model::Repository","files":[' \
+          "#{wires.join(',')}]}"
+      end
+
+      def retained_file_wire(file)
+        return nil unless file.is_a?(Model::ExpFile)
+
+        wire = file.core_wire
+        return nil unless wire.is_a?(String)
+        return nil unless file.core_wire_stamp == file.structural_stamp
+
+        wire
+      end
+
+      # Clears the per-run declaration lookup caches. They are keyed by
+      # schema/declaration identity ({}.compare_by_identity): a model
+      # element hashes its whole subtree through Lutaml's
+      # ComparableModel, so a plain Hash keyed on one turns a per-node
+      # lookup into an O(schema) walk (issue #1059).
+      def reset_lookup_caches
+        @entity_indexes = nil
+        @type_indexes = nil
+        @visible_from = nil
+        @visible_indexes = nil
+        @function_indexes = nil
+        @function_names = nil
+        @constants_env = nil
+        @declaration_indexes = nil
+        @type_or_entity_indexes = nil
+        @repository_declared_names = nil
+        @repository_entity_index = nil
+        @supertype_closures = nil
+        @entity_attributes = nil
+        @resource_names = nil
+        @subtype_clean = nil
+        @bound_identifiers = nil
+        @alias_maps = nil
       end
 
       def errors
@@ -106,6 +182,7 @@ module Expressir
         sqrt tan typeof usedin value value_in value_unique exists
         blength insert remove
       ].freeze
+      BUILTIN_MAP = BUILTINS.to_h { |name| [name, true] }.freeze
 
       USE_ITEM_KINDS = [Model::Declarations::Entity, Model::Declarations::Type].freeze
       REFERENCE_ITEM_KINDS = [
@@ -275,10 +352,7 @@ module Expressir
       # scope's expressions: the schema's constants, plus the scope's
       # own parameters/variables/attributes.
       def expression_env(schema, scope)
-        env = {}
-        Array(schema.constants).each do |constant|
-          env[constant.id&.safe_downcase] = constant.type if constant.id
-        end
+        env = schema_constants_env(schema).dup
         case scope
         when Model::Declarations::Entity
           Array(scope.attributes).each do |attr|
@@ -297,6 +371,16 @@ module Expressir
           end
         end
         env
+      end
+
+      def schema_constants_env(schema)
+        (@constants_env ||= {}.compare_by_identity)[schema] ||= begin
+          env = {}
+          Array(schema.constants).each do |constant|
+            env[constant.id&.safe_downcase] = constant.type if constant.id
+          end
+          env
+        end
       end
 
       def check_binary_expression_types(schema, node)
@@ -520,9 +604,21 @@ module Expressir
       def schema_function(schema, node)
         callee = node.function
         return nil unless callee.is_a?(Model::References::SimpleReference)
+        return nil unless callee.id
 
-        Array(schema.functions).find do |function|
-          function.id&.safe_downcase == callee.id&.safe_downcase
+        schema_function_index(schema)[callee.id.safe_downcase]
+      end
+
+      def schema_function_index(schema)
+        (@function_indexes ||= {}.compare_by_identity)[schema] ||= begin
+          index = {}
+          Array(schema.functions).each do |function|
+            id = function.id
+            next unless id
+
+            index[id.safe_downcase] ||= function
+          end
+          index
         end
       end
 
@@ -555,12 +651,30 @@ module Expressir
         entity = entity_for_reference(schema, base_node)
         return :unknown unless entity
 
-        attr = Array(entity.attributes).find do |candidate|
-          candidate.id&.safe_downcase == node.attribute&.id&.safe_downcase
-        end
+        attr = entity_attribute(entity, node.attribute&.id)
         return :unknown unless attr
 
         static_type(schema, attr.type, depth + 1)
+      end
+
+      def entity_attribute(entity, name)
+        key = name&.safe_downcase
+        return nil unless key
+
+        entity_attribute_index(entity)[key]
+      end
+
+      def entity_attribute_index(entity)
+        (@entity_attributes ||= {}.compare_by_identity)[entity] ||= begin
+          index = {}
+          Array(entity.attributes).each do |attr|
+            id = attr.id if attr.is_a?(Model::Identifier)
+            next unless id
+
+            index[id.safe_downcase] ||= attr
+          end
+          index
+        end
       end
 
       def entity_for_reference(schema, node)
@@ -747,9 +861,7 @@ module Expressir
 
           return nil unless owner.is_a?(Model::Declarations::Entity)
 
-          attr = Array(owner.attributes).find do |candidate|
-            candidate.id&.safe_downcase == node.attribute&.id&.safe_downcase
-          end
+          attr = entity_attribute(owner, node.attribute&.id)
           resolved_declaration(schema, attr&.type, depth + 1)
         when Model::References::IndexReference
           element = index_element_type_node(schema, node.ref, depth + 1)
@@ -780,9 +892,45 @@ module Expressir
           expr_entity.is_a?(Model::Declarations::Entity)
 
         slot_entity.id&.safe_downcase == expr_entity.id&.safe_downcase ||
-          expr_entity.supertype_closure
-            .map { |e| e.id&.safe_downcase }
-            .include?(slot_entity.id&.safe_downcase)
+          entity_supertype_closure(expr_entity)
+            .any? { |e| e.id&.safe_downcase == slot_entity.id&.safe_downcase }
+      end
+
+      # Entity#supertype_closure rescans the enclosing repository's schemas
+      # on every hop; resolve the hops through one name index and memoize
+      # the closure per entity (it runs per attribute redeclaration and
+      # initializer comparison).
+      def entity_supertype_closure(entity)
+        (@supertype_closures ||= {}.compare_by_identity)[entity] ||= begin
+          closure = []
+          visited = { entity.id&.safe_downcase => true }
+          queue = Array(entity.subtype_of).map { |ref| ref_id(ref) }
+          while (name = queue.shift)
+            key = name&.safe_downcase
+            next if key.nil? || visited.key?(key)
+
+            supertype = repository_entity_index[key]
+            next unless supertype
+
+            visited[key] = true
+            closure << supertype
+            queue.concat(Array(supertype.subtype_of).map { |ref| ref_id(ref) })
+          end
+          closure
+        end
+      end
+
+      def repository_entity_index
+        @repository_entity_index ||= begin
+          index = {}
+          @repository.schemas.compact.each do |schema|
+            Array(schema.entities).each do |entity|
+              id = entity.id&.safe_downcase
+              index[id] ||= entity if id
+            end
+          end
+          index
+        end
       end
 
       # Self-qualified literals naming the CURRENT schema (#125): local
@@ -890,13 +1038,24 @@ module Expressir
       end
 
       def foreign_declaration(schema, name)
-        key = name.safe_downcase
-        DECL_COLLECTIONS.each do |coll|
-          Array(schema.public_send(coll)).each do |d|
-            return d if d.id&.safe_downcase == key
+        foreign_declaration_index(schema)[name.safe_downcase]
+      end
+
+      # First declaration per case-folded id across the named
+      # collections, in DECL_COLLECTIONS order.
+      def foreign_declaration_index(schema)
+        (@declaration_indexes ||= {}.compare_by_identity)[schema] ||= begin
+          index = {}
+          DECL_COLLECTIONS.each do |coll|
+            Array(schema.public_send(coll)).each do |decl|
+              id = decl.id
+              next unless id
+
+              index[id.safe_downcase] ||= decl
+            end
           end
+          index
         end
-        nil
       end
 
       def iface_schema_name(iface)
@@ -904,17 +1063,15 @@ module Expressir
       end
 
       def resource_names(iface)
-        Array(iface.items).filter_map do |item|
-          ref = item.ref.is_a?(String) ? item.ref : item.ref&.id
-          ref || item.id
-        end.map(&:safe_downcase)
+        (@resource_names ||= {}.compare_by_identity)[iface] ||=
+          Array(iface.items).filter_map do |item|
+            ref = item.ref.is_a?(String) ? item.ref : item.ref&.id
+            ref || item.id
+          end.map(&:safe_downcase)
       end
 
       def foreign_decl?(schema, name)
-        key = name.safe_downcase
-        DECL_COLLECTIONS.any? do |coll|
-          Array(schema.public_send(coll)).any? { |d| d.id&.safe_downcase == key }
-        end
+        foreign_declaration_index(schema).key?(name.safe_downcase)
       end
 
       # eeng check-p11 context checks (kernel/check.lisp:160-201,
@@ -982,12 +1139,25 @@ module Expressir
       end
 
       def resolves_to_type_or_entity?(schema, name)
-        key = name.safe_downcase
-        schema.children.any? do |child|
-          next false unless child.id&.safe_downcase == key
+        type_or_entity_index(schema).key?(name.safe_downcase)
+      end
 
-          child.is_a?(Model::Declarations::Type) || child.is_a?(Model::Declarations::Entity) ||
-            (child.is_a?(Model::Declarations::InterfacedItem) && interface_item_type_or_entity?(child))
+      # One pass over the schema's children per schema: the name set of
+      # its types, entities and type/entity interfaced items.
+      def type_or_entity_index(schema)
+        (@type_or_entity_indexes ||= {}.compare_by_identity)[schema] ||= begin
+          index = {}
+          schema.children.each do |child|
+            id = child.id if child.is_a?(Model::HasId)
+            next unless id
+            next unless child.is_a?(Model::Declarations::Type) ||
+              child.is_a?(Model::Declarations::Entity) ||
+              (child.is_a?(Model::Declarations::InterfacedItem) &&
+                interface_item_type_or_entity?(child))
+
+            index[id.safe_downcase] = true
+          end
+          index
         end
       end
 
@@ -1034,7 +1204,7 @@ module Expressir
       end
 
       def subtype_clean_memo(schema)
-        (@subtype_clean ||= {})[schema] ||= {}
+        (@subtype_clean ||= {}.compare_by_identity)[schema] ||= {}
       end
 
       # Returns true when a cycle is reachable from +node+; +path_keys+ is
@@ -1245,7 +1415,7 @@ module Expressir
             next
           end
 
-          supertype = entity.supertype_closure
+          supertype = entity_supertype_closure(entity)
             .find { |st| st.id&.safe_downcase == sup_id.safe_downcase }
           if supertype.nil?
             # The named supertype may be foreign (USE FROM) and thus
@@ -1471,17 +1641,18 @@ module Expressir
         ids
       end
 
-      def each_reference(node, &block)
+      def each_reference(node, cache = nil, &block)
         case node
         when Model::References::SimpleReference then yield node
         when Model::ModelElement
-          node.class.attributes.each_key do |attr|
-            next if Model::ModelElement::SKIP_ATTRIBUTES.include?(attr) || attr == :parent
-
+          cache ||= Model::ModelElement.traversal_attributes_cache
+          attributes = cache[node.class] ||
+            node.class.traversal_attributes(cache)
+          attributes.each do |attr|
             value = node.public_send(attr)
             case value
-            when Array then value.each { |item| each_reference(item, &block) }
-            when Model::ModelElement then each_reference(value, &block)
+            when Array then value.each { |item| each_reference(item, cache, &block) }
+            when Model::ModelElement then each_reference(value, cache, &block)
             end
           end
         end
@@ -1502,8 +1673,26 @@ module Expressir
       end
 
       def find_type(schema, id)
-        key = id.safe_downcase
-        schema.types.find { |t| t.id.safe_downcase == key }
+        schema_type_index(schema)[id.safe_downcase]
+      end
+
+      def schema_type_index(schema)
+        (@type_indexes ||= {}.compare_by_identity)[schema] ||= begin
+          index = {}
+          Array(schema.types).each do |type|
+            type_id = type.id
+            next unless type_id
+
+            index[type_id.safe_downcase] ||= type
+          end
+          index
+        end
+      end
+
+      # SelfSchemaReference.declared? checks the named collections one
+      # by one; the declaration index answers in one lookup.
+      def declared_in_schema?(schema, key)
+        foreign_declaration_index(schema).key?(key.safe_downcase)
       end
 
       # ISO 10303-11 rule 258: select_list items are named_types —
@@ -1511,13 +1700,28 @@ module Expressir
       # in this schema or any repository schema (interface-visible).
       def select_item_resolves?(schema, id)
         return true if find_entity(schema, id)
-        return true if schema.types.to_a.any? { |t| t.id.safe_downcase == id.safe_downcase }
 
-        @by_name.each_value.any? do |group|
-          group.any? do |other|
-            other.types.to_a.any? { |t| t.id.safe_downcase == id.safe_downcase } ||
-              other.entities.to_a.any? { |e| e.id.safe_downcase == id.safe_downcase }
+        key = id.safe_downcase
+        return true if schema_type_index(schema).key?(key)
+
+        repository_declared_names.include?(key)
+      end
+
+      # Every type/entity name declared in any repository schema.
+      def repository_declared_names
+        @repository_declared_names ||= begin
+          names = Set.new
+          @by_name.each_value do |group|
+            group.each do |other|
+              Array(other.types).each do |type|
+                names << type.id.safe_downcase if type.id
+              end
+              Array(other.entities).each do |entity|
+                names << entity.id.safe_downcase if entity.id
+              end
+            end
           end
+          names
         end
       end
 
@@ -1557,13 +1761,23 @@ module Expressir
       # eeng check-attrib-name-fun: an attribute sharing its name with
       # a function of the same schema can never be referenced cleanly.
       def check_attrib_name_fun(schema, entity)
-        funs = schema.functions.to_a.map { |f| f.id.safe_downcase }
+        funs = schema_function_names(schema)
         entity.attributes.to_a.each do |attr|
           next unless attr.id && funs.include?(attr.id.safe_downcase)
 
           note!(:check_attrib_name_fun, :warning, schema,
                 "ENTITY #{entity.id}: attribute '#{attr.id}' shadows a " \
                 "function of the same name", attr)
+        end
+      end
+
+      def schema_function_names(schema)
+        (@function_names ||= {}.compare_by_identity)[schema] ||= begin
+          names = Set.new
+          Array(schema.functions).each do |function|
+            names << function.id.safe_downcase if function.id
+          end
+          names
         end
       end
 
@@ -1596,7 +1810,7 @@ module Expressir
 
           if parts.length == 2
             item_id = parts[1].safe_downcase
-            next if Expressir::Express::SelfSchemaReference.declared?(target, item_id)
+            next if declared_in_schema?(target, item_id)
 
             note!(:check_string_no_entity, :warning, schema,
                   "string '#{value}' references '#{item_id}' which is not " \
@@ -1615,7 +1829,7 @@ module Expressir
         entity_id = parts[1].safe_downcase
         entity = find_entity(target, parts[1])
         if entity.nil?
-          return if Expressir::Express::SelfSchemaReference.declared?(target, entity_id)
+          return if declared_in_schema?(target, entity_id)
 
           note!(:check_string_no_entity, :warning, schema,
                 "string '#{value}' references '#{entity_id}' which is not " \
@@ -1631,17 +1845,18 @@ module Expressir
               "is not declared on entity '#{entity.id}'", literal)
       end
 
-      def each_string(node, &block)
+      def each_string(node, cache = nil, &block)
         case node
         when Model::Literals::String then yield node, node.value
         when Model::ModelElement
-          node.class.attributes.each_key do |attr|
-            next if Model::ModelElement::SKIP_ATTRIBUTES.include?(attr) || attr == :parent
-
+          cache ||= Model::ModelElement.traversal_attributes_cache
+          attributes = cache[node.class] ||
+            node.class.traversal_attributes(cache)
+          attributes.each do |attr|
             value = node.public_send(attr)
             case value
-            when Array then value.each { |item| each_string(item, &block) }
-            when Model::ModelElement then each_string(value, &block)
+            when Array then value.each { |item| each_string(item, cache, &block) }
+            when Model::ModelElement then each_string(value, cache, &block)
             end
           end
         end
@@ -1661,12 +1876,12 @@ module Expressir
         ut = type.underlying_type
         case ut
         when Model::DataTypes::Select
-          if ut.based_on && !resolve_type(schema, ut.based_on)
+          if ut.based_on && !resolve_type?(schema, ut.based_on)
             note!(:check_select_extended_type, :error, schema,
                   "TYPE #{type.id}: BASED_ON '#{ref_id(ut.based_on)}' not found", type)
           end
         when Model::DataTypes::Enumeration
-          if ut.based_on && !resolve_type(schema, ut.based_on)
+          if ut.based_on && !resolve_type?(schema, ut.based_on)
             note!(:check_enumeration_extended_type, :error, schema,
                   "TYPE #{type.id}: BASED_ON '#{ref_id(ut.based_on)}' not found", type)
           end
@@ -1752,7 +1967,7 @@ module Expressir
       end
 
       def builtin?(id)
-        BUILTINS.include?(id.safe_downcase)
+        BUILTIN_MAP.key?(id.safe_downcase)
       end
 
       # Resolve a schema id case-insensitively, preferring the exact-case
@@ -1768,32 +1983,44 @@ module Expressir
 
       def find_entity(schema, id)
         key = id.safe_downcase
-        own = schema.entities.find { |e| e.id.safe_downcase == key }
+        own = schema_entity_index(schema)[key]
         return own if own
 
         # interface AS-renames: the alias names a foreign declaration.
         if (aliased = alias_map(schema)[key])
           foreign, original = aliased
-          return foreign.entities.find { |e| e.id.safe_downcase == original }
+          return schema_entity_index(foreign)[original]
         end
 
-        visible_entities(schema).find { |e| e.id.safe_downcase == key }
+        visible_index(schema, :entities)[key]
       end
 
-      def resolve_type(schema, ref)
+      def schema_entity_index(schema)
+        (@entity_indexes ||= {}.compare_by_identity)[schema] ||= begin
+          index = {}
+          Array(schema.entities).each do |entity|
+            entity_id = entity.id
+            next unless entity_id
+
+            index[entity_id.safe_downcase] ||= entity
+          end
+          index
+        end
+      end
+
+      def resolve_type?(schema, ref)
         id = ref_id(ref)
         return false unless id
 
         key = id.safe_downcase
-        own = schema.types.find { |t| t.id.safe_downcase == key }
-        return true if own
+        return true if schema_type_index(schema).key?(key)
 
         if (aliased = alias_map(schema)[key])
           foreign, original = aliased
-          return foreign.types.any? { |t| t.id.safe_downcase == original }
+          return schema_type_index(foreign).key?(original)
         end
 
-        visible_types(schema).any? { |t| t.id.safe_downcase == key }
+        visible_index(schema, :types).key?(key)
       end
 
       def ref_id(ref)
@@ -1803,13 +2030,19 @@ module Expressir
       # Foreign declarations visible through +schema+'s interfaces. With an
       # item list, the LISTED names are AS-imported: match the originals.
       def visible_from(schema, collection)
-        Array(schema.interfaces).flat_map do |iface|
+        cache = (@visible_from ||= {}.compare_by_identity)
+        per_schema = cache[schema] ||= {}
+        per_schema[collection] ||= Array(schema.interfaces).flat_map do |iface|
           foreign = resolve_schema(iface_schema_name(iface))
           next [] unless foreign
 
           names = resource_names(iface)
           decls = Array(foreign.public_send(collection))
-          names.empty? ? decls : decls.select { |d| names.include?(d.id.safe_downcase) }
+          if names.empty?
+            decls
+          else
+            decls.select { |d| names.include?(d.id.safe_downcase) }
+          end
         end
       end
 
@@ -1821,19 +2054,40 @@ module Expressir
         visible_from(schema, :types)
       end
 
+      # First visible declaration per case-folded id, in visible_from
+      # order.
+      def visible_index(schema, collection)
+        cache = (@visible_indexes ||= {}.compare_by_identity)
+        per_schema = cache[schema] ||= {}
+        per_schema[collection] ||= begin
+          index = {}
+          visible_from(schema, collection).each do |decl|
+            id = decl.id
+            next unless id
+
+            index[id.safe_downcase] ||= decl
+          end
+          index
+        end
+      end
+
       def each_node(root)
         stack = [root]
+        cache = Model::ModelElement.traversal_attributes_cache
         until stack.empty?
           node = stack.pop
           yield node
           next unless node.is_a?(Model::ModelElement)
 
-          node.class.attributes.each_key do |attr|
-            next if Model::ModelElement::SKIP_ATTRIBUTES.include?(attr)
-
+          attributes = cache[node.class] ||
+            node.class.traversal_attributes(cache)
+          attributes.each do |attr|
             value = node.public_send(attr)
             case value
-            when Array then value.each { |item| stack << item if item.is_a?(Model::ModelElement) }
+            when Array
+              value.each do |item|
+                stack << item if item.is_a?(Model::ModelElement)
+              end
             when Model::ModelElement then stack << value
             end
           end

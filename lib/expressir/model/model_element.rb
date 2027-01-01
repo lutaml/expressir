@@ -797,6 +797,34 @@ module Expressir
         end
       end
 
+      # Any attribute write after a core parse invalidates the retained
+      # wire the model was hydrated from (ExpFile#core_wire): the model
+      # no longer matches it, so consumers (the native checker, the Rust
+      # formatter) must work from the model. Nodes are parented by
+      # #wire_parents right after hydration, so the walk reaches the
+      # enclosing ExpFile; unparented nodes have no retained wire to
+      # clear.
+      def record_mutation(attribute_name, value = nil)
+        result = super
+        current = @parent
+        current.invalidate_retained_wire! if current.is_a?(ModelElement)
+        result
+      end
+
+      def record_mutation_collection(attribute_name, value)
+        result = super
+        current = @parent
+        current.invalidate_retained_wire! if current.is_a?(ModelElement)
+        result
+      end
+
+      # Clears the retained wire on the nearest enclosing ExpFile; the
+      # base implementation climbs the parent chain.
+      def invalidate_retained_wire!
+        current = @parent
+        current.invalidate_retained_wire! if current.is_a?(ModelElement)
+      end
+
       # @return [Array<Declaration>]
       def children
         []

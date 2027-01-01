@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+
+<express
+  language_version="2"
+  rcs.date="$Date: $"
+  rcs.revision="$Revision: $">
+
+  <application
+    name="Eurostep EXPRESS Parser (Eep!)"
+    owner="Eurostep Limited"
+    url="www.eurostep.com"
+    version="1.4.45"
+    source="comments.exp"/>
+
+  <schema name="commented">
+    <entity name="item"
+    >
+      <description>
+         a line comment
+      </description>
+      <explicit
+        name="id">
+        <description>
+           a block comment 
+        </description>
+        <builtintype type="INTEGER"
+        />
+      </explicit>
+    </entity>
+
+  </schema>
+
+</express>

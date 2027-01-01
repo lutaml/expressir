@@ -1,0 +1,30 @@
+{
+  "oracle": "Express Engine (eengine)",
+  "version": "5.1.0 (GIT ID: eeng-5.1.0)",
+  "lisp": "SBCL 2.0.1",
+  "release_source": "https://github.com/expresslang/eengine-releases",
+  "source_checkout": "exp-engine-engine (Common Lisp sources; --dot/compare/patch semantics)",
+  "platform_captured": "macOS arm64 native binary at ~/bin/eengine",
+  "capture_date": "2027-01-01",
+  "schema_fixtures": {
+    "small.exp": "pretty, cleanup_parens, path/supertype dot, compare, patch",
+    "small-revised.exp": "compare trial schema",
+    "small-patch.exp": "patch schema (declarations first, then DELETE/RENAME; eengine 5.1.0 pass-2 fails when a patch command precedes a declaration)",
+    "validate_schema.exp": "--validate fixture schema",
+    "population.p21": "--validate clean population",
+    "population-invalid.p21": "--validate invalid population",
+    "stepmod/data/modules/root/arm.exp": "interface graph root (USE FROM mid_arm, REFERENCE FROM leaf)",
+    "stepmod/data/modules/mid/arm.exp": "interface graph middle (USE FROM leaf)",
+    "stepmod/data/resources/leaf/leaf.exp": "interface graph leaf resource"
+  },
+  "golden_normalization": {
+    "dot": "GraphViz body without // comment headers or blank lines",
+    "supertype": "canonical JSON: digraph name, node id map, clusters (duplicate subgraph blocks merged), sorted edges",
+    "express": "EXPRESS text from the SCHEMA line onward (oracle provenance header dropped)",
+    "compare": "canonical JSON: added/removed declaration pairs and modified declarations with inner change lines"
+  },
+  "validate": {
+    "eengine_5_1_0_defect": "*PARSE-MODE* has invalid value NIL",
+    "note": "run-op :validate (plugins/p21/top-level.lisp) calls load-file without binding *parse-mode*, so eengine 5.1.0 and 5.0.20-Beta1 abort with exit 255 before validating the population; the expressir expectations are committed in validate.json"
+  }
+}

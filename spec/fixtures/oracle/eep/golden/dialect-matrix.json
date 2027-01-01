@@ -1,0 +1,182 @@
+{
+  "based_on_enumeration": {
+    "flags": {
+      "-2": {
+        "accepted": true,
+        "errors": [],
+        "exit": 0
+      },
+      "-o": {
+        "accepted": false,
+        "errors": [
+          "SYNTAX ERROR: at line 2 syntax error, unexpected ENUMERATION, expecting ;",
+          "SYNTAX ERROR: at line 4 syntax error, unexpected Identifier, expecting ;",
+          "error parsing file"
+        ],
+        "exit": 1
+      },
+      "-t": {
+        "accepted": false,
+        "errors": [
+          "SYNTAX ERROR: at line 2 syntax error, unexpected ENUMERATION, expecting ;",
+          "SYNTAX ERROR: at line 4 syntax error, unexpected Identifier, expecting ;",
+          "error parsing file"
+        ],
+        "exit": 1
+      }
+    },
+    "note_id": "check_dialect_2004_only"
+  },
+  "based_on_select": {
+    "flags": {
+      "-2": {
+        "accepted": true,
+        "errors": [],
+        "exit": 0
+      },
+      "-o": {
+        "accepted": false,
+        "errors": [
+          "SYNTAX ERROR: at line 8 syntax error, unexpected SELECT, expecting ;",
+          "SYNTAX ERROR: at line 10 syntax error, unexpected Identifier, expecting ;",
+          "error parsing file"
+        ],
+        "exit": 1
+      },
+      "-t": {
+        "accepted": false,
+        "errors": [
+          "SYNTAX ERROR: at line 8 syntax error, unexpected SELECT, expecting ;",
+          "SYNTAX ERROR: at line 10 syntax error, unexpected Identifier, expecting ;",
+          "error parsing file"
+        ],
+        "exit": 1
+      }
+    },
+    "note_id": "check_dialect_2004_only"
+  },
+  "extensible_enumeration": {
+    "flags": {
+      "-2": {
+        "accepted": true,
+        "errors": [],
+        "exit": 0
+      },
+      "-o": {
+        "accepted": false,
+        "errors": [
+          "SYNTAX ERROR: at line 2 syntax error, unexpected ENUMERATION, expecting ;",
+          "error parsing file"
+        ],
+        "exit": 1
+      },
+      "-t": {
+        "accepted": false,
+        "errors": [
+          "SYNTAX ERROR: at line 2 syntax error, unexpected ENUMERATION, expecting ;",
+          "error parsing file"
+        ],
+        "exit": 1
+      }
+    },
+    "note_id": "check_dialect_2004_only"
+  },
+  "extensible_select": {
+    "flags": {
+      "-2": {
+        "accepted": true,
+        "errors": [],
+        "exit": 0
+      },
+      "-o": {
+        "accepted": false,
+        "errors": [
+          "SYNTAX ERROR: at line 5 syntax error, unexpected SELECT, expecting ;",
+          "error parsing file"
+        ],
+        "exit": 1
+      },
+      "-t": {
+        "accepted": false,
+        "errors": [
+          "SYNTAX ERROR: at line 5 syntax error, unexpected SELECT, expecting ;",
+          "error parsing file"
+        ],
+        "exit": 1
+      }
+    },
+    "note_id": "check_dialect_2004_only"
+  },
+  "generic_entity_select": {
+    "flags": {
+      "-2": {
+        "accepted": true,
+        "errors": [],
+        "exit": 0
+      },
+      "-o": {
+        "accepted": false,
+        "errors": [
+          "SYNTAX ERROR: at line 5 syntax error, unexpected Identifier, expecting ;",
+          "error parsing file"
+        ],
+        "exit": 1
+      },
+      "-t": {
+        "accepted": false,
+        "errors": [
+          "SYNTAX ERROR: at line 5 syntax error, unexpected Identifier, expecting ;",
+          "error parsing file"
+        ],
+        "exit": 1
+      }
+    },
+    "note_id": "check_dialect_2004_only"
+  },
+  "inline_subtype_constraint": {
+    "flags": {
+      "-2": {
+        "accepted": true,
+        "errors": [],
+        "exit": 0
+      },
+      "-o": {
+        "accepted": true,
+        "errors": [],
+        "exit": 0
+      },
+      "-t": {
+        "accepted": true,
+        "errors": [],
+        "exit": 0
+      }
+    },
+    "note_id": "check_dialect_deprecated"
+  },
+  "subtype_constraint_declaration": {
+    "flags": {
+      "-2": {
+        "accepted": true,
+        "errors": [],
+        "exit": 0
+      },
+      "-o": {
+        "accepted": false,
+        "errors": [
+          "SYNTAX ERROR: at line 8 syntax error, unexpected Identifier, expecting END_SCHEMA",
+          "error parsing file"
+        ],
+        "exit": 1
+      },
+      "-t": {
+        "accepted": false,
+        "errors": [
+          "SYNTAX ERROR: at line 8 syntax error, unexpected Identifier, expecting END_SCHEMA",
+          "error parsing file"
+        ],
+        "exit": 1
+      }
+    },
+    "note_id": "check_dialect_2004_only"
+  }
+}

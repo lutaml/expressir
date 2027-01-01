@@ -1,0 +1,26 @@
+{
+  "expressir_where": [
+    [
+      "child",
+      "wr1",
+      "(weight > 0) AND (weight < 10)"
+    ],
+    [
+      "child",
+      "wr2",
+      "1 + 2 > 2"
+    ]
+  ],
+  "eengine_where": [
+    [
+      "child",
+      "wr1",
+      "((weight > 0)) AND ((weight < 10))"
+    ],
+    [
+      "child",
+      "wr2",
+      "1 + 2 > 2"
+    ]
+  ]
+}

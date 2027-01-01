@@ -27,6 +27,8 @@ jobs:
         run: bundle exec rake conformance
         env:
           STEPMOD_DIR: ${{ github.workspace }}/stepmod
+      - name: Conformance matrix drift check
+        run: bundle exec rake conformance:matrix:check
       - name: Trended property metrics
         run: bundle exec rake conformance:trend
         env:

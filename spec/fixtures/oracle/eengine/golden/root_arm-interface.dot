@@ -1,0 +1,8 @@
+digraph interfaces {
+  node [shape=none];
+  edge [color=blue];
+  root_arm -> mid_arm [arrowhead=normal];
+  mid_arm -> leaf [arrowhead=curve];
+  edge [color=green];
+  root_arm -> leaf [arrowhead=curve];
+}

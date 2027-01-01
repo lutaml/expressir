@@ -1,0 +1,10 @@
+SCHEMA validate_schema;
+ENTITY point;
+  x : REAL;
+  y : REAL;
+END_ENTITY;
+ENTITY line;
+  start_point : point;
+  end_point : point;
+END_ENTITY;
+END_SCHEMA;

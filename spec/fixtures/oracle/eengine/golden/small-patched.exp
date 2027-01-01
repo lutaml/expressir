@@ -1,0 +1,44 @@
+SCHEMA small;
+
+CONSTANT
+  min_weight : REAL := 0.0;
+END_CONSTANT;
+
+TYPE colour = ENUMERATION OF
+  (red,
+   green);
+END_TYPE;
+
+TYPE label = STRING;
+END_TYPE;
+
+TYPE shape = SELECT
+  (Base,
+   Top);
+END_TYPE;
+
+ENTITY Base;
+  id   : label;
+  tint : colour;
+END_ENTITY;
+
+ENTITY Child
+  SUBTYPE OF (Base);
+  weight : REAL;
+  parts  : SET [1 : ?] OF Base;
+WHERE
+  WR1: (((weight > 0)) AND ((weight < 10)));
+  WR2: ((1 + 2) > 2);
+END_ENTITY;
+
+ENTITY Spare_renamed;
+END_ENTITY;
+
+ENTITY Top;
+  note : OPTIONAL label;
+END_ENTITY;
+
+FUNCTION doubled(x : INTEGER) : INTEGER;
+  RETURN(x * 2);
+END_FUNCTION;
+END_SCHEMA;

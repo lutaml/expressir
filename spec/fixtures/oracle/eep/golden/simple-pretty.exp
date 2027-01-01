@@ -1,0 +1,25 @@
+SCHEMA simple;
+  TYPE label = STRING;
+  END_TYPE;
+
+  TYPE colour = ENUMERATION OF (red, green);
+  END_TYPE;
+
+  TYPE item_select = SELECT (item);
+  END_TYPE;
+
+  ENTITY item;
+    id : label;
+    tint : OPTIONAL colour;
+    parts : SET [1:?] OF item;
+  END_ENTITY;
+
+  ENTITY holder;
+    target : item_select;
+  END_ENTITY;
+
+  FUNCTION twice (x : INTEGER):INTEGER;
+    RETURN (x * 2);
+  END_FUNCTION;
+
+END_SCHEMA;

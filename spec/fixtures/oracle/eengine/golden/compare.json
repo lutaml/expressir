@@ -1,0 +1,38 @@
+{
+  "added": [
+    [
+      "entity",
+      "added_entity"
+    ]
+  ],
+  "modified": [
+    {
+      "changes": [
+        "constant 'min_weight': expression changed"
+      ],
+      "kind": "constant",
+      "name": "min_weight"
+    },
+    {
+      "changes": [
+        "remove where 'wr1'",
+        "remove where 'wr2'"
+      ],
+      "kind": "entity",
+      "name": "child"
+    },
+    {
+      "changes": [
+        "add enumeration value 'blue'"
+      ],
+      "kind": "type",
+      "name": "colour"
+    }
+  ],
+  "removed": [
+    [
+      "entity",
+      "spare"
+    ]
+  ]
+}

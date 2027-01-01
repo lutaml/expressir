@@ -13,6 +13,76 @@ module Expressir
     class Server
       SUPPORTED_CHARACTERS = "utf-16"
 
+      # The server's advertised LSP capabilities (the initialize
+      # result). Deterministic and callable without a transport so the
+      # public conformance matrix can list the capability surface.
+      def self.capabilities
+        {
+          "positionEncoding" => SUPPORTED_CHARACTERS,
+          "textDocumentSync" => {
+            "openClose" => true,
+            "change" => 2,
+            "save" => { "includeText" => false },
+          },
+          "documentSymbolProvider" => true,
+          "definitionProvider" => true,
+          "declarationProvider" => true,
+          "typeDefinitionProvider" => true,
+          "implementationProvider" => true,
+          "referencesProvider" => true,
+          "hoverProvider" => true,
+          "documentFormattingProvider" => true,
+          "documentRangeFormattingProvider" => true,
+          "documentOnTypeFormattingProvider" => {
+            "firstTriggerCharacter" => Formatting::TRIGGER_CHARACTERS.first,
+            "moreTriggerCharacter" => Formatting::TRIGGER_CHARACTERS.drop(1),
+          },
+          "completionProvider" => {
+            "triggerCharacters" => [".", "\\"],
+            "resolveProvider" => false,
+          },
+          "signatureHelpProvider" => {
+            "triggerCharacters" => ["(", ",", ";"],
+            "retriggerCharacters" => [")"],
+          },
+          "semanticTokensProvider" => {
+            "legend" => {
+              "tokenTypes" => SemanticTokens::TOKEN_TYPES,
+              "tokenModifiers" => SemanticTokens::TOKEN_MODIFIERS,
+            },
+            "full" => true,
+          },
+          "documentHighlightProvider" => true,
+          "foldingRangeProvider" => true,
+          "workspaceSymbolProvider" => true,
+          "renameProvider" => { "prepareProvider" => true },
+          "codeActionProvider" => {
+            "codeActionKinds" => ["quickfix"],
+            "resolveProvider" => true,
+          },
+          "codeLensProvider" => { "resolveProvider" => true },
+          "inlayHintProvider" => { "resolveProvider" => false },
+          "documentLinkProvider" => { "resolveProvider" => false },
+          "selectionRangeProvider" => true,
+          "callHierarchyProvider" => true,
+          "diagnosticProvider" => {
+            "identifier" => "expressir",
+            "interFileDependencies" => true,
+            "workspaceDiagnostics" => true,
+          },
+          "workspace" => {
+            "fileOperations" => {
+              "willRename" => {
+                "filters" => [
+                  { "scheme" => "file",
+                    "pattern" => { "glob" => "**/*.exp" } },
+                ],
+              },
+            },
+          },
+        }
+      end
+
       def initialize(input: $stdin, output: $stdout)
         @input = input
         @output = output
@@ -188,70 +258,7 @@ module Expressir
       end
 
       def capabilities
-        {
-          "positionEncoding" => SUPPORTED_CHARACTERS,
-          "textDocumentSync" => {
-            "openClose" => true,
-            "change" => 2,
-            "save" => { "includeText" => false },
-          },
-          "documentSymbolProvider" => true,
-          "definitionProvider" => true,
-          "declarationProvider" => true,
-          "typeDefinitionProvider" => true,
-          "implementationProvider" => true,
-          "referencesProvider" => true,
-          "hoverProvider" => true,
-          "documentFormattingProvider" => true,
-          "documentRangeFormattingProvider" => true,
-          "documentOnTypeFormattingProvider" => {
-            "firstTriggerCharacter" => Formatting::TRIGGER_CHARACTERS.first,
-            "moreTriggerCharacter" => Formatting::TRIGGER_CHARACTERS.drop(1),
-          },
-          "completionProvider" => {
-            "triggerCharacters" => [".", "\\"],
-            "resolveProvider" => false,
-          },
-          "signatureHelpProvider" => {
-            "triggerCharacters" => ["(", ",", ";"],
-            "retriggerCharacters" => [")"],
-          },
-          "semanticTokensProvider" => {
-            "legend" => {
-              "tokenTypes" => SemanticTokens::TOKEN_TYPES,
-              "tokenModifiers" => SemanticTokens::TOKEN_MODIFIERS,
-            },
-            "full" => true,
-          },
-          "documentHighlightProvider" => true,
-          "foldingRangeProvider" => true,
-          "workspaceSymbolProvider" => true,
-          "renameProvider" => { "prepareProvider" => true },
-          "codeActionProvider" => {
-            "codeActionKinds" => ["quickfix"],
-            "resolveProvider" => true,
-          },
-          "codeLensProvider" => { "resolveProvider" => true },
-          "inlayHintProvider" => { "resolveProvider" => false },
-          "documentLinkProvider" => { "resolveProvider" => false },
-          "selectionRangeProvider" => true,
-          "callHierarchyProvider" => true,
-          "diagnosticProvider" => {
-            "identifier" => "expressir",
-            "interFileDependencies" => true,
-            "workspaceDiagnostics" => true,
-          },
-          "workspace" => {
-            "fileOperations" => {
-              "willRename" => {
-                "filters" => [
-                  { "scheme" => "file",
-                    "pattern" => { "glob" => "**/*.exp" } },
-                ],
-              },
-            },
-          },
-        }
+        self.class.capabilities
       end
 
       # `initialized`: the client is ready. When it advertises

@@ -1,0 +1,16 @@
+{
+  "clusters": {
+    "small": [
+      "base",
+      "child"
+    ]
+  },
+  "digraph": "child",
+  "edges": [
+    "node1 -> node2"
+  ],
+  "nodes": {
+    "node1": "base",
+    "node2": "child"
+  }
+}

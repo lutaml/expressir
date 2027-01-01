@@ -1739,6 +1739,46 @@ directives registered as divergence D-04 in
 `docs/_guides/compat/interchange.adoc`.
 
 
+== Conformance matrix
+
+`conformance-matrix.json` is the public, per-release conformance
+snapshot: checker note ids with their ISO 10303-11 clause citations,
+the evaluator built-in matrix, the audited dialect changes, the
+Part 21 and Part 28 conformance corpora, the interchange round-trip
+gates, the LSP capability list and the engine-compat pins. Every
+count is computed from the implementation's sources of truth.
+
+[source, sh]
+----
+bundle exec rake conformance:matrix        # regenerate the JSON + docs page
+bundle exec rake conformance:matrix:check  # fail when the committed artifacts are stale
+----
+
+The human-readable rendering is `docs/_pages/conformance.adoc`; the
+guide is `docs/_guides/compat/conformance-matrix.adoc`.
+
+== Oracle differential verification
+
+The legacy reference tools — Express Engine (`eengine`, Common Lisp)
+and Eurostep EXPRESS Parser (`EEP`, binary-only releases) — are used
+as differential oracles where a binary is available:
+
+[source, sh]
+----
+bundle exec rake oracle:fetch         # fetch the pinned eengine release into tmp/oracle
+EENGINE_BIN=/path/to/eengine EEP_BIN=/path/to/eep bundle exec rake oracle:differential
+----
+
+The differential specs compare expressir's dot graphs, pretty output,
+cleanup_parens, compare/patch and population validation against
+eengine 5.1.0, and its edition gating, ISO 10303-28 XML export shape,
+pretty output, comment parsing and information surface against EEP
+V1.4.45. The committed golden outputs under `spec/fixtures/oracle/`
+are checked in CI without any binary; the live differential examples
+skip with a notice when the binary is absent. The recorded run and its
+classified divergences are documented in
+`docs/_guides/compat/oracle-verification.adoc`.
+
 == Lazy compiled-set access
 
 `Expressir::Express::Core.lazy_set(artifact)` lists a compiled set's

@@ -1,0 +1,263 @@
+---
+title: Oracle differential verification
+nav_order: 4
+parent: Compatibility
+---
+
+= Oracle differential verification
+
+== Purpose
+
+Expressir's ports of the legacy EXPRESS toolchain behaviours are
+verified differentially against the two reference tools where a binary
+is available:
+
+* *eengine* (Express Engine, Common Lisp) — source available
+  (`exp-engine-engine`), binary releases
+  https://github.com/expresslang/eengine-releases. The recorded run
+  used 5.1.0 (GIT `eeng-5.1.0`, SBCL 2.0.1).
+* *EEP* (Eurostep EXPRESS Parser) — **binary-only** releases
+  https://github.com/expresslang/eep-releases; no source is
+  published. The recorded run used V1.4.45, the latest archived
+  release.
+
+No CI job depends on either binary. The differential specs gate the
+live oracle examples on `EENGINE_BIN` / `EEP_BIN` and skip with a
+notice when the binary is absent; the fixture-level goldens under
+`spec/fixtures/oracle/` are checked in CI without any binary. The
+oracle fixture layout, capture commands, normalization rules and
+regeneration steps are documented in `spec/fixtures/oracle/README.md`.
+
+== Running locally
+
+[source,shell]
+----
+# eengine: EENGINE_BIN, then tmp/oracle/eengine (rake oracle:fetch),
+# then ~/bin/eengine, then eengine on PATH
+bundle exec rake oracle:fetch
+EENGINE_BIN=/path/to/eengine bundle exec rake oracle:differential
+
+# EEP: point EEP_BIN at the binary (or a wrapper script)
+EEP_BIN=/path/to/eep bundle exec rake oracle:differential
+
+# both at once
+EENGINE_BIN=/path/to/eengine EEP_BIN=/path/to/eep \
+  bundle exec rake oracle:differential
+----
+
+The task runs the three specs below; their always-on examples also run
+in the default suite:
+
+* `spec/expressir/oracle/eengine_dot_differential_spec.rb`
+* `spec/expressir/oracle/eengine_differential_spec.rb`
+* `spec/expressir/oracle/eep_differential_spec.rb`
+
+TIP: EEP's released macOS binaries are x86-64. On Apple Silicon, run
+them through Rosetta by pointing `EEP_BIN` at a wrapper:
+
+[source,shell]
+----
+#!/bin/sh
+exec arch -x86_64 /path/to/eep-macos-12-x64 "$@"
+----
+
+EEP is a black-box binary oracle: it prints a version banner and
+progress ticks to stdout, writes `Model.exp` (`-f`), `Model.xml` (`-x`)
+and `errors.em` into the current working directory, and reports
+diagnostics as `ERROR:` / `SYNTAX ERROR:` / `REFERENCE ERROR:` lines
+with exit status 1. Its source is not available, so its CLI surface
+was audited from the released binary (`-h`) and the
+`expresslang/eep-releases` documentation.
+
+== Coverage
+
+[cols="1,1,2,2",options="header"]
+|===
+| Oracle | Operation | Oracle invocation | Expressir counterpart
+
+| eengine | interface graph
+| `--dot -graph interface` (`-iface`, `-depth`, `-prune`)
+| `Expressir::Express::InterfaceDot`
+
+| eengine | path graph
+| `--dot -graph path -entity ...`
+| `Expressir::Express::PathDot`
+
+| eengine | supertype graph
+| `--dot -graph supertype -entity ...`
+| `Expressir::Express::SupertypeDot`
+
+| eengine | pretty
+| `--pretty -mode arm_longform`
+| `Expressir::Express::PrettyFormatter`
+
+| eengine | cleanup parens
+| `--cleanup_parens`
+| `Expressir::Express::CleanupParens`
+
+| eengine | compare
+| `--compare -trial_schema ... -reference_schema ...`
+| `Expressir::Express::SchemaCompare`
+
+| eengine | patch
+| `--patch -patch_schema ...`
+| `Expressir::Express::PatchSchema`
+
+| eengine | population validation
+| `--validate -schema ... -population ...`
+| `Expressir::P21::Validator`
+
+| EEP | edition gating
+| `-2`, `-t`, `-o`
+| `Expressir::Express::Dialect` + `Checker`
+
+| EEP | pretty
+| `-f`
+| `Expressir::Express::PrettyFormatter`
+
+| EEP | ISO 10303-28 XML
+| `-x`
+| expressir model inventory / `P28`
+
+| EEP | comment parsing
+| `-c -f`, `-c -x`
+| remark preservation
+
+| EEP | information
+| `-i`
+| (no expressir counterpart)
+
+| EEP | reference errors
+| exit 1 + `errors.em`
+| `Checker` `check_unresolved_ref`
+
+|===
+
+== Recorded run (2027-01-01)
+
+Binaries: eengine 5.1.0 (`eeng-5.1.0`, SBCL 2.0.1); EEP V1.4.45
+(macOS 12+ x86-64 under Rosetta). Fixtures:
+`spec/fixtures/oracle/eengine/schemas/` and
+`spec/fixtures/oracle/eep/schemas/`. Goldens:
+`spec/fixtures/oracle/eengine/golden/` and
+`spec/fixtures/oracle/eep/golden/`.
+
+=== eengine
+
+Interface graph::
+Identical DOT body for the default graph and the `-iface use`,
+`-iface ref`, `-depth 1` and `-prune leaf` variants.
+
+Path graph::
+Identical DOT body for `base,child`, `child,base` and the SELECT-chain
+`holder,base` requests.
+
+Supertype graph::
+Semantically identical — same digraph name, node ids/labels, edges and
+cluster membership. *Divergence (layout only):* eengine emits one
+`subgraph cluster_<schema>` block per entity; expressir groups the
+schema's entities in one block. Graphviz merges duplicate subgraph
+names, so the graphs are equivalent; the differential compares the
+canonical structure.
+
+Pretty::
+Both outputs parse to the same structural fingerprint. Formatting
+differences (eengine sorts declarations, title-cases entity ids and
+aligns attributes) are presentation only; the round-trip fingerprint is
+the contract.
+
+Cleanup parens::
+Both strip the rule's outer parentheses and unwrap the
+precedence-redundant `((1 + 2) > 2)` to `1 + 2 > 2`. *Divergence:*
+inside an `AND` grouping, eengine keeps both paren layers of a
+doubly-parenthesized operand (`((weight > 0)) AND ((weight < 10))`)
+while expressir collapses to the canonical single layer
+(`(weight > 0) AND (weight < 10)`, the existing
+`cleanup_parens_spec` contract). The standard-correct minimal form wins.
+
+Compare::
+Identical declaration-level deltas: `Add ENTITY added_entity`,
+`Remove ENTITY spare`, and modifications `CONSTANT min_weight`,
+`TYPE colour` (enumeration value added) and `ENTITY child`
+(WHERE rules removed).
+
+Patch::
+Identical patched structure: `top` gains `note : OPTIONAL label`,
+`holder` is deleted, `spare` is renamed `spare_renamed`.
+
+Patch references (classified expressir gap)::
+The committed patch renames the unreferenced `spare` entity, isolating
+the rename mechanics. A probe renaming a referenced declaration
+(`RENAME TYPE label AS caption`) shows eengine updating the uses as
+well (`Base.id : caption` — eengine declarations are shared objects),
+while expressir's `PatchSchema` rewrites the declaration id only and
+leaves `SimpleReference` users pointing at the old name. Updating
+references needs scoped resolution (naked identifier references share
+the node type), so the gap is recorded here rather than papered over
+with a name-only rewrite.
+
+Compare `--patch-output` (classified oracle defect)::
+eengine 5.1.0 writes the modified `CONSTANT` replacement without its
+terminating `;` (`CONSTANT min_weight : REAL := 0.0`), so the patch
+document it emits cannot be re-parsed; expressir's patch schema
+requires the `;`. eengine's pass-2 parser also fails when a patch
+command (`DELETE`/`RENAME`) precedes a declaration; the committed patch
+fixture places declarations first.
+
+Population validation (classified oracle defect)::
+`eengine --validate` aborts with `*PARSE-MODE* has invalid value NIL`
+(exit 255) in 5.1.0 and 5.0.20-Beta1 — the plugin's `run-op :validate`
+/ `load-file` call is made without binding `*parse-mode*`. The
+differential records the defect and asserts expressir's
+`Expressir::P21::Validator` results on the same fixtures: clean for
+`population.p21`; arity, unknown-entity and unknown-reference notes for
+`population-invalid.p21`.
+
+=== EEP
+
+Edition gating::
+Recorded matrix (`spec/fixtures/oracle/eep/golden/dialect-matrix.json`):
+`-2` accepts all seven audited dialect-change examples; `-t` and `-o`
+reject the six 2004-only constructs and accept the deprecated inline
+`SUPERTYPE OF` form. Expressir's dialect gate agrees on
+acceptance/rejection: 1994 flags the six 2004-only constructs as
+errors; 2004 parses all seven. *Divergence:* EEP emits no deprecation
+diagnostic for inline `SUPERTYPE OF` under `-2`; expressir emits the
+ISO 10303-11:2004 Annex K `check_dialect_deprecated` warning. The
+standard (Annex K) wins.
+
+Pretty (`-f`)::
+Declaration inventory and structure match expressir's model; the
+output is byte-identical across `-2`, `-t` and `-o` for the fixture.
+Formatting differs (indentation, spacing around function return
+types) — presentation only.
+
+ISO 10303-28 XML (`-x`)::
+The emitted EXPRESS XML inventory (schema, types, entities,
+supertypes, explicit attributes with optionality and aggregate bounds,
+function parameters and return) equals the expressir model inventory.
+*Divergence:* EEP emits the legacy `<express language_version="2">`
+XML form; expressir's Part 28 implementation covers the ISO
+10303-28:2007 default/configured binding (XSD and uos) and has no
+exporter for the legacy `<express>` form. The differential compares
+the schema inventory.
+
+Comment parsing (`-c -f`, `-c -x`)::
+EEP preserves the declaration-attached line and block remarks (as
+`(*"item" ... *)` before the declaration and `<description>` in XML)
+but drops the trailing remark on `id : INTEGER; -- a trailing comment`.
+Expressir preserves all three remarks in place; expressir is the
+superset and canonical behaviour.
+
+Information (`-i`)::
+EEP prints four phase lines (`INFORMATION:Syntax checking started`,
+`INFORMATION:Resolving references`,
+`INFORMATION:Reference checking started`,
+`INFORMATION:Finished parsing`) plus progress ticks; quiet runs print
+only the banner. No expressir counterpart (tool surface difference).
+
+Reference errors::
+EEP exits 1 with
+`REFERENCE ERROR: at line 3 "NOSUCHTYPE" not found`; expressir's
+Checker flags the same schema with `check_unresolved_ref` (error;
+`valid?` false).

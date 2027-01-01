@@ -1,0 +1,10 @@
+SCHEMA commented;
+  (*"item"
+     a line comment
+  *)
+  ENTITY item;
+    (*"id"  a block comment *)
+    id : INTEGER;
+  END_ENTITY;
+
+END_SCHEMA;

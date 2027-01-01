@@ -1,0 +1,7 @@
+SCHEMA root_arm;
+USE FROM mid_arm;
+REFERENCE FROM leaf (label);
+ENTITY root_thing;
+  child : mid_thing;
+END_ENTITY;
+END_SCHEMA;

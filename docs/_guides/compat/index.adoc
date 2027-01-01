@@ -13,4 +13,10 @@ surface and its registered divergences.
 
 * *Interchange formats* — the schema.changes comparison report,
   corpus tolerances, and the divergence register
+* *Toolchain mapping* — expressir commands against the reference
+  EXPRESS toolchain surface
+* *Conformance matrix* — the generated per-release conformance
+  snapshot (`conformance-matrix.json`)
+* *Oracle differential verification* — differential runs against
+  eengine and EEP where the reference binaries are available
 * *Workspace readiness* — `expressir doctor`

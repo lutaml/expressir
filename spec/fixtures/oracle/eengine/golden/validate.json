@@ -1,0 +1,23 @@
+{
+  "valid": [],
+  "invalid": [
+    {
+      "id": "p21_arity_mismatch",
+      "severity": "error",
+      "instance": "#1",
+      "message": "#1: 1 values for 2 mapped attributes"
+    },
+    {
+      "id": "p21_unknown_reference",
+      "severity": "error",
+      "instance": "#3",
+      "message": "#3: reference #99 has no instance"
+    },
+    {
+      "id": "p21_unknown_entity",
+      "severity": "error",
+      "instance": "#4",
+      "message": "NOSUCH is not declared in schema 'validate_schema'"
+    }
+  ]
+}

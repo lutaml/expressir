@@ -1,0 +1,9 @@
+digraph child_path {
+  subgraph cluster_small {
+      style=rounded;
+      label=small;
+    base [shape=box,style=rounded];
+    child [shape=box,style=rounded];
+  }
+  child -> base [label="parts[i]"];
+}

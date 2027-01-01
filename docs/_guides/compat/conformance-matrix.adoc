@@ -1,0 +1,112 @@
+---
+title: Conformance matrix
+nav_order: 3
+parent: Compatibility
+---
+
+= Conformance matrix
+
+== Purpose
+
+`conformance-matrix.json` at the repository root is the public,
+machine-readable conformance snapshot for each Expressir release. It
+assembles, from the implementation's own sources of truth, the
+checker rules and their ISO 10303-11 clauses, the evaluator built-in
+matrix, the audited dialect change list, the Part 21 and Part 28
+conformance corpora, the interchange round-trip gates, the language
+server capability list and the engine-compat pins.
+
+The human-readable rendering of the same data is
+link:../../conformance.html[the conformance matrix page]. No count in
+either artifact is hand asserted: the generator computes every total
+from the source it names.
+
+== Sources
+
+[cols="1,1,2"]
+|===
+| Section | Source | Notes
+
+| `checker`
+| `Expressir::Reference::NoteCatalog` +
+  `Expressir::ValidationReceipt::Clauses::CLAUSE_CITATIONS` +
+  `Expressir::Express::CheckSarif::RULES`
+| Every note id, its clause citation, call-site count, severity
+  description and status.
+
+| `eval_builtins`
+| `Expressir::Eval::BuiltinMatrix`
+| Clause 14 constants, clause 15 functions, clause 16 procedures and
+  the non-standard extensions.
+
+| `dialects`
+| `Expressir::Express::Dialect` +
+  `spec/fixtures/dialects/iso-10303-11-2004-changes.yaml`
+| Editions, dialect note ids, and the audited change list with clause
+  and example note id.
+
+| `p21`
+| `spec/fixtures/p21/conformance/` and `spec/fixtures/p21/`
+| Conformance corpus tiers by annex, counts of fixtures and baked
+  parse trees, validator fixtures and the Part 21 gates.
+
+| `p28`
+| `Expressir::P28` + `spec/fixtures/p28/`
+| Clause 7 default binding, clauses 8/10 configured binding (status
+  `partial`; residual divergence D-04), clause 9 uos, clause 5/9.2.1
+  document envelope.
+
+| `interop`
+| `Expressir::Interop` + `Expressir::Express::Shtolo` +
+  `Expressir::Mapping`
+| The JSON Schema, OWL, XSD, EXPRESS-G, XMI, SHTOLO and MIM
+  round-trip gates with status, residual notes and evidence links.
+
+| `lsp`
+| `Expressir::Lsp::Server.capabilities`
+| The advertised capability keys and position encoding.
+
+| `engine_compat`
+| `ENGINE-COMPAT.json`
+| Engine commit and the `ext`/`crates`/`npm`/`pypi` tiers. The gem
+  release-train fields (`rubygems`, `released_at`) are excluded: they
+  change on every gem patch release and are not engine compatibility
+  claims.
+
+|===
+
+== Status vocabulary
+
+* `implemented` — the gate covers its documented scope and the
+  evidence spec pins it.
+* `partial` — the gate ships with documented residuals or mapping
+  losses; the matrix lists them under `residuals` and cites the
+  residual ids (for example D-04) where one exists.
+* `residual` — a gap tracked in the matrix without a shipped gate.
+
+== Regenerating and verifying
+
+[source,shell]
+----
+bundle exec rake conformance:matrix        # regenerate the JSON and the docs page
+bundle exec rake conformance:matrix:check  # fail when either artifact is stale
+----
+
+The generator writes:
+
+* `conformance-matrix.json` — machine-readable matrix
+* `docs/_pages/conformance.adoc` — the human-readable page
+
+The drift check runs both as `rake conformance:matrix:check` (wired
+into the `conformance` workflow) and as the conformance-matrix spec in
+the default test suite. When the engine-compat pins move (a new `ext`
+tag or tier version), regenerate the matrix in the same change; gem-only
+release bumps do not touch the matrix because the gem version fields
+are excluded.
+
+== Evidence links
+
+Every section, tier and gate carries an `evidence` list of repository
+paths (implementation, spec, fixture or documentation). The
+conformance-matrix spec asserts each path exists, so an evidence link
+cannot silently rot.

@@ -1,0 +1,6 @@
+SCHEMA leaf;
+TYPE label = STRING; END_TYPE;
+ENTITY node;
+  id : label;
+END_ENTITY;
+END_SCHEMA;

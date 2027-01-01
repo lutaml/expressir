@@ -1,0 +1,11 @@
+digraph shape_path {
+  subgraph cluster_small {
+      style=rounded;
+      label=small;
+    holder [shape=box,style=rounded];
+    base [shape=box,style=rounded];
+    shape [shape=oval];
+  }
+  holder -> shape [label="target"];
+  shape -> base
+}

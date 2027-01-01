@@ -1,0 +1,6 @@
+SCHEMA mid_arm;
+USE FROM leaf (label);
+ENTITY mid_thing;
+  name : label;
+END_ENTITY;
+END_SCHEMA;

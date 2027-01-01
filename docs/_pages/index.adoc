@@ -97,6 +97,18 @@ Run Expressir in non-main Ractors with the Context / global read-only architectu
 * Which native lanes run in worker Ractors
 * Platform caveats
 
+=== link:../conformance.html[Conformance Matrix]
+
+The generated per-release conformance snapshot covering checker rules,
+evaluator built-ins, dialects, Part 21/28 corpora, interchange gates
+and LSP capabilities.
+
+*You'll learn:*
+
+* What the conformance matrix covers
+* How to regenerate and verify the committed artifact
+* Where each conformance source of truth lives
+
 == Next Steps
 
 After reading the Core Topics:

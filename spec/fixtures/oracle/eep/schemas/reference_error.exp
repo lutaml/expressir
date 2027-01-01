@@ -1,0 +1,5 @@
+SCHEMA reference_error;
+ENTITY item;
+  x : NOSUCHTYPE;
+END_ENTITY;
+END_SCHEMA;

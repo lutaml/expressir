@@ -1,0 +1,7 @@
+SCHEMA commented;
+-- a line comment
+ENTITY item;
+  (* a block comment *)
+  id : INTEGER; -- a trailing comment
+END_ENTITY;
+END_SCHEMA;

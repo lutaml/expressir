@@ -1,0 +1,1004 @@
+{
+  "schema_version": 1,
+  "generated_by": "rake conformance:matrix",
+  "summary": {
+    "checker_note_ids": 42,
+    "checker_call_sites": 61,
+    "eval_builtin_rows": 38,
+    "eval_extensions": 2,
+    "dialect_changes": 7,
+    "p21_corpus_fixtures": 6,
+    "p21_baked_trees": 6,
+    "p28_fixtures": 8,
+    "interop_gates": 7,
+    "interop_implemented": 3,
+    "interop_partial": 4,
+    "lsp_capabilities": 27
+  },
+  "checker": {
+    "source": "Expressir::Reference::NoteCatalog",
+    "status": "implemented",
+    "note_count": 42,
+    "call_site_count": 61,
+    "clause_families": {
+      "10": 4,
+      "11": 3,
+      "12": 9,
+      "13": 2,
+      "8": 5,
+      "9": 17,
+      "Annex K": 2
+    },
+    "notes": [
+      {
+        "id": "check_agg_type",
+        "clause": "8.2.1, 8.2.2, 8.2.3, 8.2.4",
+        "call_sites": 1,
+        "description": "Aggregate attribute bounds are inverted (lower bound exceeds upper bound).",
+        "status": "implemented"
+      },
+      {
+        "id": "check_attrib_name_fun",
+        "clause": "10.1, 10.2",
+        "call_sites": 1,
+        "description": "Entity attribute name shadows a function of the same schema.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_attribute_redeclaration",
+        "clause": "9.2.3.4",
+        "call_sites": 3,
+        "description": "Redeclared attribute does not name a supertype carrying that attribute.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_constant_type",
+        "clause": "9.4",
+        "call_sites": 1,
+        "description": "Constant type does not resolve to a visible type or entity.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_dialect_2004_only",
+        "clause": "8.4.1, 8.4.2, 9.7",
+        "call_sites": 1,
+        "description": "Declaration is not part of ISO 10303-11:1994.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_dialect_deprecated",
+        "clause": "Annex K",
+        "call_sites": 1,
+        "description": "Inline subtype constraint syntax is deprecated in ISO 10303-11:2004.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_dialect_mixed",
+        "clause": "Annex K",
+        "call_sites": 1,
+        "description": "Schema mixes 2004-only declarations with edition-1 inline subtype constraint syntax.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_duplicate_declaration",
+        "clause": "10.1",
+        "call_sites": 1,
+        "description": "Duplicate declaration of a name in the same schema.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_enumeration_extended_type",
+        "clause": "8.4.1",
+        "call_sites": 1,
+        "description": "Enumeration BASED_ON target does not resolve to a type.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_expr_assignment_type",
+        "clause": "13.3.2",
+        "call_sites": 1,
+        "description": "Assigned value is incompatible with the variable's declared type.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_expr_initializer_type",
+        "clause": "12.11",
+        "call_sites": 1,
+        "description": "Initializer is incompatible with the declared type.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_expr_operand_domain",
+        "clause": "12",
+        "call_sites": 7,
+        "description": "Operand is outside the domain required by the operator or expression.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_expr_return",
+        "clause": "13.10",
+        "call_sites": 2,
+        "description": "RETURN expression does not match the declared return type, or a procedure returns an expression.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_expr_unique_duplicate",
+        "clause": "9.2.2.1",
+        "call_sites": 1,
+        "description": "Duplicate UNIQUE rule label.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_expr_where_boolean",
+        "clause": "9.2.2.2, 9.6",
+        "call_sites": 1,
+        "description": "WHERE rule expression is not logical.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_fun_return_type",
+        "clause": "9.5.1",
+        "call_sites": 1,
+        "description": "Function return type does not resolve to a visible type or entity.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_interface_kind_restriction",
+        "clause": "11.1, 11.2",
+        "call_sites": 1,
+        "description": "Interface resource is not a kind the interface clause may import.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_inverse_attrib_ref",
+        "clause": "9.2.1.3",
+        "call_sites": 2,
+        "description": "INVERSE attribute does not name an existing attribute on its target entity.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_inverse_derive",
+        "clause": "9.2.1.3",
+        "call_sites": 1,
+        "description": "INVERSE attribute pairs with a DERIVED attribute.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_inverse_entity",
+        "clause": "9.2.1.3",
+        "call_sites": 1,
+        "description": "INVERSE target is not an entity.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_inverse_inverse",
+        "clause": "9.2.1.3",
+        "call_sites": 1,
+        "description": "INVERSE attribute pairs with another INVERSE attribute.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_local_type",
+        "clause": "9.5.4",
+        "call_sites": 3,
+        "description": "Local variable type does not resolve to a visible type or entity.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_parameter_type",
+        "clause": "9.5.3",
+        "call_sites": 3,
+        "description": "Parameter or RULE FOR entity type does not resolve to a visible type or entity.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_schema_iface_resource_duplicate",
+        "clause": "11.1, 11.2",
+        "call_sites": 1,
+        "description": "Interface repeats resources already imported by an earlier interface to the same schema.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_schema_interface_redundant",
+        "clause": "11.1, 11.2",
+        "call_sites": 1,
+        "description": "Redundant same-kind interface to an already interfaced schema.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_select_extended_type",
+        "clause": "8.4.2",
+        "call_sites": 1,
+        "description": "SELECT BASED_ON target does not resolve to a type.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_select_named_type",
+        "clause": "8.4.2",
+        "call_sites": 1,
+        "description": "SELECT item does not name an existing TYPE or ENTITY.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_self_schema_reference",
+        "clause": "10.1, 10.2",
+        "call_sites": 2,
+        "description": "String reference is prefixed with the current schema name instead of the defining schema.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_string_no_attribute",
+        "clause": "12.7.3",
+        "call_sites": 1,
+        "description": "String reference names an attribute not declared on the target entity.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_string_no_entity",
+        "clause": "12.7.1, 12.7.2",
+        "call_sites": 2,
+        "description": "String reference names an entity or item not declared in the target schema.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_string_no_schema",
+        "clause": "12.7.2",
+        "call_sites": 1,
+        "description": "String reference names a schema not declared in the repository.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_string_reference",
+        "clause": "12.7.1, 12.7.2, 12.7.3",
+        "call_sites": 1,
+        "description": "String reference does not match the reference format (A-Z, 0-9, '_' and '.').",
+        "status": "implemented"
+      },
+      {
+        "id": "check_subtype_cycle",
+        "clause": "9.2.3.1, 9.2.3.2",
+        "call_sites": 1,
+        "description": "Subtype inheritance forms a cycle.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_subtype_ref",
+        "clause": "9.2.3.1",
+        "call_sites": 1,
+        "description": "Subtype entity named in SUBTYPE OF does not exist.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_subtypeof_invalid",
+        "clause": "9.2.3.1",
+        "call_sites": 1,
+        "description": "SUBTYPE OF target is not an entity.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_supertype_ref",
+        "clause": "9.2.3.2, 9.2.5",
+        "call_sites": 2,
+        "description": "Supertype or subtype-constraint reference does not name an existing entity.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_unique_name_pattern",
+        "clause": "9.2.2.1",
+        "call_sites": 1,
+        "description": "UNIQUE rule label does not follow the UR<n> pattern.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_unresolved_ref",
+        "clause": "10.2, 12.7.1",
+        "call_sites": 3,
+        "description": "Reference does not resolve to a declared item.",
+        "status": "implemented"
+      },
+      {
+        "id": "check_where_name_pattern",
+        "clause": "9.2.2.2, 9.6",
+        "call_sites": 1,
+        "description": "WHERE rule label does not follow the WR<n> pattern.",
+        "status": "implemented"
+      },
+      {
+        "id": "qualified_attrib_attr_not_found",
+        "clause": "12.7.4",
+        "call_sites": 1,
+        "description": "Group-qualified attribute does not exist on the named entity.",
+        "status": "implemented"
+      },
+      {
+        "id": "qualified_attrib_group_not_ancestor",
+        "clause": "12.7.4",
+        "call_sites": 1,
+        "description": "Group qualifier names an entity that is not a supertype of the owning entity.",
+        "status": "implemented"
+      },
+      {
+        "id": "qualified_attrib_group_not_found",
+        "clause": "12.7.4",
+        "call_sites": 1,
+        "description": "Group qualifier does not resolve to an entity.",
+        "status": "implemented"
+      }
+    ],
+    "evidence": [
+      "lib/expressir/reference/note_catalog.rb",
+      "lib/expressir/validation_receipt.rb",
+      "lib/expressir/express/check_sarif.rb",
+      "docs/_guides/reference/checker-notes.adoc",
+      "spec/expressir/reference/note_catalog_spec.rb"
+    ]
+  },
+  "eval_builtins": {
+    "source": "Expressir::Eval::BuiltinMatrix",
+    "status": "implemented",
+    "counts": {
+      "constants": 7,
+      "functions": 29,
+      "procedures": 2,
+      "standard": 38,
+      "extensions": 2
+    },
+    "constants": [
+      {
+        "name": "CONST_E",
+        "clause": "14.1",
+        "status": "implemented"
+      },
+      {
+        "name": "?",
+        "clause": "14.2",
+        "status": "implemented",
+        "note": "indeterminate value"
+      },
+      {
+        "name": "FALSE",
+        "clause": "14.3",
+        "status": "implemented"
+      },
+      {
+        "name": "PI",
+        "clause": "14.4",
+        "status": "implemented"
+      },
+      {
+        "name": "SELF",
+        "clause": "14.5",
+        "status": "implemented",
+        "note": "bound by Rules and instance contexts"
+      },
+      {
+        "name": "TRUE",
+        "clause": "14.6",
+        "status": "implemented"
+      },
+      {
+        "name": "UNKNOWN",
+        "clause": "14.7",
+        "status": "implemented"
+      }
+    ],
+    "functions": [
+      {
+        "name": "ABS",
+        "clause": "15.1",
+        "status": "implemented"
+      },
+      {
+        "name": "ACOS",
+        "clause": "15.2",
+        "status": "implemented"
+      },
+      {
+        "name": "ASIN",
+        "clause": "15.3",
+        "status": "implemented"
+      },
+      {
+        "name": "ATAN",
+        "clause": "15.4",
+        "status": "implemented",
+        "note": "V1/V2 arctangent; single-argument extension kept"
+      },
+      {
+        "name": "BLENGTH",
+        "clause": "15.5",
+        "status": "implemented"
+      },
+      {
+        "name": "COS",
+        "clause": "15.6",
+        "status": "implemented"
+      },
+      {
+        "name": "EXISTS",
+        "clause": "15.7",
+        "status": "implemented"
+      },
+      {
+        "name": "EXP",
+        "clause": "15.8",
+        "status": "implemented"
+      },
+      {
+        "name": "FORMAT",
+        "clause": "15.9",
+        "status": "implemented",
+        "note": "symbolic 15.9.1, picture 15.9.2, standard 15.9.3"
+      },
+      {
+        "name": "HIBOUND",
+        "clause": "15.10",
+        "status": "implemented",
+        "note": "declared upper index (ARRAY) / upper bound (BAG, LIST, SET); indeterminate when unbounded or undeclared"
+      },
+      {
+        "name": "HIINDEX",
+        "clause": "15.11",
+        "status": "implemented",
+        "note": "declared upper index (ARRAY) / actual element count"
+      },
+      {
+        "name": "LENGTH",
+        "clause": "15.12",
+        "status": "implemented"
+      },
+      {
+        "name": "LOBOUND",
+        "clause": "15.13",
+        "status": "implemented",
+        "note": "declared lower index (ARRAY) / lower bound (BAG, LIST, SET), 0 if undeclared"
+      },
+      {
+        "name": "LOG",
+        "clause": "15.14",
+        "status": "implemented"
+      },
+      {
+        "name": "LOG2",
+        "clause": "15.15",
+        "status": "implemented"
+      },
+      {
+        "name": "LOG10",
+        "clause": "15.16",
+        "status": "implemented"
+      },
+      {
+        "name": "LOINDEX",
+        "clause": "15.17",
+        "status": "implemented",
+        "note": "declared lower index (ARRAY) / 1 (BAG, LIST, SET)"
+      },
+      {
+        "name": "NVL",
+        "clause": "15.18",
+        "status": "implemented"
+      },
+      {
+        "name": "ODD",
+        "clause": "15.19",
+        "status": "implemented"
+      },
+      {
+        "name": "ROLESOF",
+        "clause": "15.20",
+        "status": "implemented",
+        "note": "SCHEMA.ENTITY.ATTRIBUTE roles incl. USE/REFERENCE interface chains"
+      },
+      {
+        "name": "SIN",
+        "clause": "15.21",
+        "status": "implemented"
+      },
+      {
+        "name": "SIZEOF",
+        "clause": "15.22",
+        "status": "implemented",
+        "note": "declared element count (ARRAY) / actual element count"
+      },
+      {
+        "name": "SQRT",
+        "clause": "15.23",
+        "status": "implemented"
+      },
+      {
+        "name": "TAN",
+        "clause": "15.24",
+        "status": "implemented",
+        "note": "odd multiples of pi/2 yield indeterminate"
+      },
+      {
+        "name": "TYPEOF",
+        "clause": "15.25",
+        "status": "implemented",
+        "note": "simple (incl. defined-type chains over simple types), aggregate, entity closure + SELECT membership, extensible enumerations, USE/REFERENCE interface names"
+      },
+      {
+        "name": "USEDIN",
+        "clause": "15.26",
+        "status": "implemented",
+        "note": "role filter SCHEMA.ENTITY.ATTRIBUTE (interface-chained); empty R reports every usage"
+      },
+      {
+        "name": "VALUE",
+        "clause": "15.27",
+        "status": "implemented",
+        "note": "7.5.3 literal grammar; non-literals yield ?"
+      },
+      {
+        "name": "VALUE_IN",
+        "clause": "15.28",
+        "status": "implemented",
+        "note": "unknown on an indeterminate element"
+      },
+      {
+        "name": "VALUE_UNIQUE",
+        "clause": "15.29",
+        "status": "implemented",
+        "note": "false beats unknown on duplicate elements"
+      }
+    ],
+    "procedures": [
+      {
+        "name": "INSERT",
+        "clause": "16.1",
+        "status": "implemented",
+        "note": "0 <= P <= SIZEOF(L)"
+      },
+      {
+        "name": "REMOVE",
+        "clause": "16.2",
+        "status": "implemented",
+        "note": "1 <= P <= SIZEOF(L)"
+      }
+    ],
+    "extensions": [
+      {
+        "name": "ATAN2",
+        "status": "extension",
+        "note": "quadrant-aware two-argument arctangent"
+      },
+      {
+        "name": "BOUNDS",
+        "status": "extension",
+        "note": "evaluated aggregates: [1, size]"
+      }
+    ],
+    "evidence": [
+      "lib/expressir/eval/builtin_matrix.rb",
+      "docs/_guides/compat/eval-builtin-matrix.adoc",
+      "spec/expressir/eval/builtin_matrix_spec.rb"
+    ]
+  },
+  "dialects": {
+    "source": "spec/fixtures/dialects/iso-10303-11-2004-changes.yaml",
+    "status": "implemented",
+    "editions": [
+      "10303-11:1994",
+      "10303-11:2004"
+    ],
+    "default": "10303-11:2004",
+    "note_ids": [
+      "check_dialect_2004_only",
+      "check_dialect_deprecated",
+      "check_dialect_mixed"
+    ],
+    "change_count": 7,
+    "changes": [
+      {
+        "id": "extensible_enumeration",
+        "construct": "EXTENSIBLE ENUMERATION",
+        "clause": "8.4.1",
+        "note_id": "check_dialect_2004_only",
+        "introduced_in": "2004"
+      },
+      {
+        "id": "based_on_enumeration",
+        "construct": "ENUMERATION BASED_ON",
+        "clause": "8.4.1",
+        "note_id": "check_dialect_2004_only",
+        "introduced_in": "2004"
+      },
+      {
+        "id": "extensible_select",
+        "construct": "EXTENSIBLE SELECT",
+        "clause": "8.4.2",
+        "note_id": "check_dialect_2004_only",
+        "introduced_in": "2004"
+      },
+      {
+        "id": "based_on_select",
+        "construct": "SELECT BASED_ON",
+        "clause": "8.4.2",
+        "note_id": "check_dialect_2004_only",
+        "introduced_in": "2004"
+      },
+      {
+        "id": "generic_entity_select",
+        "construct": "EXTENSIBLE GENERIC_ENTITY SELECT",
+        "clause": "8.4.2",
+        "note_id": "check_dialect_2004_only",
+        "introduced_in": "2004"
+      },
+      {
+        "id": "subtype_constraint_declaration",
+        "construct": "SUBTYPE_CONSTRAINT",
+        "clause": "9 (Subtype constraints)",
+        "note_id": "check_dialect_2004_only",
+        "introduced_in": "2004"
+      },
+      {
+        "id": "inline_subtype_constraint",
+        "construct": "inline SUPERTYPE OF (ONEOF/AND/ANDOR)",
+        "clause": "Annex K; clause 9",
+        "note_id": "check_dialect_deprecated",
+        "deprecated_in": "2004"
+      }
+    ],
+    "evidence": [
+      "lib/expressir/express/dialect.rb",
+      "docs/_guides/reference/checker-notes.adoc",
+      "spec/expressir/express/dialect_spec.rb"
+    ]
+  },
+  "p21": {
+    "status": "implemented",
+    "corpus": {
+      "path": "spec/fixtures/p21/conformance",
+      "fixtures": 6,
+      "baked_trees": 6,
+      "tiers": [
+        {
+          "annex": "E",
+          "title": "Named DATA sections",
+          "fixtures": [
+            "annex-e-0.p21",
+            "annex-e-1.p21"
+          ],
+          "count": 2,
+          "baked_trees": 2,
+          "status": "implemented",
+          "evidence": [
+            "spec/expressir/p21/parser_conformance_spec.rb",
+            "spec/expressir/p21/parg_parity_spec.rb"
+          ]
+        },
+        {
+          "annex": "H",
+          "title": "Complete exchange structure",
+          "fixtures": [
+            "annex-h-0.p21"
+          ],
+          "count": 1,
+          "baked_trees": 1,
+          "status": "implemented",
+          "evidence": [
+            "spec/expressir/p21/parser_conformance_spec.rb",
+            "spec/expressir/p21/parg_parity_spec.rb"
+          ]
+        },
+        {
+          "annex": "I",
+          "title": "Anchors, references and SCHEMA_POPULATION",
+          "fixtures": [
+            "annex-i-0.p21",
+            "annex-i-1.p21"
+          ],
+          "count": 2,
+          "baked_trees": 2,
+          "status": "implemented",
+          "evidence": [
+            "spec/expressir/p21/parser_conformance_spec.rb",
+            "spec/expressir/p21/parg_parity_spec.rb"
+          ]
+        },
+        {
+          "annex": "J",
+          "title": "EXPRESS-constant references",
+          "fixtures": [
+            "annex-j-0.p21"
+          ],
+          "count": 1,
+          "baked_trees": 1,
+          "status": "implemented",
+          "evidence": [
+            "spec/expressir/p21/parser_conformance_spec.rb",
+            "spec/expressir/p21/parg_parity_spec.rb"
+          ]
+        }
+      ]
+    },
+    "validator_fixtures": {
+      "path": "spec/fixtures/p21",
+      "files": [
+        "annex_h.p21",
+        "exchange_structure.p21"
+      ],
+      "count": 2
+    },
+    "gates": [
+      {
+        "id": "parser-conformance",
+        "status": "implemented",
+        "evidence": [
+          "lib/expressir/p21/parser.rb",
+          "spec/expressir/p21/parser_conformance_spec.rb",
+          "spec/expressir/p21/parg_parity_spec.rb",
+          "docs/_guides/reference/p21.adoc"
+        ]
+      },
+      {
+        "id": "population-validation",
+        "status": "implemented",
+        "evidence": [
+          "lib/expressir/p21/validator.rb",
+          "spec/expressir/p21/validator_spec.rb",
+          "spec/expressir/p21/validator_annex_h_spec.rb",
+          "docs/_guides/reference/p21.adoc"
+        ]
+      },
+      {
+        "id": "archive-stpz",
+        "status": "implemented",
+        "evidence": [
+          "lib/expressir/p21/archive.rb",
+          "spec/expressir/p21/archive_spec.rb",
+          "docs/_guides/reference/p21.adoc"
+        ]
+      },
+      {
+        "id": "json-interchange",
+        "status": "implemented",
+        "evidence": [
+          "lib/expressir/p21/json.rb",
+          "spec/expressir/p21/json_interchange_spec.rb",
+          "docs/_guides/reference/p21.adoc"
+        ]
+      }
+    ],
+    "evidence": [
+      "lib/expressir/p21/parser.rb",
+      "docs/_guides/reference/p21.adoc"
+    ]
+  },
+  "p28": {
+    "status": "partial",
+    "fixtures": {
+      "path": "spec/fixtures/p28",
+      "files": [
+        "configured_demo.config.xml",
+        "configured_demo.exp",
+        "configured_demo.p21",
+        "configured_demo.uos.xml",
+        "translation_demo.config.xml",
+        "translation_demo.exp",
+        "translation_demo.p21",
+        "translation_demo.uos.xml"
+      ],
+      "count": 8
+    },
+    "tiers": [
+      {
+        "id": "clause-7-default-binding",
+        "clauses": "7",
+        "status": "implemented",
+        "evidence": [
+          "lib/expressir/p28/xsd.rb",
+          "spec/expressir/p28/xsd_spec.rb",
+          "docs/_pages/p28.adoc"
+        ]
+      },
+      {
+        "id": "clause-8-10-configured-binding",
+        "clauses": "8, 10",
+        "status": "partial",
+        "residuals": [
+          "D-04"
+        ],
+        "evidence": [
+          "lib/expressir/p28/configuration.rb",
+          "lib/expressir/p28/configured_uos.rb",
+          "spec/expressir/p28/configuration_spec.rb",
+          "spec/expressir/p28/configured_uos_spec.rb",
+          "spec/expressir/p28/xsd_configured_spec.rb",
+          "spec/expressir/p28/configured_uos_residuals_spec.rb",
+          "spec/expressir/p28/xsd_configured_residuals_spec.rb",
+          "docs/_pages/p28.adoc",
+          "docs/_guides/compat/interchange.adoc"
+        ]
+      },
+      {
+        "id": "clause-9-uos",
+        "clauses": "9",
+        "status": "implemented",
+        "evidence": [
+          "lib/expressir/p28/uos.rb",
+          "spec/expressir/p28/uos_spec.rb",
+          "spec/expressir/p28/uos_reader_spec.rb",
+          "docs/_pages/p28.adoc"
+        ]
+      },
+      {
+        "id": "clause-5-9.2.1-document-envelope",
+        "clauses": "5, 9.2.1",
+        "status": "implemented",
+        "evidence": [
+          "lib/expressir/p28/document.rb",
+          "spec/expressir/p28/document_spec.rb",
+          "docs/_pages/p28.adoc"
+        ]
+      }
+    ],
+    "evidence": [
+      "lib/expressir/p28",
+      "docs/_pages/p28.adoc",
+      "docs/_guides/compat/interchange.adoc"
+    ]
+  },
+  "interop": {
+    "status": "partial",
+    "gate_count": 7,
+    "gates": [
+      {
+        "id": "json-schema",
+        "format": "JSON Schema 2020-12",
+        "status": "implemented",
+        "gate": "Part 21 population JSON interchange validated against the exported schema (Annex H round trip) plus a resource-slice export sweep",
+        "evidence": [
+          "lib/expressir/interop/json_schema.rb",
+          "spec/expressir/interop/json_schema_spec.rb",
+          "docs/_guides/interop/json-schema.adoc"
+        ]
+      },
+      {
+        "id": "owl",
+        "format": "OWL 2 / RDF Turtle",
+        "status": "partial",
+        "gate": "Entity classes, supertype subClassOf, defined types, attributes, SELECT union classes and enumeration individuals",
+        "residuals": [
+          "WHERE/UNIQUE rules, subtype constraints, derived/inverse attributes and aggregate bounds are not exported (documented scope)"
+        ],
+        "evidence": [
+          "lib/expressir/interop/owl.rb",
+          "spec/expressir/interop/owl_spec.rb",
+          "docs/_guides/interop/owl-rdf.adoc"
+        ]
+      },
+      {
+        "id": "xsd",
+        "format": "XML Schema (XSD)",
+        "status": "implemented",
+        "gate": "Clause 7 default-binding XSD validating emitted clause 9 uos end-to-end, plus the Expressir::Express::Xsd writer",
+        "evidence": [
+          "lib/expressir/express/xsd.rb",
+          "lib/expressir/p28/xsd.rb",
+          "spec/expressir/commands/xsd_spec.rb",
+          "spec/expressir/p28/xsd_spec.rb",
+          "docs/_pages/p28.adoc"
+        ]
+      },
+      {
+        "id": "express-g",
+        "format": "EXPRESS-G (DIM 0.1 + SVG)",
+        "status": "partial",
+        "gate": "DIM export (ExpressgExporter) rendered as a standalone EXPRESS-G SVG diagram",
+        "residuals": [
+          "Documented DIM losses: simple defined types ride their member text; cross-schema edges, SUPERTYPE OF, WHERE and UNIQUE are not drawn"
+        ],
+        "evidence": [
+          "lib/expressir/express/expressg_exporter.rb",
+          "lib/expressir/interop/expressg_svg.rb",
+          "spec/expressir/express/expressg_exporter_spec.rb",
+          "spec/expressir/interop/expressg_svg_spec.rb",
+          "docs/_guides/interop/express-g-svg.adoc"
+        ]
+      },
+      {
+        "id": "xmi",
+        "format": "UML 2.5.1 / XMI 2.5.1",
+        "status": "partial",
+        "gate": "UML classes, generalizations, properties, enumerations, select data types and defined types",
+        "residuals": [
+          "Documented scope limits: WHERE/UNIQUE rules, derived expressions, subtype constraints, GENERIC, functions/rules/procedures and cross-schema references"
+        ],
+        "evidence": [
+          "lib/expressir/interop/uml_xmi.rb",
+          "spec/expressir/interop/uml_xmi_spec.rb",
+          "spec/expressir/commands/export_uml_xmi_spec.rb",
+          "docs/_guides/interop/uml-xmi.adoc"
+        ]
+      },
+      {
+        "id": "shtolo",
+        "format": "ISO 10303-11:2004 Annex G longform",
+        "status": "implemented",
+        "gate": "Annex G rule audit plus the corpus differential against the eengine reference longform (gated on the oracle binary)",
+        "evidence": [
+          "lib/expressir/express/shtolo.rb",
+          "spec/fixtures/shtolo/annex-g-rules.md",
+          "spec/expressir/express/shtolo_spec.rb",
+          "spec/expressir/express/shtolo_annex_g_rule_audit_spec.rb",
+          "spec/expressir/express/shtolo_corpus_differential_spec.rb",
+          "docs/_guides/reference/shtolo.adoc",
+          "docs/_guides/compat/oracle-verification.adoc"
+        ]
+      },
+      {
+        "id": "mim",
+        "format": "MIM mapping (mapping.yaml / ELF 5006)",
+        "status": "partial",
+        "gate": "Typed mapping.yaml reader, ELF 5006 reference-path parser/validator and ARM-to-MIM instance verification",
+        "residuals": [
+          "Corpus differential carries one known drift module (annotated_3d_model_equivalence_inspection_result: mapping references a type no shipped schema declares)"
+        ],
+        "evidence": [
+          "lib/expressir/mapping.rb",
+          "lib/expressir/mapping/refpath.rb",
+          "lib/expressir/mapping/instance_verification.rb",
+          "spec/expressir/mapping_spec.rb",
+          "spec/expressir/mapping/ref_path_spec.rb",
+          "spec/expressir/mapping/instance_verification_spec.rb",
+          "README.adoc"
+        ]
+      }
+    ]
+  },
+  "lsp": {
+    "server": "expressir-lsp",
+    "position_encoding": "utf-16",
+    "capability_count": 27,
+    "capabilities": [
+      "callHierarchyProvider",
+      "codeActionProvider",
+      "codeLensProvider",
+      "completionProvider",
+      "declarationProvider",
+      "definitionProvider",
+      "diagnosticProvider",
+      "documentFormattingProvider",
+      "documentHighlightProvider",
+      "documentLinkProvider",
+      "documentOnTypeFormattingProvider",
+      "documentRangeFormattingProvider",
+      "documentSymbolProvider",
+      "foldingRangeProvider",
+      "hoverProvider",
+      "implementationProvider",
+      "inlayHintProvider",
+      "positionEncoding",
+      "referencesProvider",
+      "renameProvider",
+      "selectionRangeProvider",
+      "semanticTokensProvider",
+      "signatureHelpProvider",
+      "textDocumentSync",
+      "typeDefinitionProvider",
+      "workspace",
+      "workspaceSymbolProvider"
+    ],
+    "evidence": [
+      "lib/expressir/lsp/server.rb",
+      "spec/expressir/lsp/server_spec.rb",
+      "docs/_guides/reference/lsp.adoc"
+    ]
+  },
+  "engine_compat": {
+    "source": "ENGINE-COMPAT.json",
+    "engine_commit": "7c9f82f0e9493a55e41b1fac464a40f94b631cfb",
+    "ext": "v2.5.34",
+    "crates": "2.5.34",
+    "npm": "2.5.24",
+    "pypi": "2.5.26",
+    "note": "engine tiers only; gem release-train fields (rubygems, released_at) are excluded",
+    "evidence": [
+      "ENGINE-COMPAT.json",
+      "lib/expressir/tools/check_engine_compat.rb",
+      "ext/expressir_core/Cargo.toml"
+    ]
+  }
+}

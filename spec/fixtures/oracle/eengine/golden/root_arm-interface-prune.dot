@@ -1,0 +1,6 @@
+digraph interfaces {
+  node [shape=none];
+  edge [color=blue];
+  root_arm -> mid_arm [arrowhead=normal];
+  edge [color=green];
+}

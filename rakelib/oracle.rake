@@ -17,6 +17,36 @@ ORACLE_ASSET_NAMES = {
 }.freeze
 
 namespace :oracle do
+  desc "Run the oracle differential specs (eengine + EEP); binary-gated " \
+       "examples skip cleanly when the oracle binary is absent"
+  task :differential do
+    specs = %w[
+      spec/expressir/oracle/eengine_dot_differential_spec.rb
+      spec/expressir/oracle/eengine_differential_spec.rb
+      spec/expressir/oracle/eep_differential_spec.rb
+    ]
+    env = {}
+    eengine = ENV["EENGINE_BIN"] ||
+      [File.expand_path("../tmp/oracle/eengine", __dir__),
+       File.join(Dir.home, "bin", "eengine")].find { |path| File.executable?(path) }
+    if eengine
+      env["EENGINE_BIN"] = eengine
+    else
+      warn "oracle:differential: no eengine binary (set EENGINE_BIN or run " \
+           "`rake oracle:fetch`); the eengine examples will skip"
+    end
+    eep = ENV["EEP_BIN"] || File.join(Dir.home, "bin", "eep")
+    if File.executable?(eep)
+      env["EEP_BIN"] = eep
+    else
+      warn "oracle:differential: no EEP binary (set EEP_BIN; binary-only " \
+           "releases at https://github.com/expresslang/eep-releases); " \
+           "the EEP examples will skip"
+    end
+    args = ["bundle", "exec", "rspec", *specs]
+    env.empty? ? sh(*args) : sh(env, *args)
+  end
+
   desc "Fetch the eengine oracle (#{ORACLE_TAG}) into tmp/oracle/eengine " \
        "for the SHTOLO corpus differential"
   task :fetch do

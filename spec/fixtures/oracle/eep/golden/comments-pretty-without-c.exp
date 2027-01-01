@@ -1,0 +1,6 @@
+SCHEMA commented;
+  ENTITY item;
+    id : INTEGER;
+  END_ENTITY;
+
+END_SCHEMA;

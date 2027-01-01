@@ -1,0 +1,7 @@
+PATCH_SCHEMA p1 TARGET small;
+  ENTITY top;
+    note : OPTIONAL label;
+  END_ENTITY;
+  DELETE ENTITY holder;
+  RENAME ENTITY spare AS spare_renamed;
+END_PATCH_SCHEMA;

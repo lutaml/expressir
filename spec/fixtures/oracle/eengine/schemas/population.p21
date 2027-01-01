@@ -1,0 +1,12 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('oracle validate fixture'),'2;1');
+FILE_NAME('population.p21','2027-01-01T00:00:00',(''),(''),'','','');
+FILE_SCHEMA(('VALIDATE_SCHEMA'));
+ENDSEC;
+DATA;
+#1=POINT(1.0,2.0);
+#2=POINT(3.0,4.0);
+#3=LINE(#1,#2);
+ENDSEC;
+END-ISO-10303-21;

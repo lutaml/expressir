@@ -152,16 +152,24 @@ module Expressir
         {
           "id" => "owl",
           "format" => "OWL 2 / RDF Turtle",
-          "status" => "partial",
+          "status" => "implemented",
           "gate" => "Entity classes, supertype subClassOf, defined types, " \
-                    "attributes, SELECT union classes and enumeration individuals",
-          "residuals" => [
-            "WHERE/UNIQUE rules, subtype constraints, derived/inverse " \
-            "attributes and aggregate bounds are not exported (documented scope)",
-          ],
+                    "attributes, SELECT union classes and enumeration " \
+                    "individuals, plus SUPERTYPE OF / SUBTYPE_CONSTRAINT " \
+                    "class axioms, DERIVED/INVERSE property characteristics, " \
+                    "WHERE/UNIQUE and global Rule nodes (owl:hasKey for " \
+                    "UNIQUE) and aggregate bound annotations; Turtle parsed " \
+                    "and structurally validated by the deterministic " \
+                    "OwlGate over construct fixtures, the SRL " \
+                    "shape_aspect_definition_schema fixture and the gated " \
+                    "corpus sweep",
           "evidence" => [
             "lib/expressir/interop/owl.rb",
             "spec/expressir/interop/owl_spec.rb",
+            "spec/expressir/commands/export_owl_spec.rb",
+            "spec/support/owl_gate.rb",
+            "spec/fixtures/interop/owl/constructs.exp",
+            "spec/fixtures/interop/owl/shape_aspect_definition_schema.exp",
             "docs/_guides/interop/owl-rdf.adoc",
           ],
         },

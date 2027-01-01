@@ -18,6 +18,7 @@ module Expressir
     autoload :Concatenator, "#{__dir__}/express/concatenator"
     autoload :Core, "#{__dir__}/express/core"
     autoload :Dialect, "#{__dir__}/express/dialect"
+    autoload :DialectMigration, "#{__dir__}/express/dialect_migration"
     autoload :RemarkOverlay, "#{__dir__}/express/remark_overlay"
     autoload :ModelTraversal, "#{__dir__}/express/model_traversal"
     autoload :RefsOverlay, "#{__dir__}/express/refs_overlay"

@@ -55,3 +55,20 @@ explicitly.
   checker are the Annex K deprecations; EXPRESS-G notation and the
   enumeration-ordering semantics deprecated by Annex K have no text
   form to flag.
+- Part 4 (edition migration, expressir#1100):
+  `Expressir::Express::DialectMigration` plus `expressir migrate
+  --from/--to` and the MCP `migrate` tool. Upgrade rewrites inline
+  supertype constraints to `SUBTYPE_CONSTRAINT`; downgrade folds
+  extensible enumerations/selects per Annex G G.2.3/G.2.4, moves
+  `SUBTYPE_CONSTRAINT` constraints/`ABSTRACT SUPERTYPE`/`TOTAL_OVER`
+  back per G.2.5, and converts bare `ABSTRACT` and `GENERIC_ENTITY`
+  parameters/locals per G.2.6. Unsupported constructs (cross-schema
+  trees, `GENERIC_ENTITY` attributes, empty constructed types, nested
+  declarations) stay in place and are reported as clause-cited error
+  diagnostics. Each audited change in
+  `spec/fixtures/dialects/iso-10303-11-2004-changes.yaml` carries a
+  `migration` mapping mirrored into the conformance matrix; the
+  migrated examples are checker-clean under their target edition and
+  round-trip (tests in
+  `spec/expressir/express/dialect_migration_spec.rb`). A Rust-core
+  equivalent in `expressir-rs` remains a follow-up.

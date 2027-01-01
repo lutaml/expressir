@@ -40,6 +40,7 @@ module Expressir
     autoload :Manifest, "#{__dir__}/commands/manifest"
     autoload :MappingValidate, "#{__dir__}/commands/mapping_validate"
     autoload :Mcp, "#{__dir__}/commands/mcp"
+    autoload :Migrate, "#{__dir__}/commands/migrate"
     autoload :Serve, "#{__dir__}/commands/serve"
     autoload :HttpOptions, "#{__dir__}/commands/http_options"
     autoload :P28, "#{__dir__}/commands/p28"

@@ -416,15 +416,25 @@ module Expressir
         lines << ""
         lines << "Editions: #{dialects['editions'].map { |e| "`#{e}`" }.join(', ')}; " \
                  "default `#{dialects['default']}`. " \
-                 "Dialect note ids: #{dialects['note_ids'].map { |n| "`#{n}`" }.join(', ')}."
+                 "Dialect note ids: #{dialects['note_ids'].map { |n| "`#{n}`" }.join(', ')}. " \
+                 "Migration mappings: #{dialects['migration_count']}/#{dialects['change_count']} " \
+                 "audited changes (`Expressir::Express::DialectMigration`)."
         lines << ""
-        lines << "[cols=\"1,2,1,1,2\", options=\"header\"]"
+        lines << "[cols=\"1,2,1,1,2,3\", options=\"header\"]"
         lines << "|==="
-        lines << "| Change | Construct | Clause | Edition | Note id"
+        lines << "| Change | Construct | Clause | Edition | Note id | Migration"
         dialects["changes"].each do |change|
           edition = change["introduced_in"] || change["deprecated_in"]
+          migration = change["migration"]
+          migration_cell = if migration
+                             "#{migration['direction']} — #{cell(migration['operation'])} " \
+                               "(#{cell(migration['clause'])}, #{migration['status']})"
+                           else
+                             "—"
+                           end
           lines << "| `#{change['id']}` | #{cell(change['construct'])} | " \
-                   "#{cell(change['clause'])} | #{edition} | `#{change['note_id']}`"
+                   "#{cell(change['clause'])} | #{edition} | `#{change['note_id']}` | " \
+                   "#{migration_cell}"
         end
         lines << "|==="
         evidence_block(lines, dialects["evidence"])
@@ -546,6 +556,7 @@ module Expressir
       end
 
       HUMANIZED = {
+        "dialect_migrations" => "Dialect migration mappings",
         "eval_builtin_rows" => "Evaluator built-in rows",
         "eval_extensions" => "Evaluator extensions",
         "lsp_capabilities" => "LSP capabilities",
@@ -666,8 +677,18 @@ module Expressir
           }
           entry["introduced_in"] = change["introduced_in"] if change["introduced_in"]
           entry["deprecated_in"] = change["deprecated_in"] if change["deprecated_in"]
+          if change["migration"]
+            migration = change["migration"]
+            entry["migration"] = {
+              "direction" => migration["direction"],
+              "clause" => migration["clause"],
+              "status" => migration["status"] || "supported",
+              "operation" => migration["operation"],
+            }
+          end
           entry
         end
+        migrated = changes.count { |change| change["migration"] }
         {
           "source" => DIALECT_CHANGES,
           "status" => "implemented",
@@ -675,11 +696,16 @@ module Expressir
           "default" => dialect::DEFAULT.to_s,
           "note_ids" => dialect::NOTE_IDS.map(&:to_s).sort,
           "change_count" => changes.size,
+          "migration_count" => migrated,
           "changes" => changes,
           "evidence" => [
             "lib/expressir/express/dialect.rb",
+            "lib/expressir/express/dialect_migration.rb",
             "docs/_guides/reference/checker-notes.adoc",
+            "docs/_guides/cli/migrate-schemas.adoc",
             "spec/expressir/express/dialect_spec.rb",
+            "spec/expressir/express/dialect_migration_spec.rb",
+            "spec/expressir/commands/migrate_spec.rb",
           ],
         }
       end
@@ -828,6 +854,7 @@ module Expressir
           "eval_builtin_rows" => builtins["counts"]["standard"],
           "eval_extensions" => builtins["counts"]["extensions"],
           "dialect_changes" => dialects["change_count"],
+          "dialect_migrations" => dialects["migration_count"],
           "p21_corpus_fixtures" => p21["corpus"]["fixtures"],
           "p21_baked_trees" => p21["corpus"]["baked_trees"],
           "p28_fixtures" => p28["fixtures"]["count"],

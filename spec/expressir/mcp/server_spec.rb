@@ -96,7 +96,8 @@ RSpec.describe Expressir::Mcp::Server do
         "validate_population_semantic", "type_population", "xref", "compare",
         "patch", "interop", "evaluate", "p28", "remarks", "session",
         "schema_inventory", "coverage", "concat_schema", "flatten_schema",
-        "slice_schema", "lsp_symbols", "lsp_inventory", "lsp_rename_edits"
+        "slice_schema", "migrate", "lsp_symbols", "lsp_inventory",
+        "lsp_rename_edits"
       )
       expect(names.uniq.size).to eq(names.size)
       tools.each do |tool|

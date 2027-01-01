@@ -38,6 +38,37 @@ module Expressir
       Expressir::Commands::Fix.new(options).run(path)
     end
 
+    desc "migrate PATH",
+         "Migrate an EXPRESS schema between ISO 10303-11 editions (1994 <-> 2004)"
+    long_desc <<~DESC
+      Rewrites an EXPRESS schema from one ISO 10303-11 edition to the other.
+
+      1994 -> 2004 rewrites the Annex K deprecated inline supertype
+      constraints (`SUPERTYPE OF (...)`) to SUBTYPE_CONSTRAINT declarations.
+
+      2004 -> 1994 folds EXTENSIBLE/BASED_ON enumerations and selects
+      (Annex G G.2.3/G.2.4), moves SUBTYPE_CONSTRAINT supertype
+      expressions, ABSTRACT SUPERTYPE and TOTAL_OVER back to the entity
+      (G.2.5), converts bare ABSTRACT and GENERIC_ENTITY parameters and
+      locals (G.2.6), and reports unsupported constructs with clause
+      citations instead of guessing.
+
+      Exits 1 when an unsupported construct leaves the migration
+      incomplete; diagnostics go to stderr (or the JSON report).
+    DESC
+    method_option :from, type: :string,
+                         desc: "Source edition: '1994' or '2004' (or 10303-11:1994/2004)"
+    method_option :to, type: :string,
+                       desc: "Target edition: '1994' or '2004' (or 10303-11:1994/2004)"
+    method_option :output, type: :string,
+                           aliases: "-o",
+                           desc: "Output file path (defaults to stdout)"
+    method_option :format, type: :string, default: "express",
+                           desc: "Output format: express (default) or json"
+    def migrate(path, _thor_options = nil)
+      Expressir::Commands::Migrate.new(options).run(path)
+    end
+
     desc "expand PATH",
          "Concatenate the interface closure of PATH into one .exp artifact"
     method_option :output, type: :string,

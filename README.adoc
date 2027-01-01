@@ -424,6 +424,7 @@ Commands:
   expressir list PATH                          # List the declarations of the EXPRESS schema at PATH
   expressir mapping_validate PATH              # Validate <<express:...>> links in a module mapping.yaml against its ARM/MIM closure
   expressir mcp                                # Start the Model Context Protocol (MCP) server (stdio; --http for Streamable HTTP)
+  expressir migrate PATH                       # Migrate an EXPRESS schema between ISO 10303-11 editions (1994 <-> 2004)
   expressir serve                              # Start the HTTP JSON API server (OpenAPI at /openapi.json)
   expressir p28 SUBCOMMAND                     # ISO 10303-28 XML binding (clause 7 default; clauses 8/10 configured)
   expressir profile SUBCOMMAND                 # Vertical profile commands (DPP/ESPR, AP242, IFC/IDS)
@@ -1061,6 +1062,43 @@ identical body otherwise. The schema's interface closure is resolved
 of interfaced entities are included; the `/* Schemata: ... */` header lists
 the schemas of the resolved schema source, and the JSON/human formats render
 the same structured data (`Expressir::Mcp::Xref.ruby_structure`).
+
+=== Migrate schema editions (1994 <-> 2004)
+
+The `migrate` command transforms an EXPRESS schema between the two
+ISO 10303-11 editions, preserving remarks and reporting unsupported
+constructs with clause citations instead of guessing.
+
+[source, sh]
+----
+# 1994 -> 2004: rewrite Annex K inline supertype constraints as SUBTYPE_CONSTRAINT
+expressir migrate schema.exp --from 1994 --to 2004 -o schema-2004.exp
+
+# 2004 -> 1994: fold EXTENSIBLE/BASED_ON types and SUBTYPE_CONSTRAINT (Annex G)
+expressir migrate schema.exp --from 2004 --to 1994 -o schema-1994.exp
+
+# JSON report: migrated text, changed/complete flags, clause-cited diagnostics
+expressir migrate schema.exp --from 2004 --to 1994 --format json
+----
+
+The 1994 -> 2004 upgrade rewrites inline `SUPERTYPE OF (...)` expressions
+(`ONEOF`/`AND`/`ANDOR`) to `SUBTYPE_CONSTRAINT` declarations, keeping
+`ABSTRACT SUPERTYPE` on the entity. The 2004 -> 1994 downgrade follows
+ISO 10303-11:2004 Annex G: extensible enumerations and selects fold into
+non-extensible types with extending types becoming defined types and local
+WHERE exclusions (G.2.3/G.2.4); `SUBTYPE_CONSTRAINT` bodies move onto the
+entity and `TOTAL_OVER` becomes a global `RULE` (G.2.5); bare `ABSTRACT`
+becomes `ABSTRACT SUPERTYPE` and `GENERIC_ENTITY` parameters/locals become
+`GENERIC` (G.2.6). Constructs with no standard-conforming in-place mapping
+(cross-schema extension trees, `GENERIC_ENTITY` attributes, empty selects)
+are left unchanged and reported as error diagnostics; the command exits 1
+when the migration is incomplete.
+
+The Ruby API is `Expressir::Express::DialectMigration.migrate(input,
+from:, to:)` (also `.upgrade` / `.downgrade`), returning a result with
+`text`, `diagnostics`, `changed?` and `complete?`; the MCP `migrate` tool
+exposes the same report. See
+link:docs/_guides/cli/migrate-schemas.adoc[Migrate Schema Editions].
 
 === Validate schema
 

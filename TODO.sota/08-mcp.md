@@ -24,7 +24,7 @@ unknown method, -32602 unknown tool / invalid params. Tool failures
 (preconditions, EXPRESS parse errors, engine errors) return
 `{content: [{type: "text", text: ...}], isError: true}`.
 
-Tools (21, `lib/expressir/mcp/tools/`):
+Tools (23, `lib/expressir/mcp/tools/`):
 
 | Tool | Engine |
 |---|---|
@@ -46,6 +46,8 @@ Tools (21, `lib/expressir/mcp/tools/`):
 | `coverage` | Coverage::Report (native `coverage_model_hash` or Ruby) |
 | `concat_schema` | Core.concat_schema native, Concatenator fallback |
 | `flatten_schema` | Shtolo (native `flatten_schema` or Ruby stages) |
+| `slice_schema` | Express::Slicer (minimal declaration closure as short-form EXPRESS + manifest) |
+| `migrate` | Express::DialectMigration (ISO 10303-11 1994 <-> 2004 edition migration) |
 | `lsp_symbols` | LSP Document symbols (native `lsp_symbols` or Ruby) |
 | `lsp_inventory` | Core.lsp_inventory native, Ruby model walk fallback |
 | `lsp_rename_edits` | LSP Workspace rename (position) + Core.lsp_rename_edits / Ruby rows (symbol_path) |

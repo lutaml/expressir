@@ -64,6 +64,7 @@ RSpec.describe Expressir::Conformance::Matrix do
       "eval_builtin_rows" => matrix["eval_builtins"]["counts"]["standard"],
       "eval_extensions" => matrix["eval_builtins"]["counts"]["extensions"],
       "dialect_changes" => matrix["dialects"]["change_count"],
+      "dialect_migrations" => matrix["dialects"]["migration_count"],
       "p21_corpus_fixtures" => matrix["p21"]["corpus"]["fixtures"],
       "p21_baked_trees" => matrix["p21"]["corpus"]["baked_trees"],
       "p28_fixtures" => matrix["p28"]["fixtures"]["count"],
@@ -124,6 +125,13 @@ RSpec.describe Expressir::Conformance::Matrix do
       .to eq(changes_file.map { |change| change["id"] })
     expect(dialects["changes"].map { |change| change["clause"] })
       .to eq(changes_file.map { |change| change["clause"] })
+    expect(dialects["migration_count"]).to eq(
+      changes_file.count { |change| change["migration"] },
+    )
+    expect(dialects["changes"].map { |change| change.dig("migration", "direction") })
+      .to eq(changes_file.map { |change| change.dig("migration", "direction") })
+    expect(dialects["changes"].map { |change| change.dig("migration", "clause") })
+      .to eq(changes_file.map { |change| change.dig("migration", "clause") })
   end
 
   it "counts the Part 21 corpus from the fixture directory" do

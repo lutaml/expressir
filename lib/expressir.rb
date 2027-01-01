@@ -35,6 +35,8 @@ if defined?(Lutaml::Model::VERSION) &&
       private
 
       def expressir_hydrate_only_plan?(model_class, format, register)
+        return false if defined?(Ractor) && Ractor.current != Ractor.main
+
         entry = plan_for(model_class, format.to_sym, register)
         entry.respond_to?(:result) && entry.result.respond_to?(:nodes) &&
           entry.result.nodes.each_value.any? do |node|

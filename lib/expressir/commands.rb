@@ -11,6 +11,7 @@ module Expressir
     autoload :Expand, "#{__dir__}/commands/expand"
     autoload :Fix, "#{__dir__}/commands/fix"
     autoload :Flatten, "#{__dir__}/commands/flatten"
+    autoload :Slice, "#{__dir__}/commands/slice"
     autoload :Format, "#{__dir__}/commands/format"
     autoload :ParityInputs, "#{__dir__}/commands/parity_inputs"
     autoload :Validate, "#{__dir__}/commands/validate"

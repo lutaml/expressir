@@ -46,6 +46,7 @@ module Expressir
     autoload :ResolveReferencesModelVisitor,
              "#{__dir__}/express/resolve_references_model_visitor"
     autoload :SelfSchemaReference, "#{__dir__}/express/self_schema_reference"
+    autoload :Slicer, "#{__dir__}/express/slicer"
     autoload :Shtolo, "#{__dir__}/express/shtolo"
     autoload :SchemaBlockScanner, "#{__dir__}/express/schema_block_scanner"
     autoload :SchemaHeadFormatter, "#{__dir__}/express/schema_head_formatter"

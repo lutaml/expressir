@@ -1,0 +1,28 @@
+(*
+  Minimal SRL-style measure resource schema (synthetic fixture for
+  expressir slice tests; not an ISO schema).
+*)
+SCHEMA measure_schema;
+
+-- The numerical value of a measure.
+TYPE measure_value = REAL;
+END_TYPE;
+
+TYPE accuracy_level = ENUMERATION OF
+  (exact,
+   approximate);
+END_TYPE;
+
+ENTITY measure;
+  value_component : measure_value;
+END_ENTITY;
+
+FUNCTION measure_value_of(m : measure) : measure_value;
+  RETURN (m.value_component);
+END_FUNCTION;
+
+ENTITY unused_resource;
+  label : STRING;
+END_ENTITY;
+
+END_SCHEMA;

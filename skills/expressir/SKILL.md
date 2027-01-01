@@ -59,6 +59,20 @@ expressir validate check fixed.exp
 Formatting is stable: formatting twice yields identical bytes. `--profile iso`
 (default) or `--profile elf` selects the formatter profile.
 
+### Slice schemas
+
+```sh
+expressir slice schema.exp --roots entity_name --output slice.exp
+expressir slice schema.exp --roots entity_name --metadata slice.manifest.json
+expressir slice schema.exp --select selection.yml \
+  --metadata slice.dim.json --metadata-format dim
+```
+
+`expressir slice` emits the minimal declaration closure of the requested roots
+across local declarations and `USE FROM` / `REFERENCE FROM` interfaces as
+short-form EXPRESS (aliases and remarks preserved) plus an optional dependency
+manifest or DIM 0.2 metadata. The MCP tool is `slice_schema`.
+
 ### Compare schemas
 
 ```sh
@@ -114,11 +128,11 @@ expressir mcp --http                 # http://127.0.0.1:8081/mcp
 expressir mcp --http --port 9000 --token-env EXPRESSIR_MCP_TOKEN
 ```
 
-The server exposes 21 tools (`parse_schema`, `check`, `format`,
+The server exposes 22 tools (`parse_schema`, `check`, `format`,
 `validate_population`, `validate_population_semantic`, `type_population`,
 `xref`, `compare`, `patch`, `interop`, `evaluate`, `p28`, `remarks`,
 `session`, `schema_inventory`, `coverage`, `concat_schema`, `flatten_schema`,
-`lsp_symbols`, `lsp_inventory`, `lsp_rename_edits`). Tool failures return
+`slice_schema`, `lsp_symbols`, `lsp_inventory`, `lsp_rename_edits`). Tool failures return
 `isError: true`; malformed requests return JSON-RPC errors. Registry metadata
 ships in `server.json`. See [references/mcp.md](references/mcp.md).
 

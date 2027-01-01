@@ -77,6 +77,38 @@ module Expressir
       Expressir::Commands::Flatten.new(options).run(path)
     end
 
+    desc "slice PATH",
+         "Extract the minimal declaration closure (slice) of PATH as short-form EXPRESS"
+    method_option :roots, type: :string, aliases: "-r",
+                          desc: "Comma-separated root declarations " \
+                                "(name, kind:name, or Schema.name)"
+    method_option :select, type: :string,
+                           desc: "Selection spec file (YAML/JSON): root list or kind to names map"
+    method_option :schema, type: :string,
+                           desc: "Root schema id (default: the schema declared in PATH)"
+    method_option :manifest, type: :string,
+                             desc: "ELF schema manifest YAML defining where schemas live " \
+                                   "(primary resolution mode)"
+    method_option :stepmod, type: :string,
+                            desc: "STEPmod checkout root — explicit opt-in to directory-" \
+                                  "convention resolution as the fallback"
+    method_option :output, type: :string, aliases: "-o",
+                           desc: "Output file path (defaults to stdout)"
+    method_option :format, type: :string, default: "express",
+                           desc: "Output format: express (short-form EXPRESS, default) " \
+                                 "or json (slice document with manifest)"
+    method_option :metadata, type: :string,
+                             desc: "Write optional metadata to PATH (dependency manifest " \
+                                   "JSON, or DIM 0.2 with --metadata-format dim)"
+    method_option :metadata_format, type: :string, default: "json",
+                                    desc: "Metadata format: json (dependency manifest) or " \
+                                          "dim (EXPRESS-G DIM 0.2 schema-level document)"
+    method_option :strict, type: :boolean, default: false,
+                           desc: "Fail when included declarations contain unresolved references"
+    def slice(path)
+      Expressir::Commands::Slice.new(options).run(path)
+    end
+
     desc "benchmark FILE_OR_YAML",
          "Benchmark schema loading performance for a file or list of files from YAML"
     method_option :ips, type: :boolean,

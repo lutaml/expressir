@@ -1,0 +1,21 @@
+(*
+  Minimal SRL-style measure_with_unit MIM module (synthetic fixture for
+  expressir slice tests; not an ISO schema).
+*)
+SCHEMA measure_with_unit_mim;
+
+USE FROM measure_with_unit_arm;
+REFERENCE FROM measure_schema
+  (accuracy_level);
+
+ENTITY mim_measure_with_unit_item;
+  base : measure_with_unit_item;
+  value : resource_measure;
+  accuracy : accuracy_level;
+END_ENTITY;
+
+ENTITY unused_mim_item;
+  note : STRING;
+END_ENTITY;
+
+END_SCHEMA;

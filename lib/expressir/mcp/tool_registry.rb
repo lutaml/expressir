@@ -25,6 +25,7 @@ module Expressir
         Tools::Coverage,
         Tools::ConcatSchema,
         Tools::FlattenSchema,
+        Tools::SliceSchema,
         Tools::LspSymbols,
         Tools::LspInventory,
         Tools::LspRenameEdits,

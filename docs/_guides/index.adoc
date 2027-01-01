@@ -38,6 +38,7 @@ Learn to use Expressir's command-line tools effectively.
 * link:../cli/github-actions.html[CI with GitHub Actions] - SARIF output and schema checks in CI
 * link:../cli/mcp-server.html[MCP Server] - Expose the engine as MCP tools over stdio or Streamable HTTP
 * link:../cli/http-api.html[HTTP API and Remote MCP] - Serve the engine over an HTTP JSON API with OpenAPI and remote MCP
+* link:../cli/slice-schemas.html[Slice Schemas] - Extract a minimal declaration closure as short-form EXPRESS with optional JSON/DIM metadata
 
 ---
 

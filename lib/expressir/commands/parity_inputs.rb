@@ -24,30 +24,49 @@ module Expressir
       def closure_paths(root_path, manifest: nil, stepmod: nil)
         index = schema_index(root_path, manifest: manifest, stepmod: stepmod)
         seen = { File.basename(root_path, ".exp").downcase => root_path }
-        missing = []
+        loaded = {}
+        pending_missing = []
         queue = [root_path]
         until queue.empty?
-          closure_names(File.read(queue.shift)).each do |dep|
+          file = queue.shift
+          next if loaded[file]
+
+          loaded[file] = true
+          source = File.read(file)
+          register_declared_schemas(source, file, seen)
+          closure_names(source).each do |dep|
             name = dep.downcase
-            next if seen.key?(name)
+            next if seen.key?(name) && seen[name] != :pending
 
             path = index&.[](name)
             unless path
-              missing << name
-              seen[name] = nil
+              pending_missing << name
+              seen[name] = :pending
               next
             end
 
             seen[name] = path
-            queue << path
+            queue << path unless loaded[path]
           end
+        end
+        missing = pending_missing.uniq.reject do |name|
+          seen[name].is_a?(String)
         end
         unless missing.empty?
           raise Thor::Error,
-                "expressir: schema(s) not found: #{missing.uniq.join(', ')}" \
+                "expressir: schema(s) not found: #{missing.join(', ')}" \
                 "#{resolver_hint(manifest, stepmod)}"
         end
-        seen.values.compact.uniq
+        seen.values.grep(String).uniq
+      end
+
+      # A file may declare several schemas (multi-schema EXPRESS files):
+      # interfaces naming any of them need no separate file lookup.
+      def register_declared_schemas(source, file, seen)
+        source.scan(/\bSCHEMA\s+(\w+)/i).flatten.each do |declared|
+          key = declared.downcase
+          seen[key] = file if !seen.key?(key) || seen[key] == :pending
+        end
       end
 
       def resolver_hint(manifest, stepmod)

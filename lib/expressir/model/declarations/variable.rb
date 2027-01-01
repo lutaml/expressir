@@ -15,7 +15,6 @@ module Expressir
         # share this group number so the formatters can print the combined
         # declaration (#655).
         attribute :declaration_group, :integer
-        attribute :_class, :string, default: -> { self.class.name }
 
         key_value do
           map "_class", to: :_class, render_default: true

@@ -324,3 +324,59 @@ The mapping DSL (yaml/json faces — incl. the #88 `mapping.yaml`
 reader), Liquid integration (#319 Drops), artifact serialization —
 the binding contract between the engine and metanorma. Rust never
 duplicates it.
+
+## Residuals closed (2027-01-01, expressir#1099)
+
+The remaining validator, MCP xref and fresh-process hydration residuals
+from `TODO.max-perf/15-deep-audit-2027-01.md` were closed; the full
+validator/xref scale receipts are there. Re-measured on the same
+132-schema SRL corpus (153,705 post-overlay nodes, 65 hydrated classes)
+with `benchmark/warm_hydration.rb` (`ITERATIONS=5`, Ruby 4.0.7, native
+extension 2.5.54 bundle via `ruby -Ilib`, load average 57.39/47.50/41.48
+at start rising to 63.79, process CPU seconds):
+
+| phase (SRL 132 schemas, CPU) | fresh iteration 1 | steady median (iterations 2-5) |
+| --- | --- | --- |
+| `Set.open` | 0.010 | 0.008 |
+| `matches_sources` | 0.022 | 0.022 |
+| `Set#next` hydrate | 0.537 | 0.213 |
+| `finalize_loaded_file` | 0.003 | 0.002 |
+| parents + overlays (fused walk) | 0.341 | 0.297 |
+| repository + item graph | 0.006 | 0.002 |
+| **warm load total** | **0.920** | **0.543** |
+| `Parser.from_files(compiled_set:)` opaque | — | 0.518 |
+
+Steady-state hydration/walk phases are unchanged old vs new within
+loaded-box noise; `benchmark/warm_hydration.rb` now also prints the
+fresh-minus-steady delta that isolates the fresh-process fixed cost.
+
+Expressir-side fixed-cost reductions (no wire/JSON change):
+
+- Removed 73 duplicate `attribute :_class` declarations (inherited from
+  `ModelElement`) and `Identifier`'s duplicate `untagged_remarks`
+  (inherited from `ModelElement`). Model-class preload: 359 -> 263
+  declared attributes, 528 -> 432 lutaml `publish_ractor_metadata!`
+  calls, preload median 0.272 s -> 0.240 s (-12%; medians of 5
+  interleaved fresh processes); `attribute` 0.113 -> 0.080 s,
+  `publish_ractor_metadata!` 0.118 -> 0.092 s.
+- Compiled each class's wire hydrator and `self.instantiate` in one
+  `class_eval` and skipped lutaml's raw-state-reader recompile when all
+  raw readers already exist (65 classes): per-class plan build
+  0.0184 -> 0.0150 s; `compile_wire_hydrator` 0.0131 -> 0.0100 s.
+- Fresh-process single `Parser.from_files(compiled_set:)`:
+  median 0.818 s -> 0.778 s (-0.041 s, -5.0%; 15 interleaved
+  alternating fresh processes, load average ~37). First-minus-steady
+  hydrate delta in the 5-iteration pair above: 0.380 s -> 0.313 s.
+
+Remaining fixed cost is upstream in lutaml 0.12.82: every
+`attribute`/`key_value` declaration calls `publish_ractor_metadata!`,
+which re-runs `ractor_mappings_snapshot` (`Marshal.dump` per format) and
+`Lutaml::Context.publish` (`shareable_copy`) — ~0.09 s median on a
+model preload. It is not removable expressir-side without patching or
+changing the gem; proposed upstream fix is to publish once per class (or
+on a metadata/mapping fingerprint change) rather than per declaration.
+
+Parity: `to_hash` JSON digests identical old vs new on 28 fixture files
+(core lane, Ruby lane, `from_hash` round trips) and on the full
+132-schema warm load (`6c7a3d4c3b541ef11bdb285fa6514ec2a1fa2cfafb8c024d56f7c6b20b70a66c`).
+Scoreboard baseline re-measured in `TODO.compat/03-scoreboard.md`.

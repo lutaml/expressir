@@ -112,9 +112,10 @@ module Expressir
           records.each do |part|
             Array(part.params).each { |param| collect_refs(param, found) }
           end
-          found.each do |target|
-            used_in[target] << id unless used_in[target].include?(id)
-          end
+          # One instance referencing the same target several times is one
+          # used-in entry; uniq is a hash pass (was an Array#include? scan
+          # per reference, quadratic on reference-heavy populations).
+          found.uniq.each { |target| used_in[target] << id }
         end
         used_in
       end

@@ -101,3 +101,31 @@ uses the locally built 2.5.32-pin extension for every row. The
 0.4347 difference is run/ext-version variance) and the unrelated rows
 move only within loaded-box noise. Full receipts are in
 `TODO.sota/04-lsp.md`.
+
+## Baseline refresh (2027-01-01, expressir#1099)
+
+`scoreboard-baseline.json` re-measured on main `6508f2ef` (2.5.54) plus
+the #1099 validator/xref/hydration changes — Ruby 4.0.7,
+arm64-darwin25 shared host (load average 72 at measure time), CPU-time
+medians (`Expressir::Scoreboard.run`, 9 reps, 1 warmup), native
+extension bundle copied from the shared checkout:
+
+| Row | Previous (2026-12-31, #1030) | Refreshed |
+| --- | --- | --- |
+| parse (native) | 0.001028 | 0.000553 |
+| parse (ruby) | 0.004777 | 0.003189 |
+| compare | 0.009361 | 0.000413 |
+| validate | 0.004605 | 0.000536 |
+| flatten | 0.002848 | 0.001422 |
+| lsp cold open | 0.434668 | 0.141785 |
+| lsp edit | 0.342151 | 0.053295 |
+| warm hydrate | 0.090609 | 0.054193 |
+
+The refreshed rows cover the merged work since the #1030 baseline
+(deep-audit position/symbol changes, native direct-model `from_exp`
+lane, LSP symbol/rename delegation, checker linear walk) plus #1099's
+P21 validator index and warm-hydration fixed-cost reductions; the
+`>2x` gate (`rake scoreboard:gate` logic) re-ran clean against the
+refreshed baseline. Full-size scale receipts and the SRL stage split are
+in `TODO.max-perf/15-deep-audit-2027-01.md` and
+`TODO.parity-ee/19-architecture.md`.

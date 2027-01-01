@@ -8,7 +8,9 @@
 # extension (Core::Set#next), wires parents, applies the remark/reference
 # sidecars, builds the repository, and loads the item graph. Every phase is
 # measured with process CPU time (CLOCK_PROCESS_CPUTIME_ID, immune to other
-# load on a shared box) and wall time.
+# load on a shared box) and wall time. A closing section prints the
+# iteration-1 minus last-iteration delta, which isolates the fresh-process
+# class-autoload/hydrator fixed cost (issue #1099).
 #
 # Usage (no bundler needed; `-Ilib` selects the worktree code while the
 # native extension and gems come from the installed platform gem):
@@ -198,10 +200,12 @@ end
 
 abort "artifact not found: #{set_path}" unless File.exist?(set_path)
 
+iterations = []
 options[:iterations].times do |iteration|
   puts "\n=== warm load iteration #{iteration + 1} ==="
   repo, models, phases, wall_phases, per_file =
     warm_breakdown(parser, set_path, files, root)
+  iterations << phases
   puts "models=#{models.size} schemas=#{repo.schemas.size}"
   %i[open matches_sources set_next_hydrate finalize parents_and_overlays
      build_repository graph_json_parse graph_from_tables total].each do |phase|
@@ -219,6 +223,18 @@ options[:iterations].times do |iteration|
     classes[node.class.name] += 1
   end
   puts "  nodes=#{nodes} top classes=#{classes.sort_by { |_, n| -n }.first(10).inspect}"
+end
+
+# The first iteration in a fresh process also autoloads the model classes
+# (lutaml attribute metadata) and compiles the per-class wire hydrators;
+# the delta against the last iteration isolates that fixed cost.
+if iterations.size > 1
+  fresh = iterations.first
+  steady = iterations.last
+  puts "\n=== fresh-process fixed cost (iteration 1 - last iteration) ==="
+  %i[set_next_hydrate finalize parents_and_overlays total].each do |phase|
+    puts format("  %-28s cpu=%+8.3fs", phase, fresh[phase] - steady[phase])
+  end
 end
 
 puts "\n=== opaque Parser.from_files(compiled_set:) ==="

@@ -11,7 +11,6 @@ module Expressir
         attribute :remarks, :string, collection: true, initialize_empty: true
         attribute :remark_items, RemarkItem, collection: true, initialize_empty: true
         attribute :base_item, ModelElement
-        attribute :_class, :string, default: -> { self.class.name }
 
         key_value do
           map "_class", to: :_class, render_default: true

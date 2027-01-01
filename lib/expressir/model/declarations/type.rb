@@ -16,7 +16,6 @@ module Expressir
         attribute :where_rules, WhereRule, collection: true, initialize_empty: true
         attribute :informal_propositions, InformalPropositionRule,
                   collection: true, initialize_empty: true
-        attribute :_class, :string, default: -> { self.class.name }
 
         key_value do
           map "_class", to: :_class, render_default: true

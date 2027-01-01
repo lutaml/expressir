@@ -1093,6 +1093,30 @@ See the
 link:docs/_guides/interop/shacl-jsonld.adoc[SHACL and JSON-LD export guide]
 for the full mapping contract.
 
+=== UML 2.5.1 / XMI 2.5.1 export
+
+`export-uml-xmi` renders the first EXPRESS schema at PATH as a
+deterministic UML 2.5.1 model in XMI 2.5.1: entities as `uml:Class`
+with generalizations, attributes as typed `uml:Property` with
+multiplicities, enumerations, selects and defined types. WHERE and
+UNIQUE rules, derived expressions and subtype constraints are emitted
+as `uml:Constraint` elements carrying `uml:OpaqueExpression` EXPRESS
+bodies; `GENERIC`/`GENERIC_ENTITY`, functions, procedures, rules and
+constants become typed generic data types and schema-scope operations
+with parameters and return types; `USE FROM`/`REFERENCE FROM` become
+external `uml:Package` stubs with package and element imports.
+
+[source, sh]
+----
+expressir export-uml-xmi schema.exp -o schema.xmi
+----
+
+`Expressir::Interop::UmlXmi.validate(xmi)` performs the XML
+well-formedness and structural reference checks (unique ids, required
+types, resolvable IDREFs, non-empty constraint bodies). See the
+link:docs/_guides/interop/uml-xmi.adoc[UML/XMI export guide] for the
+mapping contract and expressivity limits.
+
 === Vertical profiles (DPP/ESPR, AP242, IFC/IDS)
 
 `expressir profile list` lists the shipped 2027 vertical profile

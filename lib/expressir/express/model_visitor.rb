@@ -3,17 +3,21 @@ module Expressir
     # @abstract
     class ModelVisitor
       def visit(node)
-        node.class.attributes.each_key do |symbol|
-          next if ::Expressir::Model::ModelElement::SKIP_ATTRIBUTES.include?(symbol)
-
+        # Descend only into attributes that can hold ModelElement children
+        # (the per-class cached list, as the structural walkers use): every
+        # other declared attribute is scalar/reference data whose reader
+        # was dispatched and discarded per node. Visiting the same nodes in
+        # the same declared-attribute order.
+        cache = Model::ModelElement.traversal_attributes_cache
+        attributes = cache[node.class]
+        attributes ||= node.class.traversal_attributes(cache)
+        attributes.each do |symbol|
           value = node.public_send(symbol)
 
           case value
           when Array
             value.each do |val|
-              if val.is_a? Model::ModelElement
-                visit(val)
-              end
+              visit(val) if val.is_a?(Model::ModelElement)
             end
           when Model::ModelElement
             visit(value)

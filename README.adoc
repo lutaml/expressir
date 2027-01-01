@@ -419,7 +419,8 @@ Commands:
   expressir fix PATH                           # Rewrite self-schema-qualified references (#125)
   expressir format PATH                        # pretty print EXPRESS schema located at PATH
   expressir mapping_validate PATH              # Validate <<express:...>> links in a module mapping.yaml against its ARM/MIM closure
-  expressir mcp                                # Start the Model Context Protocol (MCP) server over stdio
+  expressir mcp                                # Start the Model Context Protocol (MCP) server (stdio; --http for Streamable HTTP)
+  expressir serve                              # Start the HTTP JSON API server (OpenAPI at /openapi.json)
   expressir p28 SUBCOMMAND                     # ISO 10303-28 XML binding (clause 7 default; clauses 8/10 configured)
   expressir profile SUBCOMMAND                 # Vertical profile commands (DPP/ESPR, AP242, IFC/IDS)
   expressir xsd PATH -o OUT.xsd                # Write an XML Schema rendering of the EXPRESS schema at PATH
@@ -1173,6 +1174,56 @@ Every tool returns structured JSON as text content; tool failures return
 return JSON-RPC errors. See
 link:docs/_guides/cli/mcp-server.adoc[MCP Server guide] for the tool catalog
 and examples.
+
+`expressir mcp --http` serves the same tool registry over the MCP Streamable
+HTTP transport at `http://127.0.0.1:8081/mcp` (loopback by default): `POST`
+JSON-RPC requests (notifications return `202 Accepted`; `initialize` returns
+an `Mcp-Session-Id` header), the optional `GET` SSE stream, and `DELETE` to
+terminate a session. See
+link:docs/_guides/cli/http-api.adoc[HTTP API and Remote MCP] for transport
+details, limits and security notes.
+
+=== HTTP API server
+
+The `serve` command starts a local HTTP JSON API over the same engine tools:
+`POST /v1/parse`, `/v1/check`, `/v1/format`, `/v1/validate`, `/v1/evaluate`,
+`/v1/compare`, `/v1/interop`, `/v1/p28`, `/v1/receipt`,
+`/v1/schema/inventory`, plus `GET /v1/health` and `GET /openapi.json`. The
+committed OpenAPI 3.1 contract lives at `docs/openapi.yaml`; responses are
+deterministic JSON and errors use a structured `{"error":{"code","message"}}`
+envelope with proper HTTP status codes. The server uses only the Ruby
+standard library (no new gem dependencies).
+
+[source, sh]
+----
+expressir serve                                  # http://127.0.0.1:8080
+expressir serve --host 127.0.0.1 --port 9000 --max-body 2097152 --timeout 30
+----
+
+[source, sh]
+----
+curl -s http://127.0.0.1:8080/v1/health
+curl -s -X POST http://127.0.0.1:8080/v1/check \
+  -H 'Content-Type: application/json' \
+  -d '{"source":"SCHEMA demo; ENTITY e; x : INTEGER; END_ENTITY; END_SCHEMA;"}'
+----
+
+Security: both servers bind `127.0.0.1` by default and validate the `Origin`
+header (localhost origins or `--allow-origin` values only). Binding any other
+host without a token prints a warning; configure `--token-env VAR` (or
+`EXPRESSIR_HTTP_TOKEN`) to require `Authorization: Bearer <token>` on every
+request except `GET /v1/health`. No telemetry or outbound network access is
+performed. `path` inputs read files on the server host by design; do not
+expose the server to untrusted networks without authentication and filesystem
+scoping.
+
+Agent packaging: the Claude Code / agent skill ships at
+link:skills/expressir/SKILL.md[skills/expressir/SKILL.md] with references and
+examples, the MCP registry metadata at link:server.json[server.json]
+(`io.github.expressir/expressir`, RubyGems package `expressir`), and a
+`.mcp.json` example at link:examples/mcp.json[examples/mcp.json]. See
+link:docs/_guides/cli/http-api.adoc[HTTP API and Remote MCP] for the endpoint
+catalog and error codes.
 
 === Benchmarking
 

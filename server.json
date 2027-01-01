@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.expressir/expressir",
+  "title": "Expressir",
+  "description": "Deterministic EXPRESS (ISO 10303-11) and STEP (ISO 10303-21/28) engine tools for agents.",
+  "version": "2.5.52",
+  "websiteUrl": "https://www.expressir.org",
+  "repository": {
+    "url": "https://github.com/expressir/expressir",
+    "source": "github",
+    "id": "287090579"
+  },
+  "packages": [
+    {
+      "registryType": "rubygems",
+      "registryBaseUrl": "https://rubygems.org",
+      "identifier": "expressir",
+      "version": "2.5.52",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

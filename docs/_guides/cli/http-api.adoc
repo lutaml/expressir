@@ -1,0 +1,230 @@
+---
+title: HTTP API and Remote MCP
+parent: CLI Guides
+grand_parent: Guides
+nav_order: 8
+---
+
+== HTTP API and Remote MCP
+
+=== Purpose
+
+Expressir ships a service tier for teams, CI services and remote agents:
+
+* `expressir serve` — a local HTTP JSON API whose POST endpoints mirror
+  the MCP tool surface (`/v1/parse`, `/v1/check`, `/v1/format`,
+  `/v1/validate`, `/v1/evaluate`, `/v1/compare`, `/v1/interop`,
+  `/v1/p28`, `/v1/receipt`, `/v1/schema/inventory`), plus `GET /v1/health`
+  and the committed OpenAPI 3.1 contract at `GET /openapi.json`.
+* `expressir mcp --http` — the MCP server over the MCP Streamable HTTP
+  transport (`POST`/`GET`/`DELETE` on `/mcp`) sharing the same tool
+  registry as the stdio server.
+* Agent packaging — a Claude Code / agent skill
+  (`skills/expressir/SKILL.md`), MCP registry metadata (`server.json`)
+  and a `.mcp.json` example (`examples/mcp.json`).
+
+Both servers use only the Ruby standard library (`socket`/`tcpserver`,
+`json`, `yaml`, `openssl`), bind loopback (`127.0.0.1`) by default and
+perform no telemetry or outbound network access.
+
+=== References
+
+* link:mcp-server.html[MCP Server]
+* link:validation-receipts.html[Validation Receipts]
+* link:../interop/index.html[Interop Exports]
+* link:../../pages/express-language.html[EXPRESS Language Documentation]
+* OpenAPI contract: `docs/openapi.yaml` (served at `GET /openapi.json`)
+
+=== Concepts
+
+JSON API:: `expressir serve` answers `POST /v1/<tool>` with the same argument
+fields as the corresponding MCP tool and returns that tool's result object
+directly, as deterministic `application/json; charset=utf-8`.
+Validate modes:: `POST /v1/validate` selects `exchange` (default;
+`validate_population`, ISO 10303-21 clause 12), `semantic`
+(`validate_population_semantic`) or `typing` (`type_population`) through the
+`mode` field.
+Structured errors:: Failures return
+`{"error":{"code":"...","message":"...","type":"..."}}` with stable codes:
+400 `invalid_json` / `invalid_request` / `invalid_input`, 401 `unauthorized`,
+403 `forbidden_origin`, 404 `not_found`, 405 `method_not_allowed`, 408
+`request_timeout`, 413 `payload_too_large`, 415 `unsupported_media_type`, 422
+`engine_error`, 500 `internal_error`, 504 `timeout`.
+Streamable HTTP:: The MCP transport added in MCP `2025-03-26`: a single
+endpoint accepting JSON-RPC over `POST`, an optional server SSE stream over
+`GET` (`text/event-stream`), and session termination over `DELETE`, with an
+`Mcp-Session-Id` response header from `initialize` that every later request
+echoes.
+Skill:: `skills/expressir/SKILL.md` is a ready to install agent skill with
+workflows and references; `server.json` is MCP registry metadata following the
+`2025-12-11` registry server schema.
+
+=== Basic Usage
+
+==== Start the HTTP API
+
+[source, sh]
+----
+expressir serve                       # http://127.0.0.1:8080
+expressir serve --port 9000 --max-body 2097152 --timeout 30
+expressir serve --token-env EXPRESSIR_API_TOKEN
+----
+
+Options: `--host` (default `127.0.0.1`), `--port` (default `8080`, `0` picks
+an ephemeral port), `--max-body` (default `10485760` bytes), `--timeout`
+(default `60` seconds for request reads and handler execution, `0` disables),
+`--token-env` (environment variable holding a bearer token; defaults to
+`EXPRESSIR_HTTP_TOKEN` when set) and `--allow-origin` (comma-separated extra
+allowed `Origin` values).
+
+==== Call endpoints
+
+[source, sh]
+----
+curl -s http://127.0.0.1:8080/v1/health
+curl -s http://127.0.0.1:8080/openapi.json
+curl -s -X POST http://127.0.0.1:8080/v1/parse \
+  -H 'Content-Type: application/json' \
+  -d '{"source":"SCHEMA demo; ENTITY e; x : INTEGER; END_ENTITY; END_SCHEMA;"}'
+curl -s -X POST http://127.0.0.1:8080/v1/check \
+  -H 'Content-Type: application/json' \
+  -d '{"source":"SCHEMA demo; ENTITY e; x : INTEGER; END_ENTITY; END_SCHEMA;"}'
+curl -s -X POST http://127.0.0.1:8080/v1/evaluate \
+  -H 'Content-Type: application/json' \
+  -d '{"kind":"expression","expression":"1 + 2"}'
+----
+
+[cols="2,1,3",options="header"]
+|===
+| Endpoint | Method | Purpose
+| `/v1/parse` | POST | `parse_schema`: inventory (default) or model wire.
+| `/v1/check` | POST | `check`: semantic checker notes (optional `dialect`).
+| `/v1/format` | POST | `format`: formatter over source, path or wire.
+| `/v1/validate` | POST | Population validation; `mode`: `exchange` (default), `semantic`, `typing`.
+| `/v1/evaluate` | POST | `evaluate`: expressions, builtins, functions, rules, populations.
+| `/v1/compare` | POST | `compare`: schema deltas and optional PATCH_SCHEMA.
+| `/v1/interop` | POST | `interop`: `json_schema`, `owl`, `xsd`, `expressg`, `xmi`.
+| `/v1/p28` | POST | `p28`: `xsd`, `uos_emit`, `uos_parse`, `document_parse`.
+| `/v1/receipt` | POST | Canonical validation receipt for server-side EXPRESS file paths (`timestamp` defaults to false).
+| `/v1/schema/inventory` | POST | `schema_inventory`: per-schema declaration inventory.
+| `/v1/health` | GET | Liveness and version (never requires a token).
+| `/openapi.json` | GET | OpenAPI 3.1 contract (`docs/openapi.yaml`) as JSON.
+|===
+
+Every request body is a JSON object; the HTTP endpoints take the same field
+names as their MCP tools. A malformed request returns a structured error:
+`{"error":{"code":"invalid_json","message":"..."}}`. Tool precondition
+failures are 400 `invalid_input`; EXPRESS parse or engine failures are 422
+`engine_error` with the exception class in `error.type`.
+
+==== Validate a Part 21 population
+
+[source, sh]
+----
+curl -s -X POST http://127.0.0.1:8080/v1/validate \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "mode": "semantic",
+    "schema_source": "SCHEMA demo; ENTITY e; x : INTEGER; WHERE positive : x > 0; END_ENTITY; END_SCHEMA;",
+    "population_source": "ISO-10303-21;\nHEADER;\nFILE_NAME('d.p21','2026-12-31T00:00:00',('a'),('o'),'p','s','z');\nFILE_SCHEMA(('DEMO'));\nENDSEC;\nDATA;\n#1=E(5);\nENDSEC;\nEND-ISO-10303-21;\n"
+  }'
+----
+
+`mode` `exchange` returns `valid`, `errors`, `warnings` and `notes`;
+`semantic` returns `valid` and `findings` (`kind`, `instance`, `rule_id`,
+`message`); `typing` returns `valid` and `instances` (`id`, `keywords`,
+`entities`, `issues`).
+
+==== Validation receipt
+
+[source, sh]
+----
+curl -s -X POST http://127.0.0.1:8080/v1/receipt \
+  -H 'Content-Type: application/json' \
+  -d '{"paths":["schema.exp"]}'
+----
+
+The response body is the canonical receipt JSON itself, byte-identical to
+`expressir receipt --no-timestamp schema.exp` for the same input.
+`timestamp: true` adds `generated_at`; `dialect` and `sign_key` mirror the
+CLI. Receipt paths are resolved on the server host.
+
+==== Remote MCP over Streamable HTTP
+
+[source, sh]
+----
+expressir mcp --http                  # http://127.0.0.1:8081/mcp
+expressir mcp --http --port 9000 --token-env EXPRESSIR_MCP_TOKEN
+----
+
+The endpoint implements the MCP Streamable HTTP transport: `POST /mcp`
+accepts JSON-RPC requests, notifications and batches (notifications answer
+`202 Accepted`); `initialize` returns an `Mcp-Session-Id` header that later
+requests echo; `GET /mcp` opens the optional SSE stream for a session; and
+`DELETE /mcp` ends the session. Each session has its own tool registry so the
+stateful `session` editing tool is isolated per MCP session. Protocol
+versions negotiated over HTTP are `2025-11-25`, `2025-06-18` and
+`2025-03-26` (older requested versions fall back to `2025-03-26`).
+
+[source, sh]
+----
+curl -si -X POST http://127.0.0.1:8081/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}'
+----
+
+The response headers carry `Mcp-Session-Id`; send it (with
+`MCP-Protocol-Version: 2025-06-18`) on later `tools/list` and `tools/call`
+requests. Unknown sessions answer `404`; missing sessions on non-initialize
+requests answer `400`; an unsupported `MCP-Protocol-Version` answers `400`.
+
+==== Agent skill and registry metadata
+
+* `skills/expressir/SKILL.md` — agent skill with interfaces, CLI/HTTP/MCP
+  workflows and references (`skills/expressir/references/http-api.md`,
+  `skills/expressir/references/mcp.md`).
+* `server.json` — MCP registry metadata for the `2025-12-11` schema
+  (`io.github.expressir/expressir`, RubyGems package `expressir`, stdio
+  transport).
+* `examples/mcp.json` — a `.mcp.json` stdio server example; copy it to
+  `.mcp.json` or run `claude mcp add expressir -- expressir mcp`.
+
+=== Security
+
+* Both servers bind loopback (`127.0.0.1`) by default. Binding a
+  non-loopback address without a bearer token prints a warning; configure
+  `--token-env VAR` (or `EXPRESSIR_HTTP_TOKEN`) and terminate TLS at a reverse
+  proxy in front of the service.
+* Requests carrying an `Origin` header are rejected with `403` unless the
+  origin is a localhost origin or listed with `--allow-origin`; requests
+  without `Origin` (CLI, agents, curl) are allowed.
+* `GET /v1/health` is the only route exempt from the bearer token.
+* Request bodies are bounded by `--max-body` (413 beyond it, including chunked
+  bodies); reads and handler execution are bounded by `--timeout` (408 read
+  timeout, 504 execution timeout).
+* `path`-style inputs and `sign_key` read files on the server host by design;
+  do not expose the server to untrusted networks without authentication and
+  filesystem scoping.
+* No telemetry, no outbound network access, no wall-clock fields in JSON
+  responses.
+
+=== Errors
+
+[cols="1,2,3",options="header"]
+|===
+| Status | Code | Cause
+| 400 | `invalid_json` | Request body is not valid JSON.
+| 400 | `invalid_request` | Request body is not a JSON object (or an invalid JSON-RPC envelope on `/mcp`).
+| 400 | `invalid_input` | Tool precondition failed (missing/malformed input, unknown format, missing file, invalid receipt option).
+| 401 | `unauthorized` | Missing or wrong bearer token when auth is configured.
+| 403 | `forbidden_origin` | `Origin` header is not allowed.
+| 404 | `not_found` | Unknown endpoint (or unknown/terminated MCP session).
+| 405 | `method_not_allowed` | Method not allowed for the path (`Allow` header lists valid methods).
+| 408 | `request_timeout` | Client did not finish sending within `--timeout`.
+| 413 | `payload_too_large` | Body exceeds `--max-body`.
+| 415 | `unsupported_media_type` | `Content-Type` is not JSON.
+| 422 | `engine_error` | EXPRESS parse or engine failure on the supplied input.
+| 500 | `internal_error` | Unexpected server failure.
+| 504 | `timeout` | Handler exceeded `--timeout`.
+|===

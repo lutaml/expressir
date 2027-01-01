@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "expressir": {
+      "command": "expressir",
+      "args": ["mcp"]
+    }
+  }
+}

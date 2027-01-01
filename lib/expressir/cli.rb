@@ -238,6 +238,16 @@ module Expressir
       Expressir::Commands::Compare.new(options).run(base_path, revised_path)
     end
 
+    desc "concat-compare BASE REVISED",
+         "Compare two concatenated or expanded EXPRESS files (alias of compare over multi-schema artifacts)"
+    option :output, type: :string, aliases: "-o",
+                    desc: "Report path (defaults to stdout)"
+    option :patch, type: :string,
+                   desc: "Also write a PATCH_SCHEMA derived from the diff to PATH"
+    def concat_compare(base_path, revised_path)
+      Expressir::Commands::ConcatCompare.new(options).run(base_path, revised_path)
+    end
+
     desc "patch BASE PATCH", "Apply an eengine-style patch schema to BASE; write the patched EXPRESS"
     option :output, type: :string, aliases: "-o",
                     desc: "Output path (defaults to <base>-patched.exp beside BASE)"
@@ -264,6 +274,91 @@ module Expressir
                            desc: "Output file path (defaults to stdout)"
     def xml_index(path)
       Expressir::Commands::SmrlXmlIndex.new(options).run(path)
+    end
+
+    desc "dot PATH",
+         "Write a GraphViz dot graph for the EXPRESS schema at PATH (eengine --dot parity)"
+    method_option :graph, type: :string, default: "interface",
+                          desc: "Graph type: interface (default), path, supertype, schema, or data (population)"
+    method_option :output, type: :string, aliases: "-o",
+                           desc: "Output file path (defaults to stdout)"
+    method_option :schema, type: :string,
+                           desc: "Schema id to graph when PATH declares several"
+    method_option :iface, type: :string,
+                          desc: "Interface edges to draw: use, ref, or both (default: both)"
+    method_option :depth, type: :numeric,
+                          desc: "Maximum interface levels to walk (integer >= 1)"
+    method_option :prune, type: :string,
+                          desc: "Comma-separated schema names to omit from the interface graph"
+    method_option :entity, type: :string,
+                           desc: "Declaration names: the path entities (path) or the entity (supertype)"
+    method_option :population, type: :string,
+                               desc: "Part 21 population file for --graph data"
+    method_option :uf_color, type: :string,
+                             desc: "USE FROM edge color (interface graph)"
+    method_option :rf_color, type: :string,
+                             desc: "REFERENCE FROM edge color (interface graph)"
+    method_option :sub_color, type: :string,
+                              desc: "Subtype edge color (path graph)"
+    method_option :super_color, type: :string,
+                                desc: "Supertype edge color (path graph)"
+    method_option :attribute_color, type: :string,
+                                    desc: "Attribute edge color (path graph)"
+    method_option :select_color, type: :string,
+                                 desc: "SELECT type color (path graph)"
+    method_option :manifest, type: :string,
+                             desc: "ELF schema manifest YAML defining where schemas live " \
+                                   "(primary resolution mode)"
+    method_option :stepmod, type: :string,
+                            desc: "STEPmod checkout root — explicit opt-in to directory-" \
+                                  "convention resolution as the fallback"
+    method_option :dialect, type: :string,
+                            desc: "ISO 10303-11 dialect (10303-11:1994 or 10303-11:2004)"
+    def dot(path)
+      Expressir::Commands::Dot.new(options).run(path)
+    end
+
+    desc "list PATH",
+         "List the declarations of the EXPRESS schema at PATH (eengine --list parity)"
+    method_option :output, type: :string, aliases: "-o",
+                           desc: "Output file path (defaults to stdout)"
+    method_option :xml_output, type: :boolean, default: false,
+                               desc: "Emit the SMRL index XML " \
+                                     "(<concatenated_express_file_content_list>) instead of " \
+                                     "the text listing"
+    method_option :mode, type: :string,
+                         desc: "eengine mode for XML entity casing (arm_longform, " \
+                               "mim_longform, ...; default: resource)"
+    method_option :schema, type: :string,
+                           desc: "List only the named schema when PATH declares several"
+    method_option :manifest, type: :string,
+                             desc: "ELF schema manifest YAML defining where schemas live " \
+                                   "(primary resolution mode)"
+    method_option :stepmod, type: :string,
+                            desc: "STEPmod checkout root — explicit opt-in to directory-" \
+                                  "convention resolution as the fallback"
+    method_option :dialect, type: :string,
+                            desc: "ISO 10303-11 dialect (10303-11:1994 or 10303-11:2004)"
+    def list(path)
+      Expressir::Commands::List.new(options).run(path)
+    end
+
+    desc "xref SCHEMA POPULATION",
+         "Render the cross-reference report for an EXPRESS schema and a Part 21 population"
+    method_option :format, type: :string, default: "eengine",
+                           desc: "Report format: eengine (default), human/text, or json"
+    method_option :output, type: :string, aliases: "-o",
+                           desc: "Output file path (defaults to stdout)"
+    method_option :manifest, type: :string,
+                             desc: "ELF schema manifest YAML defining where schemas live " \
+                                   "(primary resolution mode)"
+    method_option :stepmod, type: :string,
+                            desc: "STEPmod checkout root — explicit opt-in to directory-" \
+                                  "convention resolution as the fallback"
+    method_option :dialect, type: :string,
+                            desc: "ISO 10303-11 dialect (10303-11:1994 or 10303-11:2004)"
+    def xref(schema_path, population_path)
+      Expressir::Commands::Xref.new(options).run(schema_path, population_path)
     end
 
     desc "validate SUBCOMMAND", "EXPRESS schema validation commands"

@@ -413,17 +413,21 @@ Commands:
   expressir benchmark-cache FILE_OR_YAML       # Benchmark schema loading with caching
   expressir changes SUBCOMMAND                 # Commands for EXPRESS Changes files
   expressir clean PATH                         # Strip remarks and prettify EXPRESS schema at PATH
+  expressir concat-compare BASE REVISED        # Compare two concatenated or expanded EXPRESS files
+  expressir dot PATH                           # Write a GraphViz dot graph for the EXPRESS schema at PATH
   expressir expand PATH                        # Concatenate the interface closure into one .exp
   expressir export-shacl PATH                  # Write a W3C SHACL 1.0 shapes graph (Turtle/JSON-LD) or JSON-LD context
   expressir flatten PATH                       # Flatten the interface closure into an ISO 10303-11:1994 longform schema
   expressir fix PATH                           # Rewrite self-schema-qualified references (#125)
   expressir slice PATH                         # Extract the minimal declaration closure (slice) of PATH as short-form EXPRESS
   expressir format PATH                        # pretty print EXPRESS schema located at PATH
+  expressir list PATH                          # List the declarations of the EXPRESS schema at PATH
   expressir mapping_validate PATH              # Validate <<express:...>> links in a module mapping.yaml against its ARM/MIM closure
   expressir mcp                                # Start the Model Context Protocol (MCP) server (stdio; --http for Streamable HTTP)
   expressir serve                              # Start the HTTP JSON API server (OpenAPI at /openapi.json)
   expressir p28 SUBCOMMAND                     # ISO 10303-28 XML binding (clause 7 default; clauses 8/10 configured)
   expressir profile SUBCOMMAND                 # Vertical profile commands (DPP/ESPR, AP242, IFC/IDS)
+  expressir xref SCHEMA POPULATION             # Render the cross-reference report for a schema and a Part 21 population
   expressir xsd PATH -o OUT.xsd                # Write an XML Schema rendering of the EXPRESS schema at PATH
   expressir help [COMMAND]                     # Describe available commands or one specific command
   expressir validate load *PATH                # validate EXPRESS schema located at PATH
@@ -762,6 +766,30 @@ directory convention) as an explicit fallback; otherwise the file's own
 directory, with a failed lookup warning and pointing at the two explicit
 modes.
 
+=== Compare concatenated artifacts (`concat-compare`)
+
+`concat-compare` compares two concatenated or expanded EXPRESS artifacts —
+files carrying several `SCHEMA` sections, such as the output of
+`expressir expand` — as schema sets. It is a thin alias over `compare`: the
+whole repository of each file is compared by schema id, so schema additions
+and removals and the declaration-level differences inside shared schemas land
+in the same `schema.changes` report. In Express Engine terms, `BASE` is
+`--concat_compare -reference_schema` and `REVISED` is `-trial_schema`.
+
+[source, sh]
+----
+expressir expand base/root.exp --output base.exp
+expressir expand revised/root.exp --output revised.exp
+expressir concat-compare base.exp revised.exp --output changes.xml
+----
+
+[options="header"]
+|===
+| Option | Description
+| `--output PATH`, `-o PATH` | Write the schema.changes report to PATH (defaults to stdout)
+| `--patch PATH` | Also write a PATCH_SCHEMA derived from the diff to PATH
+|===
+
 === Flatten schema (SHTOLO longform)
 
 The `flatten` command converts a STEPmod-style multi-schema root into a single
@@ -903,6 +931,136 @@ prefix; foreign items gain their true defining schema
 ----
 expressir fix schemas/aic_topologically_bounded_surface.exp   --output fixed.exp
 ----
+
+=== GraphViz dot graphs (`dot`)
+
+The `dot` command writes a GraphViz dot graph for the EXPRESS schema at
+`PATH`, exposing the GraphViz emitters with Express Engine's `--dot` graph
+surface (`interface`, `path`, `supertype`) plus the `schema` inventory and
+`data` population graphs.
+
+[source, sh]
+----
+# Interface dependency graph of a stepmod root (USE FROM / REFERENCE FROM)
+expressir dot root/arm.exp --stepmod stepmod --output root-interface.dot
+
+# Entity path graph and supertype tree
+expressir dot schema.exp --graph path --entity base,child
+expressir dot schema.exp --graph supertype --entity child
+
+# Schema inventory and population graph
+expressir dot schema.exp --graph schema
+expressir dot validate_schema.exp --graph data --population population.p21
+----
+
+[options="header"]
+|===
+| Option | Description
+| `--graph TYPE` | `interface` (default), `path`, `supertype`, `schema`, or `data`
+  (`population` is accepted as an alias for `data`)
+| `--output PATH`, `-o PATH` | Write the graph to PATH (defaults to stdout)
+| `--schema NAME` | Schema id to graph when `PATH` declares several schemas
+| `--iface use\|ref\|both` | Interface edges to draw for the interface graph (default: `both`)
+| `--depth N` | Maximum interface levels to walk (integer >= 1)
+| `--prune NAME[,NAME...]` | Schema names to omit from the interface graph
+| `--entity NAME[,NAME...]` | Declaration names: the path entities for `path`; the entity for `supertype`
+| `--population FILE` | Part 21 population file for `--graph data`
+| `--uf-color COLOR`, `--rf-color COLOR` | USE FROM / REFERENCE FROM edge colors
+  (interface graph; `red`, `blue`, `green`, `yellow`, `cyan`, `magenta`, `orange`)
+| `--sub-color`, `--super-color`, `--attribute-color`, `--select-color` | Path graph
+  edge and SELECT-type colors
+| `--manifest PATH` | ELF schema manifest YAML defining where schemas live (primary resolution mode)
+| `--stepmod DIR` | STEPmod checkout root — explicit opt-in to directory-convention resolution as the fallback
+| `--dialect DIALECT` | ISO 10303-11 dialect (`10303-11:1994` or `10303-11:2004`)
+|===
+
+The interface, path, supertype and schema graphs parse the interface closure of
+`PATH` (same-directory by default, or `--manifest` / `--stepmod`). The graph
+bodies match the Express Engine `--dot` outputs; the committed differential
+goldens live under `spec/fixtures/oracle/eengine/golden/`
+(`spec/expressir/oracle/eengine_dot_differential_spec.rb`,
+`spec/expressir/commands/dot_spec.rb`). The `schema` and `data` graphs back
+Express Engine's unreachable engine methods (`SchemaDot`, `DataDot`); `data`
+draws the population given by `--population`.
+
+=== Declaration listing (`list`)
+
+The `list` command prints the declaration listing of the EXPRESS schema at
+`PATH` — the file plus its interface closure — in the Express Engine
+`--list` shape: sorted `SCHEMA` blocks with per-kind count comments,
+interfaces, constants and schema-qualified declaration names (nested
+function/procedure declarations included).
+
+[source, sh]
+----
+# Text declaration listing
+expressir list schema.exp
+
+# Resolve the closure through a stepmod checkout
+expressir list root/arm.exp --stepmod stepmod
+
+# eengine --list --xml-output: SMRL index XML
+expressir list schema.exp --xml-output --mode arm_longform
+----
+
+[options="header"]
+|===
+| Option | Description
+| `--output PATH`, `-o PATH` | Write the listing to PATH (defaults to stdout)
+| `--xml-output` | Emit the `<concatenated_express_file_content_list>` SMRL index XML instead of the text listing
+| `--mode MODE` | eengine mode for XML entity casing (`arm_longform`, `mim_longform`, ...; default: `resource`);
+  `arm_*` title-cases entity names in the XML
+| `--schema NAME` | List only the named schema when `PATH` declares several
+| `--manifest PATH` | ELF schema manifest YAML defining where schemas live (primary resolution mode)
+| `--stepmod DIR` | STEPmod checkout root — explicit opt-in to directory-convention resolution as the fallback
+| `--dialect DIALECT` | ISO 10303-11 dialect (`10303-11:1994` or `10303-11:2004`)
+|===
+
+The text and XML bodies match the Express Engine `--list` output
+(`Expressir::Express::Listing`; cross-checked in
+`spec/expressir/express/listing_spec.rb` and
+`spec/expressir/commands/list_spec.rb`). Unlike eengine, which only emits the
+XML index in longform/concatenated modes, `--xml-output` selects the XML form
+directly; `--mode` only controls the ARM entity casing. eengine's `***`
+provenance banner is not part of the listing body.
+
+=== Cross-reference report (`xref`)
+
+The `xref` command renders the cross-reference report over an EXPRESS schema
+and a Part 21 population: each instance's attribute values and the instances
+that reference it.
+
+[source, sh]
+----
+# eengine-style report body (default)
+expressir xref schema.exp population.p21
+
+# Readable summary, or structured JSON
+expressir xref schema.exp population.p21 --format human
+expressir xref schema.exp population.p21 --format json --output xref.json
+
+# Resolve shortform interfaces first
+expressir xref root/arm.exp population.p21 --stepmod stepmod
+----
+
+[options="header"]
+|===
+| Option | Description
+| `--format FORMAT` | `eengine` (default, the report body MCP `xref` returns), `human`/`text`
+  (readable summary), or `json` (structured data)
+| `--output PATH`, `-o PATH` | Write the report to PATH (defaults to stdout)
+| `--manifest PATH` | ELF schema manifest YAML defining where schemas live (primary resolution mode)
+| `--stepmod DIR` | STEPmod checkout root — explicit opt-in to directory-convention resolution as the fallback
+| `--dialect DIALECT` | ISO 10303-11 dialect (`10303-11:1994` or `10303-11:2004`)
+|===
+
+The `eengine` format reuses the MCP `xref` engine: the native core renders the
+report when the extension binds `xref`, and the Ruby port renders the
+identical body otherwise. The schema's interface closure is resolved
+(same-directory by default, or `--manifest` / `--stepmod`) so attribute chains
+of interfaced entities are included; the `/* Schemata: ... */` header lists
+the schemas of the resolved schema source, and the JSON/human formats render
+the same structured data (`Expressir::Mcp::Xref.ruby_structure`).
 
 === Validate schema
 

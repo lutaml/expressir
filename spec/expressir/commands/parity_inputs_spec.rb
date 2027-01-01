@@ -62,6 +62,25 @@ RSpec.describe Expressir::Commands::ParityInputs do
       end
     end
 
+    it "treats schemas declared in a concatenated artifact as satisfied" do
+      Dir.mktmpdir("resolver") do |dir|
+        root = write(dir, "concatenated.exp", <<~EXP)
+          SCHEMA root_arm;
+          USE FROM mid_arm;
+          END_SCHEMA;
+          SCHEMA mid_arm;
+          USE FROM leaf;
+          END_SCHEMA;
+          SCHEMA leaf;
+          TYPE label = STRING; END_TYPE;
+          END_SCHEMA;
+        EXP
+
+        paths = described_class.closure_paths(root)
+        expect(paths).to eq([root])
+      end
+    end
+
     it "strips remarks before scanning interface names" do
       Dir.mktmpdir("resolver") do |dir|
         root = write(dir, "plain.exp", <<~EXP)

@@ -25,7 +25,7 @@ module Expressir
       def write(io = nil)
         owned = io.nil?
         io ||= +""
-        schemas, edges = collect
+        _schemas, edges = collect
         io << "// -*- Mode: Dot -*-\n\n"
         io << "// Dot File Written by Expressir\n"
         io << "//    #{Expressir::VERSION}\n"
@@ -44,11 +44,6 @@ module Expressir
             head = e[:items] ? "curve" : "normal"
             io << "  #{e[:from]} -> #{e[:to]} [arrowhead=#{head}];\n"
           end
-        end
-        # Ensure isolated schemas still appear as nodes.
-        named = edges.flat_map { |e| [e[:from], e[:to]] }.uniq
-        (schemas.map { |s| s.id.downcase } - named).each do |n|
-          io << "  #{n};\n"
         end
         io << "}\n"
         owned ? io : nil

@@ -4,8 +4,9 @@ require "thor"
 module Expressir
   module Commands
     # Common parser/discovery helpers shared by parity CLI commands
-    # (expand, flatten, check) — they all need: list of files in the
-    # interface closure of a root file, and the root schema parsed.
+    # (expand, flatten, check, fix, dot, list, xref) — they all need:
+    # list of files in the interface closure of a root file, and the
+    # root schema parsed.
     #
     # Schema resolution order (per the ELF schema manifest directive):
     #   1. `--manifest PATH` — an ELF schema manifest explicitly defines
@@ -21,6 +22,11 @@ module Expressir
       # holds paths and `seen` guards by schema name: mutual USE FROM
       # cycles must terminate (this loop once span rounds forever on them,
       # re-reading the same files).
+      #
+      # Schemas declared inside an already-loaded file (a concatenated or
+      # expanded artifact) satisfy their own interface names without an
+      # external lookup: the closure never leaves the artifact for a
+      # schema it already declares.
       def closure_paths(root_path, manifest: nil, stepmod: nil)
         index = schema_index(root_path, manifest: manifest, stepmod: stepmod)
         seen = { File.basename(root_path, ".exp").downcase => root_path }
@@ -62,8 +68,9 @@ module Expressir
 
       # A file may declare several schemas (multi-schema EXPRESS files):
       # interfaces naming any of them need no separate file lookup.
+      # Remark text is stripped first so prose cannot register a schema.
       def register_declared_schemas(source, file, seen)
-        source.scan(/\bSCHEMA\s+(\w+)/i).flatten.each do |declared|
+        strip_remarks(source).scan(/\bSCHEMA\s+(\w+)/i).flatten.each do |declared|
           key = declared.downcase
           seen[key] = file if !seen.key?(key) || seen[key] == :pending
         end
@@ -162,12 +169,76 @@ module Expressir
       # first: prose like "use from the main schema" must not spawn
       # phantom dependencies.
       def closure_names(source)
-        code = source.gsub(/--[^\n]*/, "").gsub(/\(\*.*?\*\)/m, "")
+        code = strip_remarks(source)
         code.scan(/\bUSE\s+FROM\s+(\w+)/i).flatten.uniq +
           code.scan(/\bREFERENCE\s+FROM\s+(\w+)/i).flatten.uniq
       end
 
-      def root_schema(root_path, manifest: nil, stepmod: nil)
+      def strip_remarks(source)
+        source.gsub(/--[^\n]*/, "").gsub(/\(\*.*?\*\)/m, "")
+      end
+
+      # Whether +path+ declares at least one SCHEMA (remark text ignored).
+      def schema_declared?(path)
+        strip_remarks(File.read(path)).match?(/\bSCHEMA\s+\w+/i)
+      end
+
+      # Parse the interface closure of +root_path+ into one repository
+      # (references skipped: graph/listing/xref consumers walk the model
+      # themselves).
+      def closure_repository(root_path, manifest: nil, stepmod: nil,
+                             dialect: nil)
+        repository = Expressir::Express::Parser.from_files(
+          closure_paths(root_path, manifest: manifest, stepmod: stepmod),
+          skip_references: true,
+          max_processes: 1,
+          dialect: dialect,
+        )
+        failed = Array(repository.files).count(&:nil?)
+        if failed.positive?
+          raise Thor::Error, "expressir: #{failed} file(s) failed to parse"
+        end
+
+        repository
+      rescue Expressir::SchemaNotFoundError => e
+        raise Thor::Error, "expressir: #{e.message}"
+      end
+
+      # Select the schema an operation roots at. With +requested+ (the
+      # --schema value) the named schema anywhere in the repository wins;
+      # otherwise a single schema declared in the root file is selected,
+      # and a multi-schema root file requires an explicit --schema.
+      def select_root_schema(repository, root_path, requested = nil)
+        schemas = Array(repository.schemas).compact
+        raise Thor::Error, "expressir: no schema in #{root_path}" if schemas.empty?
+
+        unless requested.nil? || requested.to_s.empty?
+          schema = schemas.find { |entry| entry.id.to_s.casecmp?(requested.to_s) }
+          unless schema
+            raise Thor::Error,
+                  "expressir: no schema '#{requested}' in #{root_path} " \
+                  "(available: #{schema_ids(schemas)})"
+          end
+          return schema
+        end
+
+        root = File.expand_path(root_path)
+        root_schemas = schemas.select do |schema|
+          schema.file && File.expand_path(schema.file.to_s) == root
+        end
+        root_schemas = schemas if root_schemas.empty?
+        return root_schemas.first if root_schemas.size == 1
+
+        raise Thor::Error,
+              "expressir: #{root_path} declares #{root_schemas.size} schemas " \
+              "(#{schema_ids(root_schemas)}); select one with --schema NAME"
+      end
+
+      def schema_ids(schemas)
+        schemas.map { |schema| schema.id.to_s.downcase }.join(", ")
+      end
+
+      def root_schema(root_path, manifest: nil, stepmod: nil, dialect: nil)
         name = File.read(root_path)[/\bSCHEMA\s+(\w+)/, 1]
         # skip_references: longform generation and checking run their own
         # resolution; resolving every reference of a large closure here made
@@ -176,6 +247,7 @@ module Expressir
           closure_paths(root_path, manifest: manifest, stepmod: stepmod),
           skip_references: true,
           max_processes: 1,
+          dialect: dialect,
         )
         [repo.schemas.find { |s| s.id&.downcase == name&.downcase }, repo]
       end

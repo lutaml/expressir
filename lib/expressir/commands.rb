@@ -28,7 +28,10 @@ module Expressir
     autoload :Package, "#{__dir__}/commands/package"
     autoload :Compare, "#{__dir__}/commands/compare"
     autoload :CompareArmMim, "#{__dir__}/commands/compare_arm_mim"
+    autoload :ConcatCompare, "#{__dir__}/commands/concat_compare"
     autoload :Doctor, "#{__dir__}/commands/doctor"
+    autoload :Dot, "#{__dir__}/commands/dot"
+    autoload :List, "#{__dir__}/commands/list"
     autoload :Patch, "#{__dir__}/commands/patch"
     autoload :Population, "#{__dir__}/commands/population"
     autoload :Receipt, "#{__dir__}/commands/receipt"
@@ -49,5 +52,6 @@ module Expressir
     autoload :ExportExpressg, "#{__dir__}/commands/export_expressg"
     autoload :ExportExpressgSvg, "#{__dir__}/commands/export_expressg_svg"
     autoload :SmrlXmlIndex, "#{__dir__}/commands/smrl_xml_index"
+    autoload :Xref, "#{__dir__}/commands/xref"
   end
 end

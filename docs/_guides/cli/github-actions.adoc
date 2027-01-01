@@ -65,6 +65,16 @@ to a file instead of stdout. The check still exits 1 on error findings
 after the report is written, so a CI job can publish the SARIF and fail
 in the same step.
 
+The same SARIF 2.1.0 document is produced by the Rust core
+(`sarif::check_sarif`), the C ABI (`expr_check_sarif`), Python
+(`check_sarif`) and TypeScript/wasm (`checkSarif`) from the same
+findings and sources, byte-identical to `Express::CheckSarif`
+(expressir#1102). The composite action at the repository root is a CI
+wrapper over `expressir validate check --format sarif`: it installs
+the gem, writes the report and posts the job summary/annotations. See
+link:../compat/sdk-capability-matrix.html[SDK capability matrix] for
+the per-tier surface.
+
 ==== Document shape
 
 [source,json]

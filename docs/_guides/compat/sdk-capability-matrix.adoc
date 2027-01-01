@@ -1,0 +1,129 @@
+---
+title: SDK capability matrix
+nav_order: 5
+parent: Compatibility
+---
+
+= SDK capability matrix
+
+Expressir ships as one Rust core with several tiers — the CLI and Ruby
+gem, the Rust crate, the C ABI, the Python package and the
+TypeScript/wasm package. This page records, per tier and per
+capability, whether a surface is a *core API* (a JSON-in/JSON-out
+engine primitive available on every core-bound tier) or *orchestration*
+(host-side filesystem, manifest, archive or CI wiring that composes
+the core primitives and intentionally stays in the CLI/Ruby tier).
+
+Parsed EXPRESS and Part 21 content crosses every tier as the same
+model-hash wire JSON; no tier re-implements serialization outside the
+core/model layers. The engine-side boundary and per-tier exports are
+detailed in expressir-rs
+`docs/distribution.md#sarif-validation-receipts-and-the-orchestration-boundary`.
+
+== Tiers
+
+[cols="1,2,3"]
+|===
+| Tier | Package / entry point | Notes
+
+| CLI | `expressir` (Ruby gem executable) | Full orchestration surface: commands, files, manifests, archives, `--output`, Ed25519 signing via Ruby OpenSSL, MCP server, HTTP API
+| Ruby | `Expressir` gem | Canonical pure-Ruby model/interop codecs plus `Expressir::Core` over the Rust engine; hosts the orchestration commands
+| Rust core | `expressir` crate (expressir-rs) | `ParsedTree`, `checker`, `formatter`, `interop`, `sarif`, `receipt`, `wasm`; JSON-in/JSON-out
+| C ABI | `include/expressir.h` (`expr_*`) | Stable JSON-in/JSON-out ABI (68 functions: 48 string operations + `ExprSession`/`ExprSet`/`ExprBatch` handles + infrastructure)
+| Python | `expressir` wheel (expressir-py) | PyO3 `_native` module over the same `expr_*` entry points, with a ctypes fallback over the C ABI
+| TypeScript / wasm | `@expressir/expressir` (expressir-ts) | Vendored wasm-bindgen build of the same engine core, plus typed wrappers
+|===
+
+== Capability matrix
+
+Legend: *Core* = JSON-in/JSON-out engine API on the Rust core, C ABI,
+Python, wasm/TypeScript and Ruby core lanes; *Orch* = CLI/Ruby
+orchestration over core primitives. `—` = not present on that tier.
+
+[cols="3,1,1,1,1,1,1,1,2"]
+|===
+| Capability | CLI | Ruby | Rust core | C ABI | Python | TS/wasm | Kind | Notes
+
+| Parse to model wire; format; remark attach/scan | Yes | Yes | Yes | Yes | Yes | Yes | Core |
+  `expr_parse_schema`, `expr_format(_options)`, `expr_attach_remarks`, `expr_scan_remarks`
+
+| Checker findings (clause-cited notes, dialect) | Yes | Yes | Yes | Yes | Yes | Yes | Core |
+  `expr_check`; finding shape `{id, severity, schema, message}`
+
+| SARIF 2.1.0 check report | Yes | Yes | Yes | Yes | Yes | Yes | Core |
+  `expressir validate check --format sarif`; core `sarif::check_sarif`; `expr_check_sarif`; Python `check_sarif`; TS `checkSarif`; Ruby `Express::CheckSarif` (canonical reference). Region source text is supplied via `sources` on core-bound tiers; the CLI reads files.
+  Byte-identical outputs on shared fixtures; `node_regions` selects the Ruby-walk offending-node regions, the default matches the core-note lane.
+
+| Validation receipt — canonical JSON and digest | Yes | Yes | Yes | Yes | Yes | Yes | Core |
+  `receipt::canonical_json` / `digest_for`; `expr_receipt_canonical` / `expr_receipt_digest`; Python `receipt_canonical` / `receipt_digest`; TS `receiptCanonical` / `receiptDigest`; Ruby `Receipt.generate` / `ValidationReceipt.digest_for`.
+
+| Validation receipt — build and verify (clause-cited findings, file digests, summary) | Yes | Yes | Yes | Yes | Yes | Yes | Core |
+  `expressir receipt FILES...` / `verify-receipt`; `expr_receipt_build` / `expr_receipt_verify`; Python `receipt_build` / `receipt_verify`; TS `receiptBuild` / `receiptVerify`. Core-bound tiers take `{path, source}` inputs; the CLI resolves paths from disk. Byte-identical receipts and verification reports against the Ruby goldens.
+
+| Validation receipt — Ed25519 signing / verification | Yes | Yes | Boundary | Boundary | Boundary | Boundary | Core primitives + host crypto |
+  Core provides the exact canonical signing bytes (`receipt_signature_bytes`) and attachment (`receipt_attach_signature`) plus signature structure/alg/base64 checks in verify; the host signs or verifies with its own crypto library (Ruby OpenSSL in the CLI, Node `crypto`/WebCrypto, Python `cryptography`) and passes the verdict as `signature_valid`. The core adds no crypto dependency.
+
+| GitHub Action (SARIF upload/summary) | Yes | — | — | — | — | — | Orch |
+  `action.yml` installs the Ruby gem, runs `validate check --format sarif`, and posts the job summary/annotations — a composite CI wrapper over the CLI.
+
+| Workspace-manifest receipt (schema + P21 datasets + mappings) | Yes | Yes | — | — | — | — | Orch |
+  `expressir receipt MANIFEST` (`Expressir::Receipt`): YAML manifest, dataset/mapping validators and filesystem paths over the core checker/P21 primitives.
+
+| LER packages (`package`) and schema manifests (`manifest`) | Yes | Yes | — | — | — | — | Orch |
+  Archive formats, manifest resolution, caches and filesystem layouts stay in the Ruby/CLI tier.
+
+| `doctor` workspace assessment | Yes | Yes | — | — | — | — | Orch |
+  Readiness report + starter manifest over filesystem discovery.
+
+| SMRL XML index (`xml-index`) | Yes | Yes | — | — | — | — | Orch |
+  Corpus index XML over parsed repositories.
+
+| Changes import / validate (`changes import\|validate`) | Yes | Yes | — | — | — | — | Orch |
+  eengine `schema.changes` import and validation stay in the CLI/Ruby tier.
+
+| Schema slice (`slice` — minimal declaration closure) | Yes | Yes | — | — | — | — | Orch |
+  `expressir slice` / `Expressir::Express::Slicer` (expressir#1101): pure-Ruby dependency closure over parsed repositories; short-form EXPRESS or slice document output.
+
+| eengine operations (`dot`, `xref`, `list`, `concat-compare`) | Yes | Yes | Partly | Partly | Partly | Partly | Orch |
+  CLI/Ruby commands over the shared Ruby engines (InterfaceDot/PathDot/SupertypeDot, Xref, Listing, compare); the interface GraphViz emitter is also a core export (`expr_interface_dot`).
+
+| MCP server (`expressir mcp`) | Yes | — | — | — | — | — | Orch |
+  stdio/HTTP tool server over the engine operations.
+
+| HTTP API (`expressir serve`) | Yes | — | — | — | — | — | Orch |
+  JSON HTTP API + OpenAPI document.
+
+| Population parse/validate/type/semantic (Part 21) | Yes | Yes | Yes | Yes | Yes | Yes | Core |
+  `expr_parse_population`, `expr_validate_population`, `expr_type_population`, `expr_validate_population_semantic`, `expr_diff_population`, `expr_population_json`
+
+| P28 XSD / uos emit and parse | Yes | Yes | Yes | Yes | Yes | Yes | Core |
+  `expr_xsd_xml`, `expr_uos_xml`, `expr_uos_parse`, `expr_document_parse`
+
+| Evaluator (expressions, calls, WHERE rules, population, builtins) | — | Yes | Yes | Yes | Yes | Yes | Core |
+  `expr_eval_expression`, `expr_eval_call`, `expr_eval_rules_check`, `expr_eval_population_check`, `expr_eval_builtin`
+
+| Interop exports: JSON Schema, OWL, SHACL 1.0, JSON-LD context, interface DOT, UML/XMI, EXPRESS-G | Yes | Yes | Partly | Partly | Partly | Partly | Core (ported codecs) / Ruby (unported) |
+  JSON Schema, OWL, SHACL/JSON-LD and interface DOT are core (`expr_json_schema`, `expr_owl`, `expr_shacl`, `expr_jsonld`, `expr_interface_dot`); UML/XMI and EXPRESS-G DIM 0.2 are Ruby codecs today (expressir#1090/#1092 track the core ports). Vertical profiles (`dpp-espr`, `ap242`, `ifc`) are Ruby/CLI orchestration over the core primitives.
+
+| Schema compare/patch, coverage, ASCII scan, LSP rows, incremental session, compiled sets | Yes | Yes | Yes | Yes | Yes (native) | Partly | Core |
+  Compiled sets and batch compile are native-only (filesystem + worker threads); the wasm tier carries the `Session` class for incremental edits.
+
+|===
+
+== Cross-tier parity gates
+
+The Ruby implementations are the canonical reference bytes; every
+ported core surface is pinned against them:
+
+* SARIF 2.1.0 — expressir-rs `tests/check_sarif.rs` (Ruby-generated
+  goldens for the schema-fallback and offending-node lanes, the 1994
+  dialect and a construct-rich schema, plus live parity with
+  `EXPRESSIR_DIR`); Python `tests/test_binding.py`; TypeScript
+  `test/runtime.test.mjs`.
+* Validation receipts — expressir-rs `tests/receipt_parity.rs`
+  (receipt and verification-report goldens, tamper/missing/changed
+  source paths, and the Ed25519 signing boundary replayed live against
+  Ruby OpenSSL); Python and TypeScript tests use the same shared
+  fixtures.
+* SHACL/JSON-LD and the other interop writers — expressir-rs
+  `tests/interop_shacl.rs` and `tests/interop_parity.rs`.

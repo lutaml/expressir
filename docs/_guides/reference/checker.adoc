@@ -17,7 +17,10 @@ comes from, and the offending model node.
 For CI, `expressir validate check --format sarif` (or the composite
 action at the repository root) renders the notes as SARIF 2.1.0 with
 rule metadata and source regions; see
-link:../cli/github-actions.html[CI with GitHub Actions].
+link:../cli/github-actions.html[CI with GitHub Actions]. The same SARIF
+document is available from the Rust core, C ABI, Python and
+TypeScript/wasm tiers (expressir#1102; see
+link:../compat/sdk-capability-matrix.html[SDK capability matrix]).
 
 == Note ids
 

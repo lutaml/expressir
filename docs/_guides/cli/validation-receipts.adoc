@@ -234,6 +234,55 @@ result["checks"]   # => per-check status and file digests
 `Expressir::Receipt.generate(hash)` provides the shared canonical JSON
 serialization used for `receipt_digest` and signatures.
 
+== Cross-tier core API
+
+The receipt engine (`expressir#1102`) is available on every core-bound
+tier as JSON-in/JSON-out primitives, byte-identical to this Ruby
+implementation (the canonical reference):
+
+* *Rust core* (`expressir` crate): `receipt::canonical_json` /
+  `canonicalize`, `receipt::digest_for`, `receipt::build_receipt`,
+  `receipt::verify_receipt`, `receipt::signature_bytes`,
+  `receipt::attach_signature_json`, `receipt::clause_for`, `summarize`.
+* *C ABI*: `expr_receipt_canonical`, `expr_receipt_digest`,
+  `expr_receipt_build`, `expr_receipt_verify`,
+  `expr_receipt_signature_bytes`, `expr_receipt_attach_signature`.
+* *Python*: `receipt_canonical`, `receipt_digest`, `receipt_build`,
+  `receipt_verify`, `receipt_signature_bytes`,
+  `receipt_attach_signature`.
+* *TypeScript/wasm*: `receiptCanonical`, `receiptDigest`,
+  `receiptBuild`, `receiptVerify`, `receiptSignatureBytes`,
+  `receiptAttachSignature`.
+* *Rust CLI binary*: `expressir receipt <input>... [--dialect D]`
+  emits a deterministic receipt (no timestamp); `check-sarif` emits the
+  same SARIF 2.1.0 document as `validate check --format sarif`.
+
+Inputs on the core-bound tiers are explicit source text
+(`{path, source}` — the recorded display path and bytes), because the
+wasm tier has no host filesystem; the Ruby CLI resolves paths, writes
+`--output` files and reads PEM keys.
+
+=== Ed25519 signing boundary
+
+The core adds no crypto dependency and never loads keys. The signing
+message is the exact canonical JSON of the receipt without
+`signature` (including `receipt_digest`), returned by
+`receipt_signature_bytes` / `expr_receipt_signature_bytes` /
+`receiptSignatureBytes`. The host signs or verifies those bytes with its
+own crypto library (Ruby OpenSSL in the CLI, Node `crypto`/WebCrypto,
+Python `cryptography`) and attaches the base64 signature via
+`receipt_attach_signature`, or passes the verification verdict to
+`receipt_verify` as `signature_valid`. Without that verdict a signed
+receipt reports `missing_key`, exactly like the Ruby no-key path;
+algorithm name, base64 shape and signature-object structure are checked
+in the core. Parity tests replay the boundary live: Ruby signs the
+Rust-produced signature bytes and verifies the Rust-attached receipt.
+
+Workspace-manifest receipts (`expressir receipt MANIFEST`), `doctor`,
+LER packages, schema manifests, the SMRL XML index, changes import and
+the GitHub Action remain CLI/Ruby orchestration over these primitives;
+see link:../compat/sdk-capability-matrix.html[SDK capability matrix].
+
 == Notes
 
 * Receipts use `Expressir::Express::Checker` with the Ruby walk so

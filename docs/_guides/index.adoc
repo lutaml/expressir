@@ -43,6 +43,18 @@ Learn to use Expressir's command-line tools effectively.
 * link:../cli/eengine-operations.html[Dot, Xref, List and Concat-Compare] - eengine-compatible GraphViz graphs, cross-references, declaration listings and concatenated comparison
 * link:../cli/hosted-validation.html[Hosted Validation Service] - Self-host the validation endpoint with auth, rate limits and inline receipts
 
+=== link:../compat/[Compatibility]
+
+Compatibility with established EXPRESS toolchains and the cross-tier surface.
+
+*Available guides:*
+
+* link:../compat/sdk-capability-matrix.html[SDK capability matrix] - Every tier (CLI, Ruby, Rust core, C ABI, Python, TypeScript/wasm) marked as core API vs orchestration
+* link:../compat/toolchain.html[Toolchain mapping] - expressir commands against the reference toolchain
+* link:../compat/conformance-matrix.html[Conformance matrix] - The generated per-release conformance snapshot
+
+---
+
 ---
 
 === link:../ruby-api/[Ruby API Guides]

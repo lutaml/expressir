@@ -7,6 +7,7 @@
     "eval_builtin_rows": 38,
     "eval_extensions": 2,
     "dialect_changes": 7,
+    "dialect_migrations": 7,
     "p21_corpus_fixtures": 6,
     "p21_baked_trees": 6,
     "p28_fixtures": 29,
@@ -589,61 +590,108 @@
       "check_dialect_mixed"
     ],
     "change_count": 7,
+    "migration_count": 7,
     "changes": [
       {
         "id": "extensible_enumeration",
         "construct": "EXTENSIBLE ENUMERATION",
         "clause": "8.4.1",
         "note_id": "check_dialect_2004_only",
-        "introduced_in": "2004"
+        "introduced_in": "2004",
+        "migration": {
+          "direction": "downgrade",
+          "clause": "Annex G G.2.3",
+          "status": "supported",
+          "operation": "fold the extensible enumeration and its BASED_ON extensions into one non-extensible ENUMERATION; extenders become defined types with SELF <> item WHERE rules"
+        }
       },
       {
         "id": "based_on_enumeration",
         "construct": "ENUMERATION BASED_ON",
         "clause": "8.4.1",
         "note_id": "check_dialect_2004_only",
-        "introduced_in": "2004"
+        "introduced_in": "2004",
+        "migration": {
+          "direction": "downgrade",
+          "clause": "Annex G G.2.3",
+          "status": "supported",
+          "operation": "fold the enumeration extension into the base enumeration domain and a defined type over the base with WHERE exclusions"
+        }
       },
       {
         "id": "extensible_select",
         "construct": "EXTENSIBLE SELECT",
         "clause": "8.4.2",
         "note_id": "check_dialect_2004_only",
-        "introduced_in": "2004"
+        "introduced_in": "2004",
+        "migration": {
+          "direction": "downgrade",
+          "clause": "Annex G G.2.4",
+          "status": "supported",
+          "operation": "fold the extensible select tree into one non-extensible SELECT; extenders become defined types with NOT TYPE IN TYPEOF(SELF) WHERE rules"
+        }
       },
       {
         "id": "based_on_select",
         "construct": "SELECT BASED_ON",
         "clause": "8.4.2",
         "note_id": "check_dialect_2004_only",
-        "introduced_in": "2004"
+        "introduced_in": "2004",
+        "migration": {
+          "direction": "downgrade",
+          "clause": "Annex G G.2.4",
+          "status": "supported",
+          "operation": "fold the select extension into the base select domain and a defined type over the base with TYPEOF exclusions"
+        }
       },
       {
         "id": "generic_entity_select",
         "construct": "EXTENSIBLE GENERIC_ENTITY SELECT",
         "clause": "8.4.2",
         "note_id": "check_dialect_2004_only",
-        "introduced_in": "2004"
+        "introduced_in": "2004",
+        "migration": {
+          "direction": "downgrade",
+          "clause": "Annex G G.2.4",
+          "status": "supported",
+          "operation": "drop the EXTENSIBLE and GENERIC_ENTITY markers and fold the select tree into a non-extensible SELECT"
+        }
       },
       {
         "id": "subtype_constraint_declaration",
         "construct": "SUBTYPE_CONSTRAINT",
         "clause": "9 (Subtype constraints)",
         "note_id": "check_dialect_2004_only",
-        "introduced_in": "2004"
+        "introduced_in": "2004",
+        "migration": {
+          "direction": "downgrade",
+          "clause": "Annex G G.2.5",
+          "status": "supported",
+          "operation": "move supertype_expression and ABSTRACT SUPERTYPE onto the entity; convert TOTAL_OVER into a global RULE total_over_<constraint>"
+        }
       },
       {
         "id": "inline_subtype_constraint",
         "construct": "inline SUPERTYPE OF (ONEOF/AND/ANDOR)",
         "clause": "Annex K; clause 9",
         "note_id": "check_dialect_deprecated",
-        "deprecated_in": "2004"
+        "deprecated_in": "2004",
+        "migration": {
+          "direction": "upgrade",
+          "clause": "clause 9; Annex G G.2.5",
+          "status": "supported",
+          "operation": "rewrite the inline supertype expression as a SUBTYPE_CONSTRAINT declaration with a deterministic <entity>_subtype_constraint id"
+        }
       }
     ],
     "evidence": [
       "lib/expressir/express/dialect.rb",
+      "lib/expressir/express/dialect_migration.rb",
       "docs/_guides/reference/checker-notes.adoc",
-      "spec/expressir/express/dialect_spec.rb"
+      "docs/_guides/cli/migrate-schemas.adoc",
+      "spec/expressir/express/dialect_spec.rb",
+      "spec/expressir/express/dialect_migration_spec.rb",
+      "spec/expressir/commands/migrate_spec.rb"
     ]
   },
   "p21": {

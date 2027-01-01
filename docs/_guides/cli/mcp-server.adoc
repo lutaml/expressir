@@ -153,6 +153,8 @@ Every tool returns a JSON object as the text of its single content block.
 | `coverage` | Documentation coverage overall, per directory and per file.
 | `concat_schema` | Concatenate the interface closure of a root schema file.
 | `flatten_schema` | Flatten an input to an ISO 10303-11:1994 longform schema (SHTOLO).
+| `slice_schema` | Extract the minimal declaration closure (slice) of a root schema as short-form EXPRESS plus its dependency manifest.
+| `migrate` | Migrate an EXPRESS schema between ISO 10303-11:1994 and :2004 editions, returning the text and clause-cited diagnostics.
 | `lsp_symbols` | Document symbols in LSP DocumentSymbol shape.
 | `lsp_inventory` | Declarations and resolved references of a document.
 | `lsp_rename_edits` | Rename edits for a declaration and its references, addressed by position or symbol path.
@@ -240,4 +242,5 @@ back to the Ruby engine otherwise, so both lanes are supported:
 `interop`, `evaluate`, `p28`, `remarks`, `session`, `coverage`,
 `concat_schema`, `flatten_schema`, `slice_schema` and the LSP tools all work
 with and without the native extension. (`slice_schema` runs on the Ruby
-engine; the Rust core does not yet expose slice.)
+engine; the Rust core does not yet expose slice.) `migrate` also runs on the
+Ruby engine; the Rust core does not yet expose edition migration.

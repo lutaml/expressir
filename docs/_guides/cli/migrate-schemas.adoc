@@ -1,0 +1,215 @@
+---
+title: Migrate Schema Editions
+parent: CLI Guides
+grand_parent: Guides
+nav_order: 9
+---
+
+== Migrate Schema Editions
+
+=== Purpose
+
+Expressir parses and checks both ISO 10303-11 editions (`10303-11:1994` and
+`10303-11:2004`) and reports edition mismatches through the checker's
+`check_dialect_*` diagnostics. The `migrate` command performs the transform
+between the two editions:
+
+[source, sh]
+----
+# 1994 -> 2004: de-deprecate inline supertype constraints
+expressir migrate schema.exp --from 1994 --to 2004 -o schema-2004.exp
+
+# 2004 -> 1994: fold 2004-only constructs into edition-1 forms
+expressir migrate schema.exp --from 2004 --to 1994 -o schema-1994.exp
+
+# Machine-readable report (migrated text + diagnostics)
+expressir migrate schema.exp --from 2004 --to 1994 --format json
+----
+
+`--from` and `--to` accept `1994`, `2004`, or the full edition strings
+(`10303-11:1994`, `10303-11:2004`). The migrated EXPRESS goes to stdout by
+default (or `--output PATH`); diagnostics are written to stderr. The command
+exits `1` when an unsupported construct leaves the migration incomplete.
+
+=== Transforms
+
+=== 1994 -> 2004 (upgrade)
+
+[cols="2,3,2"]
+|===
+| Construct | Rewrite | Clause
+
+| `ENTITY x SUPERTYPE OF (expr);`
+  `ENTITY x ABSTRACT SUPERTYPE OF (expr);`
+| Move the supertype expression to a new `SUBTYPE_CONSTRAINT
+  <x>_subtype_constraint FOR x; ... END_SUBTYPE_CONSTRAINT;` declaration.
+  The entity keeps its `ABSTRACT SUPERTYPE` declaration. The generated id is
+  deterministic and disambiguated against existing declarations when needed.
+| Annex K; clause 9; Annex G G.2.5
+|===
+
+=== 2004 -> 1994 (downgrade)
+
+The downgrade follows the ISO 10303-11:2004 Annex G stage 2 conversion to a
+1994 longform schema:
+
+[cols="2,3,2"]
+|===
+| Construct | Rewrite | Clause
+
+| `EXTENSIBLE ENUMERATION`, `ENUMERATION BASED_ON ... WITH (...)`
+| Fold the enumerable tree into one non-extensible `ENUMERATION OF (...)`;
+  extending types become defined types over their base with `WHERE wrN : SELF
+  <> <item>;` exclusions. Merged item order is deterministic (base items
+  first, then extenders level by level).
+| 8.4.1; Annex G G.2.3
+
+| `EXTENSIBLE SELECT`, `SELECT BASED_ON ... WITH (...)`, `EXTENSIBLE
+  GENERIC_ENTITY SELECT`
+| Fold the select tree into one non-extensible `SELECT (...)`; extending
+  types become defined types over their base with `WHERE wrN : NOT
+  ('<ITEM>' IN TYPEOF(SELF));` exclusions. `EXTENSIBLE` and `GENERIC_ENTITY`
+  markers are dropped.
+| 8.4.2; Annex G G.2.4
+
+| `SUBTYPE_CONSTRAINT sc FOR e; ... END_SUBTYPE_CONSTRAINT;`
+| Move `supertype_expression` and `ABSTRACT SUPERTYPE` onto the entity's
+  `SUPERTYPE OF (...)` / `ABSTRACT SUPERTYPE` declaration, combining
+  multiple constraints with `ANDOR`. `TOTAL_OVER (...)` becomes a global
+  `RULE total_over_<sc> FOR (<supertype>);` with a `SIZEOF(QUERY(... TYPEOF
+  ...)) = 0` WHERE rule.
+| clause 9.7; Annex G G.2.5
+
+| `ENTITY x ABSTRACT;`
+| Rewrite to `ENTITY x ABSTRACT SUPERTYPE;`.
+| Annex G G.2.6
+
+| `GENERIC_ENTITY` formal parameters, local variables and function return
+  types
+| Rewrite to `GENERIC` (the algorithm may need adaptation after the widening
+  conversion).
+| Annex G G.2.6
+|===
+
+=== Unsupported constructs
+
+Constructs without a standard-conforming in-place mapping are **left
+unchanged** and reported as error diagnostics carrying the clause, never
+silently dropped or guessed:
+
+[cols="2,3"]
+|===
+| Diagnostic id | Cause
+
+| `migration_unsupported_unresolved_based_on` | `BASED_ON` target is not
+  declared in the schema.
+| `migration_unsupported_cross_schema_based_on` | The base type or an
+  extender lives in another schema; Annex G G.1 requires the multi-schema
+  stage 1 merge first.
+| `migration_unsupported_non_extensible_base`,
+  `migration_unsupported_invalid_based_on` | The base is not an `EXTENSIBLE`
+  type of the same kind (clause 8.4.1 / 8.4.2).
+| `migration_unsupported_cyclic_extension` |
+  `migration_unsupported_based_on_chain` | The extension chain is cyclic or
+  cannot be folded.
+| `migration_unsupported_empty_constructed_type` | The folded domain is
+  empty; 1994 requires a non-empty enumeration/select (Annex G G.2.3/G.2.4
+  `problem` schema).
+| `migration_unsupported_constraint_target` | The `SUBTYPE_CONSTRAINT`
+  applies to an entity not declared in the schema (e.g. imported).
+| `migration_unsupported_generic_entity_attribute` | `GENERIC_ENTITY`
+  attribute of an abstract entity; Annex G G.2.6 requires subtype
+  redeclaration analysis (migrate a common subtype type or synthesize a
+  select).
+| `migration_unsupported_generic_entity_context` | `GENERIC_ENTITY` outside
+  parameters, local variables and return types.
+| `migration_unsupported_nested_scope` | 2004-only declarations inside a
+  function, procedure or rule; only schema-level declarations are rewritten
+  in place.
+|===
+
+Semantic-loss notes are emitted as warnings, not failures:
+
+* `migration_enumeration_folded` — 1994 enumerations are ordered and have no
+  extensibility; the merge order is deterministic (8.4.1; Annex G G.2.3).
+* `migration_select_folded` — the base select domain is widened to the whole
+  tree and extenders become defined types with local WHERE exclusions
+  (8.4.2; Annex G G.2.4).
+* `migration_warning_rule_renamed` — a generated `total_over_<constraint>`
+  name collided with an existing declaration and received a deterministic
+  `_2` suffix (Annex G G.2.5).
+
+=== Remarks and determinism
+
+The transform operates on the parsed model and renders through the standard
+`Expressir::Express::Formatter`, so attached remarks travel with the nodes
+they belong to:
+
+* type, entity, where-rule and item comments stay on their declarations;
+  duplicate enumeration items folded out of an extension move their remarks
+  to the extender type;
+* comments on a downgraded `SUBTYPE_CONSTRAINT` (declaration, body and
+  operands) move to the entity or the generated rule when their original
+  position has no edition-1 equivalent;
+* the output is deterministic for a given input and idempotent when run
+  again against an already-migrated schema.
+
+=== Ruby API
+
+[source, ruby]
+----
+result = Expressir::Express::DialectMigration.migrate(
+  source_or_model, from: "2004", to: "1994"
+)
+# or: .upgrade(input) / .downgrade(input)
+
+result.text            # migrated EXPRESS
+result.diagnostics     # Array<Diagnostic> (id, severity, schema, declaration, clause, message)
+result.changed?        # true when a transform rewrote something
+result.complete?       # true when no error diagnostic (nothing unsupported)
+result.to_h            # JSON-serializable report (same shape as --format json)
+----
+
+`input` may be EXPRESS source (`String`), a `Model::Declarations::Schema`,
+a `Model::ExpFile`, or a `Model::Repository` (model inputs are mutated in
+place). `Expressir::Express::DialectMigration` is autoloaded from
+`lib/expressir/express/dialect_migration.rb`.
+
+=== MCP tool
+
+The `migrate` MCP tool (also reachable through the shared
+`Expressir::Mcp::ToolRegistry`) accepts `source` / `path` / `paths` plus
+`from` and `to`, and returns the same report object (`from`, `to`, `changed`,
+`complete`, `text`, `diagnostics`).
+
+=== Checking the result
+
+Run the checker under the target edition to verify the migrated schema:
+
+[source, sh]
+----
+expressir validate check --dialect 1994 schema-1994.exp
+expressir validate check --dialect 2004 schema-2004.exp
+----
+
+For every example in
+`spec/fixtures/dialects/iso-10303-11-2004-changes.yaml` the migrated output
+is checker-clean under its target edition, and the transform is an inverse
+for the deprecated inline constraint set
+(`spec/expressir/express/dialect_migration_spec.rb`).
+
+=== Limitations
+
+* **Cross-schema extension trees** are reported, not folded: folding them
+  requires the Annex G G.1 multi-schema stage 1 merge, which is the
+  `expressir flatten` command's scope.
+* **`GENERIC_ENTITY` attributes** of abstract entities need the Annex G
+  G.2.6 redeclaration analysis; the transform reports them instead of
+  synthesizing a select.
+* **`TOTAL_OVER`** becomes a global rule; its original declaration position
+  is not preserved (rules are appended).
+* **Nested declarations** inside functions, procedures and rules are not
+  rewritten in place; they are reported.
+* **Native core**: the transform is implemented in Ruby. A Rust-core
+  equivalent in `expressir-rs` (exposed through `ext/expressir_core`) is a
+  follow-up; the Ruby API, CLI and MCP surfaces do not depend on it.

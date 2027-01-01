@@ -34,6 +34,14 @@ checks use `:check_expr_*`, `:check_statement_*`, `:check_rule_*` and
 subtype-constraint syntax as warnings. Without a dialect the report is
 unchanged. See the Dialect awareness task notes (TODO.sota/06).
 
+`Expressir::Express::DialectMigration` transforms a schema between the
+two editions: `upgrade` rewrites the deprecated inline subtype
+constraints to `SUBTYPE_CONSTRAINT` declarations, `downgrade` folds
+2004-only constructed types and subtype constraints into the Annex G
+1994 forms, and both report constructs without a standard-conforming
+in-place mapping as clause-cited diagnostics. See
+link:../cli/migrate-schemas.html[Migrate Schema Editions].
+
 == Severities and validity
 
 `Checker#valid?` is true when no error-severity note was raised.

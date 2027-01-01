@@ -26,6 +26,7 @@ below is computed from the implementation at generation time.
 | Evaluator built-in rows | 38
 | Evaluator extensions | 2
 | Dialect changes | 7
+| Dialect migration mappings | 7
 | Part 21 corpus fixtures | 6
 | Part 21 baked parse trees | 6
 | Part 28 fixtures | 29
@@ -171,25 +172,29 @@ Source: `Expressir::Eval::BuiltinMatrix` — 38 standard built-ins and 2 extensi
 
 == Dialects
 
-Editions: `10303-11:1994`, `10303-11:2004`; default `10303-11:2004`. Dialect note ids: `check_dialect_2004_only`, `check_dialect_deprecated`, `check_dialect_mixed`.
+Editions: `10303-11:1994`, `10303-11:2004`; default `10303-11:2004`. Dialect note ids: `check_dialect_2004_only`, `check_dialect_deprecated`, `check_dialect_mixed`. Migration mappings: 7/7 audited changes (`Expressir::Express::DialectMigration`).
 
-[cols="1,2,1,1,2", options="header"]
+[cols="1,2,1,1,2,3", options="header"]
 |===
-| Change | Construct | Clause | Edition | Note id
-| `extensible_enumeration` | EXTENSIBLE ENUMERATION | 8.4.1 | 2004 | `check_dialect_2004_only`
-| `based_on_enumeration` | ENUMERATION BASED_ON | 8.4.1 | 2004 | `check_dialect_2004_only`
-| `extensible_select` | EXTENSIBLE SELECT | 8.4.2 | 2004 | `check_dialect_2004_only`
-| `based_on_select` | SELECT BASED_ON | 8.4.2 | 2004 | `check_dialect_2004_only`
-| `generic_entity_select` | EXTENSIBLE GENERIC_ENTITY SELECT | 8.4.2 | 2004 | `check_dialect_2004_only`
-| `subtype_constraint_declaration` | SUBTYPE_CONSTRAINT | 9 (Subtype constraints) | 2004 | `check_dialect_2004_only`
-| `inline_subtype_constraint` | inline SUPERTYPE OF (ONEOF/AND/ANDOR) | Annex K; clause 9 | 2004 | `check_dialect_deprecated`
+| Change | Construct | Clause | Edition | Note id | Migration
+| `extensible_enumeration` | EXTENSIBLE ENUMERATION | 8.4.1 | 2004 | `check_dialect_2004_only` | downgrade — fold the extensible enumeration and its BASED_ON extensions into one non-extensible ENUMERATION; extenders become defined types with SELF <> item WHERE rules (Annex G G.2.3, supported)
+| `based_on_enumeration` | ENUMERATION BASED_ON | 8.4.1 | 2004 | `check_dialect_2004_only` | downgrade — fold the enumeration extension into the base enumeration domain and a defined type over the base with WHERE exclusions (Annex G G.2.3, supported)
+| `extensible_select` | EXTENSIBLE SELECT | 8.4.2 | 2004 | `check_dialect_2004_only` | downgrade — fold the extensible select tree into one non-extensible SELECT; extenders become defined types with NOT TYPE IN TYPEOF(SELF) WHERE rules (Annex G G.2.4, supported)
+| `based_on_select` | SELECT BASED_ON | 8.4.2 | 2004 | `check_dialect_2004_only` | downgrade — fold the select extension into the base select domain and a defined type over the base with TYPEOF exclusions (Annex G G.2.4, supported)
+| `generic_entity_select` | EXTENSIBLE GENERIC_ENTITY SELECT | 8.4.2 | 2004 | `check_dialect_2004_only` | downgrade — drop the EXTENSIBLE and GENERIC_ENTITY markers and fold the select tree into a non-extensible SELECT (Annex G G.2.4, supported)
+| `subtype_constraint_declaration` | SUBTYPE_CONSTRAINT | 9 (Subtype constraints) | 2004 | `check_dialect_2004_only` | downgrade — move supertype_expression and ABSTRACT SUPERTYPE onto the entity; convert TOTAL_OVER into a global RULE total_over_<constraint> (Annex G G.2.5, supported)
+| `inline_subtype_constraint` | inline SUPERTYPE OF (ONEOF/AND/ANDOR) | Annex K; clause 9 | 2004 | `check_dialect_deprecated` | upgrade — rewrite the inline supertype expression as a SUBTYPE_CONSTRAINT declaration with a deterministic <entity>_subtype_constraint id (clause 9; Annex G G.2.5, supported)
 |===
 
 *Evidence:*
 
 * `lib/expressir/express/dialect.rb`
+* `lib/expressir/express/dialect_migration.rb`
 * `docs/_guides/reference/checker-notes.adoc`
+* `docs/_guides/cli/migrate-schemas.adoc`
 * `spec/expressir/express/dialect_spec.rb`
+* `spec/expressir/express/dialect_migration_spec.rb`
+* `spec/expressir/commands/migrate_spec.rb`
 
 
 == Part 21 conformance

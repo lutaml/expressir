@@ -1241,4 +1241,93 @@ RSpec.describe Expressir::Mcp::ToolRegistry do
         .to include("invalid EXPRESS")
     end
   end
+
+  describe "migrate" do
+    let(:legacy_source) do
+      <<~EXP
+        SCHEMA legacy;
+          ENTITY sup SUPERTYPE OF (ONEOF(a, b));
+          END_ENTITY;
+          ENTITY a SUBTYPE OF (sup); END_ENTITY;
+          ENTITY b SUBTYPE OF (sup); END_ENTITY;
+        END_SCHEMA;
+      EXP
+    end
+
+    let(:modern_source) do
+      <<~EXP
+        SCHEMA modern;
+          TYPE colour = EXTENSIBLE ENUMERATION OF (red);
+          END_TYPE;
+          TYPE more = ENUMERATION BASED_ON colour WITH (blue);
+          END_TYPE;
+        END_SCHEMA;
+      EXP
+    end
+
+    it "upgrades 1994 inline constraints to SUBTYPE_CONSTRAINT" do
+      result = tool_json("migrate",
+                         { "source" => legacy_source, "from" => "1994",
+                           "to" => "2004" })
+      aggregate_failures do
+        expect(result["from"]).to eq("10303-11:1994")
+        expect(result["to"]).to eq("10303-11:2004")
+        expect(result["changed"]).to be(true)
+        expect(result["complete"]).to be(true)
+        expect(result["text"]).to include("SUBTYPE_CONSTRAINT")
+        expect(result["diagnostics"]).to eq([])
+      end
+    end
+
+    it "downgrades 2004 extensible types and reports semantic-loss warnings" do
+      result = tool_json("migrate",
+                         { "source" => modern_source, "from" => "2004",
+                           "to" => "1994" })
+      aggregate_failures do
+        expect(result["complete"]).to be(true)
+        expect(result["text"]).to include("ENUMERATION OF\n  (red,\n   blue);")
+        expect(result["text"]).to include("TYPE more = colour;")
+        expect(result["diagnostics"].map { |d| d["id"] })
+          .to include("migration_enumeration_folded")
+        expect(result["diagnostics"].first["severity"]).to eq("warning")
+      end
+    end
+
+    it "returns diagnostics and complete=false for unsupported constructs" do
+      result = tool_json("migrate",
+                         { "source" => "SCHEMA bad; TYPE t = EXTENSIBLE SELECT; END_TYPE; END_SCHEMA;",
+                           "from" => "2004", "to" => "1994" })
+      aggregate_failures do
+        expect(result["complete"]).to be(false)
+        expect(result["text"]).to include("EXTENSIBLE SELECT")
+        error = result["diagnostics"].find { |d| d["severity"] == "error" }
+        expect(error).not_to be_nil
+        expect(error["clause"]).to eq("8.4.2; Annex G G.2.4")
+      end
+    end
+
+    it "validates from/to and the schema input" do
+      aggregate_failures do
+        expect(tool_error("migrate", { "source" => legacy_source }))
+          .to include("provide from")
+        expect(tool_error("migrate",
+                          { "source" => legacy_source, "from" => "1984",
+                            "to" => "2004" }))
+          .to include("Invalid value '1984' for dialect")
+        expect(tool_error("migrate", { "from" => "1994", "to" => "2004" }))
+          .to include("provide source")
+      end
+    end
+
+    it "migrates a schema file from path" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "legacy.exp")
+        File.write(path, legacy_source)
+        result = tool_json("migrate",
+                           { "path" => path, "from" => "1994", "to" => "2004" })
+        expect(result["complete"]).to be(true)
+        expect(result["text"]).to include("SUBTYPE_CONSTRAINT")
+      end
+    end
+  end
 end

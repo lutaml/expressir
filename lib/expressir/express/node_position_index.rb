@@ -319,7 +319,15 @@ module Expressir
 
         visited.add(node.object_id)
 
-        if node.is_a?(Model::ModelElement) && node.source && node.source_offset
+        # `ModelElement#source` formats the node's whole subtree on first
+        # read. The index only needs it as the span-length fallback: a
+        # positioned node already carries its captured `source_length`
+        # (both the wire and builder lanes set it), so probe the
+        # formatted text only for nodes without one. Probing it for every
+        # node made the index build O(nodes x subtree) and dominated the
+        # LSP cold-open post-passes.
+        if node.is_a?(Model::ModelElement) && node.source_offset &&
+            (node.source_length || node.source)
           record_node_position(node, result, owner, collection)
         else
           result << { node: node, position: nil, line: nil, end_line: nil,
@@ -351,7 +359,16 @@ module Expressir
       # at the beginning of the file.
       def position_valid?(pos, node)
         return true if pos.positive?
-        return false unless pos.zero? && node.source
+        return false unless pos.zero?
+
+        # The file's leading declaration (an ExpFile holding a schema, or
+        # a schema itself) always renders starting with `SCHEMA`. Answer
+        # without formatting it: formatting the root schema to read its
+        # first keyword rendered the whole document on every index build
+        # (the dominant cost on schemas whose SCHEMA starts at byte 0).
+        return true if node.is_a?(Model::Declarations::Schema)
+        return true if node.is_a?(Model::ExpFile) && Array(node.schemas).any?
+        return false unless node.source
 
         node.source.to_s.start_with?(
           "SCHEMA", "ENTITY", "TYPE", "FUNCTION",

@@ -118,16 +118,17 @@ module Expressir
           end
           length = ends.max - node.source_offset
           node.source_length = length if length > node.source_length
-          next unless node.source
-
-          slice = bytes.byteslice(node.source_offset, length)
-          node.source = slice.force_encoding(source.encoding) unless slice == node.source.b
           # `source` memoizes the node's formatted text at first read —
           # and the builder probes it before any remark is attached, so
           # every memoized copy is pre-attachment and stale (#712).
-          # Drop the copies; the next read formats with the remarks in.
-          node = entry[:node]
-          node.remove_instance_variable(:@formatted_source) if node.instance_variable_defined?(:@formatted_source)
+          # Drop any existing copy; the next read formats with the
+          # remarks in. Only the memo is dropped: formatting the node
+          # here to refresh its raw `source` attribute observed nothing
+          # (the attribute is hydrate-only and its reader always formats)
+          # and cost one subtree format per node.
+          if node.instance_variable_defined?(:@formatted_source)
+            node.remove_instance_variable(:@formatted_source)
+          end
         end
       end
 

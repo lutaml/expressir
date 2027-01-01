@@ -14,7 +14,12 @@ module Expressir
 
         DEFAULT_LAYOUT_OPTIONS = {
           "elk.algorithm" => "layered",
-          "elk.direction" => "DOWN",
+          "elk.direction" => "RIGHT",
+          "elk.spacing.nodeNode" => "48",
+          "elk.layered.spacing.nodeNodeBetweenLayers" => "120",
+        }.freeze
+        DEFAULT_EDGE_LAYOUT_OPTIONS = {
+          "edge.routing" => "orthogonal",
         }.freeze
 
         SHAPES = %w[rect rounded ellipse].freeze
@@ -86,6 +91,7 @@ module Expressir
           document["ends"] = normalized_ends unless normalized_ends.empty?
           document["labels"] = labels.map { |entry| normalize_label(entry) }
           document["link"] = link if link
+          document["layoutOptions"] = DEFAULT_EDGE_LAYOUT_OPTIONS.dup
           document
         end
 

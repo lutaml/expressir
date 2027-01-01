@@ -7,7 +7,9 @@
     "id": "schema-example",
     "layoutOptions": {
       "elk.algorithm": "layered",
-      "elk.direction": "DOWN"
+      "elk.direction": "RIGHT",
+      "elk.spacing.nodeNode": "48",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "120"
     },
     "children": [
       {
@@ -140,7 +142,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "subtype-male-0",
@@ -155,13 +160,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": [
-          {
-            "text": "1",
-            "placement": "source",
-            "side": "above"
-          }
-        ]
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "attr-person-first_name",
@@ -182,7 +184,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "attr-person-last_name",
@@ -203,7 +208,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "attr-person-nickname",
@@ -224,7 +232,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "attr-person-birth_date",
@@ -245,7 +256,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "attr-person-children",
@@ -271,7 +285,10 @@
             "placement": "source",
             "side": "below"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "attr-person-hair",
@@ -292,7 +309,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "derived-person-age",
@@ -313,7 +333,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "attr-male-wife",
@@ -339,7 +362,10 @@
             "placement": "source",
             "side": "below"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "type-date-repr",
@@ -360,7 +386,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "sc-sc_person-super",
@@ -375,7 +404,10 @@
         "ends": {
           "target": "open-arrow"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       }
     ]
   }

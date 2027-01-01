@@ -7,7 +7,9 @@
     "id": "schema-etr",
     "layoutOptions": {
       "elk.algorithm": "layered",
-      "elk.direction": "DOWN"
+      "elk.direction": "RIGHT",
+      "elk.spacing.nodeNode": "48",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "120"
     },
     "children": [
       {
@@ -188,7 +190,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "subtype-sub_2-0",
@@ -203,7 +208,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "attr-sub_1-attr",
@@ -224,7 +232,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "attr-sub_2-pick",
@@ -245,7 +256,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "attr-an_ent-int",
@@ -266,7 +280,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "attr-from_ent-description",
@@ -287,7 +304,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "attr-from_ent-values",
@@ -308,7 +328,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "attr-to_ent-text",
@@ -329,7 +352,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "select-choice-an_ent",
@@ -344,7 +370,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "select-choice-name",
@@ -359,7 +388,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "type-name-repr",
@@ -374,7 +406,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "type-strings-repr",
@@ -395,7 +430,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       }
     ]
   }

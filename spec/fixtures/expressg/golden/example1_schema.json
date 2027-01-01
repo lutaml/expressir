@@ -7,7 +7,9 @@
     "id": "schemas-geom-top",
     "layoutOptions": {
       "elk.algorithm": "layered",
-      "elk.direction": "DOWN"
+      "elk.direction": "RIGHT",
+      "elk.spacing.nodeNode": "48",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "120"
     },
     "children": [
       {
@@ -64,7 +66,10 @@
             "placement": 0.667,
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "reference-top-geom",
@@ -85,7 +90,10 @@
             "placement": "middle",
             "side": "below"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       }
     ]
   }

@@ -7,7 +7,9 @@
     "id": "schema-simple_trees",
     "layoutOptions": {
       "elk.algorithm": "layered",
-      "elk.direction": "DOWN"
+      "elk.direction": "RIGHT",
+      "elk.spacing.nodeNode": "48",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "120"
     },
     "children": [
       {
@@ -121,7 +123,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "subtype-sub2-0",
@@ -136,7 +141,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "subtype-sub3-0",
@@ -157,7 +165,10 @@
             "placement": "source",
             "side": "above"
           }
-        ]
+        ],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "subtype-sub4-0",
@@ -172,13 +183,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": [
-          {
-            "text": "1",
-            "placement": "source",
-            "side": "above"
-          }
-        ]
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "subtype-sub5-0",
@@ -193,7 +201,10 @@
         "ends": {
           "target": "open-circle"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       },
       {
         "id": "sc-sc_sub2-super",
@@ -208,7 +219,10 @@
         "ends": {
           "target": "open-arrow"
         },
-        "labels": []
+        "labels": [],
+        "layoutOptions": {
+          "edge.routing": "orthogonal"
+        }
       }
     ]
   }

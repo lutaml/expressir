@@ -10,6 +10,7 @@ module Expressir
     autoload :Enumeration, "#{__dir__}/p21/population"
     autoload :Binary, "#{__dir__}/p21/population"
     autoload :Builder, "#{__dir__}/p21/builder"
+    autoload :SchemaIndex, "#{__dir__}/p21/schema_index"
     autoload :Validator, "#{__dir__}/p21/validator"
     autoload :Typing, "#{__dir__}/p21/typing"
     autoload :DatasetManifest, "#{__dir__}/p21/dataset_manifest"

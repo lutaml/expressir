@@ -11,8 +11,9 @@ module Expressir
         mod.attribute :remarks, :string, collection: true, initialize_empty: true
         mod.attribute :remark_items,
                       ::Expressir::Model::Declarations::RemarkItem, collection: true, initialize_empty: true
-        mod.attribute :untagged_remarks, ::Expressir::Model::RemarkInfo,
-                      collection: true, initialize_empty: true
+        # `untagged_remarks` is inherited from ModelElement with the same
+        # definition; re-declaring it here cost one lutaml attribute
+        # compilation per identifier class (issue #1099).
 
         mod.key_value do
           map "id", to: :id

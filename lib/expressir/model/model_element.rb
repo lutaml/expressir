@@ -343,52 +343,39 @@ module Expressir
         end
 
         # Compile the per-class attribute pass into one instance method,
-        # and a class-level instantiate that calls it directly (no plan
-        # lookup or attribute-pass dispatch) with the class's absent
-        # defaults inlined. The instance method seeds the sparse
-        # deserialization state and reproduces the state of each
-        # compiled parsed writer (using-default bit, ivar store,
-        # collection sentinel guard) without the per-attribute writer
-        # dispatch; unknown keys return nil so the caller falls back to
-        # lutaml's generic instantiate for the exact error.
+        # and (when the class does not already define one) a class-level
+        # instantiate that calls it directly (no plan lookup or
+        # attribute-pass dispatch) with the class's absent defaults
+        # inlined. The instance method seeds the sparse deserialization
+        # state and reproduces the state of each compiled parsed writer
+        # (using-default bit, ivar store, collection sentinel guard)
+        # without the per-attribute writer dispatch; unknown keys return
+        # nil so the caller falls back to lutaml's generic instantiate for
+        # the exact error.
+        #
+        # Both methods compile in a single class_eval (issue #1099) and the
+        # raw-state readers are only recompiled when the declaration path
+        # did not provide one, trimming the per-class fixed cost without
+        # adding checks to the steady-state attribute pass.
         def compile_wire_hydrator(register_id, branches, defaults,
                                   accepts_nil_register)
-          state_defaults_method = sparse_state_defaults_name!(register_id)
+          state_defaults_method =
+            if raw_state_readers_ready?(register_id)
+              nil
+            else
+              sparse_state_defaults_name!(register_id)
+            end
           lines = []
           lines << "def #{WIRE_HYDRATE_METHOD}(attrs)"
           lines << "  @using_default = 0"
           lines << "  @lutaml_register = #{register_id.inspect}"
           lines << "  @lutaml_sparse_state = true"
-          lines << "  #{state_defaults_method}"
+          lines << "  #{state_defaults_method}" if state_defaults_method
           lines << "  given = 0"
           lines << "  attrs.each do |key, value|"
           lines << "    case key"
           branches.each do |name, bit, attr, writer|
-            body = []
-            if attr.enum?
-              body << "value = [] if value.nil?"
-              body << "value = [value] unless value.is_a?(Array)"
-              body << "@using_default |= #{bit}"
-              body << "@#{name} = value"
-            elsif writer == :"__assign_parsed_#{name}="
-              body << "@using_default |= #{bit}"
-              if attr.collection? && !attr.lazy_collection_default?
-                ivar = :"@#{name}"
-                body << "current = #{ivar}"
-                body << "unless (current.equal?(" \
-                        "::Lutaml::Model::Serialize::LAZY_EMPTY_COLLECTION) ||"
-                body << "        (current.nil? && !instance_variable_defined?(#{ivar.inspect}))) &&"
-                body << "       (value.nil? || ::Lutaml::Model::Utils.uninitialized?(value))"
-                body << "  #{ivar} = value"
-                body << "end"
-              else
-                body << "@#{name} = value"
-              end
-            else
-              body << "self.#{name} = value"
-            end
-            body << "given += 1"
-
+            body = wire_hydrator_body(name, bit, attr, writer)
             lines << "    when #{name.inspect}"
             body.each { |line| lines << "      #{line}" }
             lines << "    when #{name.to_s.inspect}"
@@ -406,18 +393,59 @@ module Expressir
           lines << "  @__mutated_after_parse__ = false"
           lines << "  given"
           lines << "end"
+          if name && !singleton_class.method_defined?(:instantiate, false)
+            lines.concat(wire_instantiate_lines(register_id, defaults,
+                                                accepts_nil_register))
+          end
           class_eval(lines.join("\n"), __FILE__, __LINE__ + 1)
           public WIRE_HYDRATE_METHOD
-          if name &&
-              !singleton_class.method_defined?(:instantiate, false)
-            compile_wire_instantiate(register_id, defaults,
-                                     accepts_nil_register)
-          end
           WIRE_HYDRATE_METHOD
         end
 
-        def compile_wire_instantiate(register_id, defaults,
-                                     accepts_nil_register)
+        # The stores of one hydrated attribute: the sparse using-default
+        # bit, the ivar write (with the collection sentinel guard), and
+        # the `given` counter.
+        def wire_hydrator_body(name, bit, attr, writer)
+          body = []
+          if attr.enum?
+            body << "value = [] if value.nil?"
+            body << "value = [value] unless value.is_a?(Array)"
+            body << "@using_default |= #{bit}"
+            body << "@#{name} = value"
+          elsif writer == :"__assign_parsed_#{name}="
+            body << "@using_default |= #{bit}"
+            if attr.collection? && !attr.lazy_collection_default?
+              ivar = :"@#{name}"
+              body << "current = #{ivar}"
+              body << "unless (current.equal?(" \
+                      "::Lutaml::Model::Serialize::LAZY_EMPTY_COLLECTION) ||"
+              body << "        (current.nil? && !instance_variable_defined?(#{ivar.inspect}))) &&"
+              body << "       (value.nil? || ::Lutaml::Model::Utils.uninitialized?(value))"
+              body << "  #{ivar} = value"
+              body << "end"
+            else
+              body << "@#{name} = value"
+            end
+          else
+            body << "self.#{name} = value"
+          end
+          body << "given += 1"
+          body
+        end
+
+        # Every declared attribute already carries its `__lutaml_raw_*`
+        # reader from define_attribute_methods (on the declaring class,
+        # inherited by subclasses); the sparse-state seed call only has
+        # to compile them for late-merged attributes that bypassed the
+        # declaration path.
+        def raw_state_readers_ready?(register_id)
+          attributes(register_id).each_key.all? do |attr_name|
+            method_defined?(:"__lutaml_raw_#{attr_name}")
+          end
+        end
+
+        def wire_instantiate_lines(register_id, defaults,
+                                   accepts_nil_register)
           accepted = accepts_nil_register ? "register.nil? || " : ""
           lines = []
           lines << "def self.instantiate(attrs = {}, register = nil)"
@@ -448,7 +476,7 @@ module Expressir
           end
           lines << "  instance"
           lines << "end"
-          class_eval(lines.join("\n"), __FILE__, __LINE__ + 1)
+          lines
         end
       end
 

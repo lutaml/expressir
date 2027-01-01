@@ -142,3 +142,104 @@ re-run spec files after the RuboCop cleanup).
 - The native `Core.lsp_symbols` parse alone costs 0.145 s on the 85 KB
   fixture, so the model-walk symbol path (now 0.039 s) is the better
   primary lane; see #1058 for the dead-constant decision.
+
+## Follow-up (2027-01-01, expressir#1099): residuals closed
+
+Receipts below were taken on the shared arm64-darwin box, Ruby 4.0.7,
+with the 2.5.54 native extension bundle and `ruby -Ilib`; old (main
+`6508f2ef`) and new (`fix/1099-perf-residuals`) runs alternate in fresh
+processes. Process CPU seconds (`CLOCK_PROCESS_CPUTIME_ID`); the box was
+under concurrent agent load (load average 27-72 during the receipts).
+
+### 1. P21 validator schema inventory index
+
+`Expressir::P21::SchemaIndex` (`lib/expressir/p21/schema_index.rb`) is
+built once per `Validator.validate` pass and shared with `P21::Typing`:
+downcased entity/type tables (first declaration wins), short-name
+aliases, per-entity supertype closures resolved once against the
+enclosing repository's schema inventory, mapped slots, explicit/derived
+attribute caches, enumeration item/name tables, and subtype constraints
+grouped by `applies_to`. Public
+`Validator.find_entity/find_type/mapped_slots/enumeration_items` keep
+their signatures and results; the index is a snapshot, and validation
+builds a fresh one per call, so schema mutations stay visible.
+
+Parity: snapshots of notes, mapped slots, typing results and lookups on
+the `spec/fixtures/p21` schemas plus a synthetic schema (multi-level
+inheritance, derived redeclaration, enum/named-type/select/domain rule,
+complex records, ONEOF subtype constraint, short names, schema mutation
+add/remove/attribute edits) are identical old vs new; new
+`spec/expressir/p21/schema_index_spec.rb`.
+
+`benchmark/validator_scale.rb` (synthetic binary-tree hierarchy of E
+entities, T=32 enum types, N instances including complex and invalid
+rows; findings digest `notes=3` and typing digest equal old/new):
+
+| workload | validate before | validate after | typing before | typing after |
+| --- | --- | --- | --- | --- |
+| E=200, N=2000 | 0.3011 s | 0.0726 s (4.1x) | 0.0895 s | 0.0072 s (12.4x) |
+| E=400, N=4000 | 1.0231 s | 0.1543 s (6.6x) | 0.3105 s | 0.0173 s (18.0x) |
+
+### 2. MCP xref used-in accumulation
+
+`Xref#build_used_in` collapses each instance's references with one
+`Array#uniq` hash pass (the old path ran `Array#include?` per reference,
+O(references x instances) on the Ruby fallback lane). Output bytes and
+`refs:` lines are unchanged.
+
+`benchmark/xref_used_in.rb` (each instance repeats 5 refs to two shared
+targets; report digest equal old/new):
+
+| instances | report before | report after |
+| --- | --- | --- |
+| 2000 | 0.2056 s | 0.0192 s (10.7x) |
+| 3000 | 0.4515 s | 0.0259 s (17.4x) |
+
+### 3. Fresh-process warm hydration fixed cost
+
+Expressir-side changes (no wire/JSON change):
+
+- `attribute :_class` duplicate declarations removed from 73 model
+  subclasses (inherited from `ModelElement` with the same default and
+  mapping); `Identifier` no longer re-declares `untagged_remarks`
+  (already inherited from `ModelElement`).
+- The compiled wire hydrator compiles its instance method and
+  `self.instantiate` in one `class_eval`, and skips lutaml's
+  `sparse_state_defaults_name!` raw-state-reader recompile when every
+  declared attribute already carries its `__lutaml_raw_*` reader
+  (65 classes in the SRL load).
+
+Model-class preload (5 interleaved fresh processes): declared
+`attribute` calls 359 -> 263, lutaml `publish_ractor_metadata!` calls
+528 -> 432; preload median 0.272 s -> 0.240 s (-12%); inside it
+`attribute` 0.113 s -> 0.080 s and `publish_ractor_metadata!`
+0.118 s -> 0.092 s. Per-class hydrator plan build (5 interleaved):
+0.0184 s -> 0.0150 s; `compile_wire_hydrator` 0.0131 s -> 0.0100 s;
+`compile_wire_instantiate` 0.0027 s -> folded into the same eval.
+
+Fresh-process single `Parser.from_files(compiled_set:)` over the
+132-schema SRL set (15 interleaved alternating fresh processes, load
+average ~37): median 0.818 s -> 0.778 s (-0.041 s, -5.0%). In
+`benchmark/warm_hydration.rb` the first-minus-steady hydrate fixed
+delta went 0.311 s -> 0.253 s in an earlier load-32 A/B pair, and
+0.380 s -> 0.313 s in a load-45-64 5-iteration pair; steady-state
+hydration and walk phases are unchanged within loaded-box noise (the
+steady stage split is re-baselined in
+`TODO.parity-ee/19-architecture.md`).
+
+Remaining fixed cost is upstream in lutaml 0.12.82:
+`Serialize::AttributeDefinition#attribute` and `#key_value` call
+`publish_ractor_metadata!` on every declaration, which re-marshals the
+inherited mappings (`ractor_mappings_snapshot` -> `Marshal.dump` per
+format) and deep-copies the metadata payload (`Lutaml::Context.publish`
+-> `shareable_copy`). That ~0.09 s `publish_ractor_metadata!` median
+cannot be removed expressir-side without patching or changing lutaml;
+proposed upstream fix: publish once per class (or when an attribute/
+mapping fingerprint changes) instead of on every declaration. No
+gemspec or floor change.
+
+Parity: `to_hash` JSON digests identical old vs new on 28 fixture files
+(native core lane, pure Ruby lane, and `from_hash` round trips), and on
+the full 132-schema SRL warm load (132 schemas, 153,705 nodes, 65
+hydrated classes; digest
+`6c7a3d4c3b541ef11bdb285fa6514ec2a1fa2cfafb8c024d56f7c6b20b70a66c`).

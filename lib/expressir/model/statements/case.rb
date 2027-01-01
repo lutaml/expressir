@@ -17,7 +17,6 @@ module Expressir
         attribute :expression, ModelElement
         attribute :actions, CaseAction, collection: true, initialize_empty: true
         attribute :otherwise_statement, ModelElement
-        attribute :_class, :string, default: -> { self.class.name }
 
         # @return [Array<ModelElement>] each action's statement, in order
         def action_statements

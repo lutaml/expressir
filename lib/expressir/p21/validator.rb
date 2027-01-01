@@ -20,17 +20,18 @@ module Expressir
       # clause 12.3) to schema entity names, e.g. {"CPT" => "cartesian_point"}.
       def validate(population, schema, short_names: nil)
         short_names = short_names&.transform_keys(&:downcase)
-        typing = Typing.new(schema, short_names: short_names)
+        index = SchemaIndex.new(schema, short_names: short_names)
+        typing = Typing.new(schema, short_names: short_names, index: index)
         notes = []
         check_file_schema(notes, population, schema)
         check_sections(notes, population, schema)
         population.instances.each do |id, instance|
           if instance.is_a?(ComplexRecord)
             check_complex(notes, schema, population, id, instance,
-                          short_names, typing)
+                          short_names, typing, index: index)
           else
             check_simple(notes, schema, population, id, instance,
-                         short_names, typing)
+                         short_names, typing, index: index)
           end
         end
         notes
@@ -81,8 +82,9 @@ module Expressir
       end
 
       def check_simple(notes, schema, population, id, record, short_names,
-                       typing)
-        entity = find_entity(schema, record.keyword, short_names)
+                       typing, index: nil)
+        index ||= SchemaIndex.new(schema, short_names: short_names)
+        entity = index.resolve_entity(record.keyword)
         unless entity
           note!(notes, :p21_unknown_entity, :error, id,
                 "#{record.keyword} is not declared in schema '#{schema.id}'")
@@ -90,13 +92,14 @@ module Expressir
         end
 
         check_params(notes, schema, population, id, record.params,
-                     mapped_slots(entity), typing)
+                     index.mapped_slots(entity), typing, index: index)
       end
 
       def check_complex(notes, schema, population, id, complex, short_names,
-                        typing)
+                        typing, index: nil)
+        index ||= SchemaIndex.new(schema, short_names: short_names)
         pairs = complex.records.filter_map do |record|
-          entity = find_entity(schema, record.keyword, short_names)
+          entity = index.resolve_entity(record.keyword)
           unless entity
             note!(notes, :p21_unknown_entity, :error, id,
                   "#{record.keyword} is not declared in schema '#{schema.id}'")
@@ -107,31 +110,36 @@ module Expressir
         end
         return if pairs.empty?
 
-        check_clique(notes, id, pairs.map { |_, entity| entity })
+        check_clique(notes, id, pairs.map { |_, entity| entity }, index: index)
         typing.issues(complex).each do |message|
           note!(notes, :check_p21_complex_instantiation, :error, id,
                 "#{id}: #{message}")
         end
         pairs.each do |record, entity|
-          slots = explicit_attributes(entity).map { |attr| [attr, false] }
+          slots = index.explicit_attributes(entity).map do |attr|
+            [attr, false]
+          end
           check_params(notes, schema, population, id, record.params, slots,
-                       typing)
+                       typing, index: index)
         end
       end
 
       # A complex instance's records must form a valid supertype graph
       # path: they share at least one common supertype.
-      def check_clique(notes, id, entities)
-        common = closure_keys(entities.first)
-        entities.drop(1).each { |entity| common &= closure_keys(entity) }
+      def check_clique(notes, id, entities, index: nil)
+        common = closure_keys(entities.first, index)
+        entities.drop(1).each do |entity|
+          common &= closure_keys(entity, index)
+        end
         return unless common.empty?
 
         note!(notes, :p21_complex_clique, :error, id,
               "#{id}: complex records share no common supertype")
       end
 
-      def closure_keys(entity)
-        keys = entity.supertype_closure.filter_map { |e| e.id&.downcase }
+      def closure_keys(entity, index = nil)
+        closure = index ? index.supertype_closure(entity) : entity.supertype_closure
+        keys = closure.filter_map { |e| e.id&.downcase }
         keys << entity.id&.downcase
       end
 
@@ -139,17 +147,12 @@ module Expressir
       # redeclared as DERIVED in the entity keeps its inherited slot,
       # valued `*` (12.2.6).
       def mapped_slots(entity)
-        own_derived_keys = own_derived_attributes(entity)
-          .filter_map { |attr| attr.id&.downcase }
-        inherited = entity.supertype_closure.flat_map do |supertype|
-          explicit_attributes(supertype)
-        end
-        inherited.map do |attr|
-          [attr, own_derived_keys.include?(attr.id&.downcase)]
-        end + explicit_attributes(entity).map { |attr| [attr, false] }
+        SchemaIndex.new(nil).mapped_slots(entity)
       end
 
-      def check_params(notes, schema, population, id, params, slots, typing)
+      def check_params(notes, schema, population, id, params, slots, typing,
+                       index: nil)
+        index ||= SchemaIndex.new(schema)
         if params.size != slots.size
           note!(notes, :p21_arity_mismatch, :error, id,
                 "#{id}: #{params.size} values for #{slots.size} mapped attributes")
@@ -166,8 +169,9 @@ module Expressir
             next
           end
 
-          check_value(notes, schema, population, id, attr, value)
-          slot_type_issues(schema, population, attr&.type, value, typing)
+          check_value(notes, schema, population, id, attr, value, index: index)
+          slot_type_issues(schema, population, attr&.type, value, typing,
+                           index: index)
             .each do |(category, message)|
             note!(notes, FINDING_IDS.fetch(category), :error, id,
                   "#{id}: #{message}")
@@ -175,7 +179,8 @@ module Expressir
         end
       end
 
-      def check_value(notes, schema, population, id, attr, value)
+      def check_value(notes, schema, population, id, attr, value, index: nil)
+        index ||= SchemaIndex.new(schema)
         case value
         when String
           return unless value.match?(/\A#\d+\z/)
@@ -191,21 +196,24 @@ module Expressir
           note!(notes, :p21_derived_value, :error, id,
                 "#{id}: '*' outside a derived slot")
         when TypedValue
-          return if find_entity(schema, value.keyword) || find_type(schema, value.keyword)
+          return if index.find_entity(value.keyword) ||
+            index.find_type(value.keyword)
 
           note!(notes, :p21_unknown_typed_keyword, :error, id,
                 "#{id}: typed parameter '#{value.keyword}' does not resolve")
         when Enumeration
-          items = enumeration_items(schema, attr)
-          return unless items
+          names = index.enumeration_names(attr)
+          return unless names
 
-          names = items.filter_map { |item| item.id&.downcase }
-          return if names.include?(value.name.downcase)
+          return if names[value.name.downcase]
 
           note!(notes, :p21_enum_value, :error, id,
                 "#{id}: .#{value.name}. is not in attribute '#{attr.id}' enumeration")
         when Array
-          value.each { |item| check_value(notes, schema, population, id, attr, item) }
+          value.each do |item|
+            check_value(notes, schema, population, id, attr, item,
+                        index: index)
+          end
         end
       end
 
@@ -220,9 +228,8 @@ module Expressir
       end
 
       def find_entity(schema, keyword, short_names = nil)
-        key = keyword.downcase
-        Array(schema.entities).find { |entity| entity.id&.downcase == key } ||
-          resolve_short_name(schema, key, short_names)
+        index = SchemaIndex.new(schema, short_names: short_names)
+        short_names ? index.resolve_entity(keyword) : index.find_entity(keyword)
       end
 
       def resolve_short_name(schema, key, short_names)
@@ -232,18 +239,11 @@ module Expressir
       end
 
       def find_type(schema, keyword)
-        Array(schema.types).find { |type| type.id&.downcase == keyword.downcase }
+        SchemaIndex.new(schema).find_type(keyword)
       end
 
       def enumeration_items(schema, attr)
-        type = attr&.type
-        return Array(type.items) if type.is_a?(Model::DataTypes::Enumeration)
-
-        return nil unless type.is_a?(Model::References::SimpleReference)
-
-        declaration = find_type(schema, type.id.to_s)
-        underlying = declaration&.underlying_type
-        underlying.is_a?(Model::DataTypes::Enumeration) ? Array(underlying.items) : nil
+        SchemaIndex.new(schema).enumeration_items(attr)
       end
 
       # ---- TODO.instance/01: value/type conformance ----
@@ -272,28 +272,31 @@ module Expressir
       private_constant :FINDING_IDS, :MAX_TYPE_DEPTH, :PRIMITIVE_DOMAINS
 
       def slot_type_issues(schema, population, type, value, typing, depth = 0,
-                           seen = {}.compare_by_identity)
+                           seen = {}.compare_by_identity, index: nil)
+        index ||= SchemaIndex.new(schema)
         return [] unless type.is_a?(Model::ModelElement)
         return [] if depth >= MAX_TYPE_DEPTH
         if value.is_a?(TypedValue)
           return typed_value_issues(schema, population, type, value, typing,
-                                    depth, seen)
+                                    depth, seen, index: index)
         end
 
         case type
         when Model::Declarations::Type
           defined_type_issues(schema, population, type, value, typing,
-                              depth, seen)
+                              depth, seen, index: index)
         when Model::Declarations::Entity
           reference_issues(schema, population, value, type, typing)
         when Model::References::SimpleReference
           reference_slot_issues(schema, population, type, value, typing,
-                                depth, seen)
+                                depth, seen, index: index)
         when Model::DataTypes::List, Model::DataTypes::Array,
              Model::DataTypes::Set, Model::DataTypes::Bag
-          aggregate_issues(schema, population, type, value, typing, depth, seen)
+          aggregate_issues(schema, population, type, value, typing, depth, seen,
+                           index: index)
         when Model::DataTypes::Select
-          select_issues(schema, population, type, value, typing, depth, seen)
+          select_issues(schema, population, type, value, typing, depth, seen,
+                        index: index)
         when Model::DataTypes::Enumeration
           [] # 8.4.1 membership is checked by check_value
         else
@@ -302,27 +305,28 @@ module Expressir
       end
 
       def reference_slot_issues(schema, population, type, value, typing,
-                                depth, seen)
-        declaration = find_type(schema, type.id.to_s)
+                                depth, seen, index: nil)
+        index ||= SchemaIndex.new(schema)
+        declaration = index.find_type(type.id.to_s)
         if declaration.is_a?(Model::Declarations::Type)
           return defined_type_issues(schema, population, declaration, value,
-                                     typing, depth, seen)
+                                     typing, depth, seen, index: index)
         end
 
-        entity = find_entity(schema, type.id.to_s)
+        entity = index.find_entity(type.id.to_s)
         return [] unless entity
 
         reference_issues(schema, population, value, entity, typing)
       end
 
       def defined_type_issues(schema, population, declaration, value, typing,
-                              depth, seen)
+                              depth, seen, index: nil)
         return [] if seen.include?(declaration)
 
         seen[declaration] = true
         domain_rule_issues(schema, value, declaration) +
           slot_type_issues(schema, population, declaration.underlying_type,
-                           value, typing, depth + 1, seen)
+                           value, typing, depth + 1, seen, index: index)
       end
 
       def domain_rule_issues(schema, value, declaration)
@@ -404,14 +408,15 @@ module Expressir
       end
 
       def typed_value_issues(schema, population, _type, value, typing, depth,
-                             seen)
-        entity = find_entity(schema, value.keyword)
+                             seen, index: nil)
+        index ||= SchemaIndex.new(schema)
+        entity = index.find_entity(value.keyword)
         if entity
           return reference_issues(schema, population, value.value, entity,
                                   typing)
         end
 
-        declaration = find_type(schema, value.keyword)
+        declaration = index.find_type(value.keyword)
         return [] unless declaration.is_a?(Model::Declarations::Type)
 
         underlying = declaration.underlying_type
@@ -420,7 +425,7 @@ module Expressir
           inner = inner.first
         end
         slot_type_issues(schema, population, underlying, inner, typing,
-                         depth + 1, seen)
+                         depth + 1, seen, index: index)
       end
 
       def aggregate?(type)
@@ -429,7 +434,8 @@ module Expressir
       end
 
       def aggregate_issues(schema, population, type, value, typing, depth,
-                           seen)
+                           seen, index: nil)
+        index ||= SchemaIndex.new(schema)
         unless value.is_a?(Array)
           return [[:domain, "#{aggregate_name(type)} attribute requires an " + "aggregate value (#{aggregate_section(type)})"]]
         end
@@ -437,7 +443,7 @@ module Expressir
         aggregate_bound_issues(type, value) +
           aggregate_unique_issues(type, value) +
           aggregate_element_issues(schema, population, type, value, typing,
-                                   depth, seen)
+                                   depth, seen, index: index)
       end
 
       def aggregate_bound_issues(type, value)
@@ -472,38 +478,44 @@ module Expressir
       end
 
       def aggregate_element_issues(schema, population, type, value, typing,
-                                   depth, _seen)
+                                   depth, _seen, index: nil)
+        index ||= SchemaIndex.new(schema)
         issues = []
-        value.each_with_index do |element, index|
+        value.each_with_index do |element, index_in_array|
           unset = element.nil? || element == :unset
           if unset
             next unless type.is_a?(Model::DataTypes::Array) && !type.optional
 
-            issues << [:aggregate, "ARRAY element #{index} is unset but the array is not OPTIONAL (8.2.1)"]
+            issues << [:aggregate, "ARRAY element #{index_in_array} is unset but the array is not OPTIONAL (8.2.1)"]
             next
           end
 
           # Sibling elements re-walk the same types with different
           # values: only the walk along one nesting path shares `seen`.
           slot_type_issues(schema, population, type.base_type, element,
-                           typing, depth + 1, {}.compare_by_identity)
+                           typing, depth + 1, {}.compare_by_identity,
+                           index: index)
             .each do |(category, message)|
-            issues << [category, "element #{index}: #{message}"]
+            issues << [category, "element #{index_in_array}: #{message}"]
           end
         end
         issues
       end
 
-      def select_issues(schema, population, type, value, typing, depth, seen)
-        arms = select_arms(schema, type, seen)
+      def select_issues(schema, population, type, value, typing, depth, seen,
+                        index: nil)
+        index ||= SchemaIndex.new(schema)
+        arms = select_arms(schema, type, seen, index)
         return [] if arms.empty?
 
-        select_arm_issues(schema, population, value, arms, typing, depth, seen)
+        select_arm_issues(schema, population, value, arms, typing, depth, seen,
+                          index: index)
       end
 
       # Leaf domains of a SELECT: item entities, item defined types, and
       # nested selects, plus the BASED_ON chain (8.4.2).
-      def select_arms(schema, type, seen)
+      def select_arms(schema, type, seen, index = nil)
+        index ||= SchemaIndex.new(schema)
         return [] if seen.include?(type)
 
         seen[type] = true
@@ -511,30 +523,31 @@ module Expressir
         Array(type.items).each do |item|
           next unless item.respond_to?(:id) && item.id
 
-          declaration = find_type(schema, item.id.to_s)
+          declaration = index.find_type(item.id.to_s)
           if declaration.is_a?(Model::Declarations::Type)
             underlying = declaration.underlying_type
             if underlying.is_a?(Model::DataTypes::Select)
-              arms.concat(select_arms(schema, underlying, seen))
+              arms.concat(select_arms(schema, underlying, seen, index))
             else
               arms << [:type, declaration]
             end
             next
           end
 
-          entity = find_entity(schema, item.id.to_s)
+          entity = index.find_entity(item.id.to_s)
           arms << [:entity, entity] if entity
         end
-        base = based_on_select(schema, type)
-        arms.concat(select_arms(schema, base, seen)) if base
+        base = based_on_select(schema, type, index)
+        arms.concat(select_arms(schema, base, seen, index)) if base
         arms
       end
 
-      def based_on_select(schema, type)
+      def based_on_select(schema, type, index = nil)
+        index ||= SchemaIndex.new(schema)
         based = type.based_on
         return nil unless based.respond_to?(:id) && based.id
 
-        declaration = find_type(schema, based.id.to_s)
+        declaration = index.find_type(based.id.to_s)
         return nil unless declaration.is_a?(Model::Declarations::Type)
 
         underlying = declaration.underlying_type
@@ -542,7 +555,8 @@ module Expressir
       end
 
       def select_arm_issues(schema, population, value, arms, typing, depth,
-                            seen)
+                            seen, index: nil)
+        index ||= SchemaIndex.new(schema)
         if reference?(value)
           target = population.instances[value]
           return [] unless target
@@ -573,7 +587,7 @@ module Expressir
         literal_ok = arms.any? do |(kind, node)|
           kind == :type && slot_type_issues(
             schema, population, node.underlying_type, value, typing,
-            depth + 1, seen
+            depth + 1, seen, index: index
           ).empty?
         end
         return [] if literal_ok

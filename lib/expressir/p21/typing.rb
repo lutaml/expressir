@@ -10,9 +10,14 @@ module Expressir
     class Typing
       Result = Struct.new(:entities, :issues, keyword_init: true)
 
-      def initialize(schema, short_names: nil)
+      # The schema lookup index shared with the validation pass (or one
+      # built here when Typing is used standalone).
+      attr_reader :index
+
+      def initialize(schema, short_names: nil, index: nil)
         @schema = schema
         @short_names = short_names&.transform_keys(&:downcase)
+        @index = index || SchemaIndex.new(schema, short_names: @short_names)
         @results = {}.compare_by_identity
       end
 
@@ -37,7 +42,7 @@ module Expressir
         issues = []
         seen_leaves = {}
         parts.each do |part|
-          entity = Validator.find_entity(@schema, part.keyword, @short_names)
+          entity = @index.resolve_entity(part.keyword)
           if entity.nil?
             issues << "keyword '#{part.keyword}' is not declared in " \
                       "schema '#{@schema.id}'"
@@ -51,7 +56,7 @@ module Expressir
           end
           seen_leaves[key] = true
           leaves << entity
-          entities.push(entity, *entity.supertype_closure)
+          entities.push(entity, *@index.supertype_closure(entity))
         end
         issues.concat(oneof_issues(leaves))
         entities.uniq! { |entity| entity.id&.safe_downcase }
@@ -82,7 +87,7 @@ module Expressir
         key = entity.id&.safe_downcase
         @oneof_groups[key] ||= begin
           groups = []
-          [entity, *entity.supertype_closure].each do |supertype|
+          ([entity] + @index.supertype_closure(entity)).each do |supertype|
             expression = supertype.supertype_expression
             groups << oneof_members(expression) if oneof?(expression)
             subtype_constraint_groups(supertype, groups)
@@ -92,9 +97,7 @@ module Expressir
       end
 
       def subtype_constraint_groups(supertype, groups)
-        Array(@schema.subtype_constraints).each do |constraint|
-          next unless constraint.applies_to&.id&.safe_downcase == supertype.id&.safe_downcase
-
+        @index.subtype_constraints_for(supertype).each do |constraint|
           expression = constraint.supertype_expression
           groups << oneof_members(expression) if oneof?(expression)
         end

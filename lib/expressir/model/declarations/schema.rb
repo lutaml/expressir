@@ -37,7 +37,6 @@ module Expressir
         # formatter follows it instead of the grouped-by-kind layout.
         attribute :declaration_order, :string, collection: true, initialize_empty: true
         attribute :header, :string
-        attribute :_class, :string, default: -> { self.class.name }
         attribute :selected, :boolean, default: false
         attribute :file_basename, :string
 

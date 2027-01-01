@@ -314,7 +314,8 @@ module Expressir
           when "->"
             issues.concat(forward_issues(step, pos, ctx, last_qualified, by_name))
             ctx = step.name&.safe_downcase
-            last_qualified = nil
+            ctx = nil if ctx && EXPRESS_BUILTINS.include?(ctx.upcase)
+            last_qualified = step.attribute ? step : nil
           when "<-"
             issues.concat(inverse_issues(step, pos, ctx, by_name))
             ctx = step.name&.safe_downcase
@@ -322,6 +323,13 @@ module Expressir
           when "*>", "<*"
             issues.concat(select_extension_issues(step, pos, ctx, by_name))
             ctx = step.name&.safe_downcase
+          when "="
+            issues.concat(type_assign_issues(step, pos, ctx, by_name))
+            if step.name
+              seen[step.name.safe_downcase] = true
+              last_qualified = step.attribute ? step : nil
+              ctx = step.name.safe_downcase
+            end
           when "||"
             issues.concat(supertype_marker_issues(step, pos, ctx, by_name))
             if step.name
@@ -497,6 +505,8 @@ module Expressir
                end
           return nil unless id
 
+          return id.safe_downcase.to_sym if EXPRESS_BUILTINS.include?(id.upcase)
+
           decl = by_name[id.safe_downcase]&.last
           return nil unless decl.is_a?(Model::Declarations::Type)
 
@@ -640,7 +650,13 @@ module Expressir
       end
 
       def references_entity?(type, target, by_name, seen)
-        return false if type.nil? || seen[type]
+        return false if type.nil? || target.nil?
+
+        target = target.to_s.safe_downcase
+        if EXPRESS_BUILTINS.include?(target.upcase)
+          return resolve_type_name(type, by_name).to_s == target
+        end
+        return false if seen[type]
 
         seen[type] = true
         if type.is_a?(Model::References::SimpleReference)
@@ -653,30 +669,164 @@ module Expressir
           decl = by_name[key]&.last
           return select_reaches?(decl, target, by_name, seen) if decl.is_a?(Model::Declarations::Type)
 
-          return entity_reaches?(decl, target, by_name, seen)
+          return true if entity_reaches?(decl, target, by_name, seen)
+
+          # An attribute declared as an entity type can reference any
+          # subtype of that entity as well.
+          target_decl = by_name[target]&.last
+          return target_decl.is_a?(Model::Declarations::Entity) &&
+              entity_reaches?(target_decl, key, by_name, seen)
         end
         if type.respond_to?(:base_type) && type.base_type
           return references_entity?(type.base_type, target, by_name, seen)
         end
+
         if type.is_a?(Model::DataTypes::Select)
+          target_decl = by_name[target]&.last
           return type.items.to_a.any? do |item|
             id = item.respond_to?(:id) ? item.id&.safe_downcase : nil
             next false if id.nil?
             next true if id == target
 
             decl = by_name[id]&.last
-            decl ? entity_reaches?(decl, target, by_name, seen) : false
+            next true if decl.is_a?(Model::Declarations::Type) &&
+              select_reaches?(decl, target, by_name, seen)
+            next true if decl && entity_reaches?(decl, target, by_name, seen)
+
+            # A target that is a subtype of an option is also covered
+            # by a SELECT containing that option.
+            target_decl.is_a?(Model::Declarations::Entity) &&
+                entity_reaches?(target_decl, id, by_name, seen)
           end
         end
 
         false
       end
 
+      # The SELECT a type alias declares, or nil when the declaration
+      # is not a SELECT type.
+      def select_underlying(decl)
+        return nil unless decl.is_a?(Model::Declarations::Type)
+
+        underlying = decl.underlying_type
+        underlying.is_a?(Model::DataTypes::Select) ? underlying : nil
+      end
+
+      # The lowercased name of the SELECT a SELECT declaration is
+      # `BASED_ON`, or nil. Native-parsed references carry no
+      # base_path, so fall back to the simple id there.
+      def select_based_on_id(underlying)
+        return nil unless underlying.is_a?(Model::DataTypes::Select)
+
+        based = underlying.based_on
+        return nil unless based
+
+        raw = if based.respond_to?(:base_path) && based.base_path
+                based.base_path
+              elsif based.respond_to?(:id)
+                based.id
+              end
+        raw && raw.to_s.split(".").last&.safe_downcase
+      end
+
+      # Direct select extenders in the repository index, keyed by the
+      # lowercased base select name. Cached per by_name hash (one hash
+      # per validation pass) so option checks stay linear in the
+      # number of SELECT declarations instead of rescanning the index.
+      SELECT_EXTENDER_INDEX = ObjectSpace::WeakMap.new
+      private_constant :SELECT_EXTENDER_INDEX
+
+      def select_extenders_index(by_name)
+        SELECT_EXTENDER_INDEX[by_name] ||= begin
+          index = {}
+          by_name.each_value do |pair|
+            decl = pair.last
+            base_id = decl.is_a?(Model::Declarations::Type) &&
+              select_based_on_id(decl.underlying_type)
+            (index[base_id] ||= []) << decl if base_id
+          end
+          index
+        end
+      end
+
       def select_reaches?(type_decl, target, by_name, seen)
         return false unless type_decl.is_a?(Model::Declarations::Type)
+        return false if seen[type_decl]
 
-        underlying = type_decl.underlying_type
-        references_entity?(underlying, target, by_name, seen)
+        seen[type_decl] = true
+        underlying = select_underlying(type_decl)
+        return false unless underlying
+
+        return true if references_entity?(underlying, target, by_name, seen)
+
+        base_id = select_based_on_id(underlying)
+        if base_id
+          base_decl = by_name[base_id]&.last
+          return true if base_decl && select_reaches?(base_decl, target, by_name, seen)
+        end
+
+        key = type_decl.id&.safe_downcase
+        return false unless key
+
+        Array(select_extenders_index(by_name)[key]).any? do |ext|
+          select_reaches?(ext, target, by_name, seen)
+        end
+      end
+
+      # `select = member` type assignment (ELF 5006 §5): the named
+      # type must be an option of the SELECT in the running context,
+      # either directly, through its `BASED_ON` chain, through an
+      # extending SELECT, or as a subtype of an option.
+      def type_assign_issues(step, pos, ctx, by_name)
+        issues = []
+        check_exists(issues, pos, step.name, by_name)
+        return issues if step.name.nil? || ctx.nil? || ctx == step.name.safe_downcase
+
+        context_decl = by_name[ctx]&.last
+        return issues unless select_underlying(context_decl)
+
+        target = step.name.safe_downcase
+        return issues if select_accepts_member?(context_decl, target, by_name,
+                                                {}.compare_by_identity)
+
+        issues << Issue.new(step: pos,
+                            message: "'#{step.name}' is not an option of SELECT '#{ctx}'")
+        issues
+      end
+
+      def select_accepts_member?(type_decl, target, by_name, seen)
+        return false unless type_decl.is_a?(Model::Declarations::Type)
+        return false if seen[type_decl]
+
+        seen[type_decl] = true
+        underlying = select_underlying(type_decl)
+        return false unless underlying
+
+        target_decl = by_name[target]&.last
+        items = Array(underlying.items)
+        matched = items.any? do |item|
+          id = item.respond_to?(:id) ? item.id&.safe_downcase : nil
+          next false if id.nil?
+          next true if id == target
+
+          target_decl.is_a?(Model::Declarations::Entity) &&
+            entity_reaches?(target_decl, id, by_name, seen)
+        end
+        return true if matched
+
+        base_id = select_based_on_id(underlying)
+        if base_id
+          base_decl = by_name[base_id]&.last
+          return true if base_decl &&
+            select_accepts_member?(base_decl, target, by_name, seen)
+        end
+
+        key = type_decl.id&.safe_downcase
+        return false unless key
+
+        Array(select_extenders_index(by_name)[key]).any? do |ext|
+          select_accepts_member?(ext, target, by_name, seen)
+        end
       end
 
       # target is a subtype of the referenced entity decl (or equal).
@@ -699,10 +849,19 @@ module Expressir
         return issues unless base.is_a?(Model::Declarations::Type) &&
           ext.is_a?(Model::Declarations::Type)
 
-        return issues if select_extends?(ext, base, by_name, {}.compare_by_identity)
+        if step.operator == "<*"
+          # select_b <* select_a: the left-hand select (the running
+          # context) extends the right-hand one (the step name).
+          return issues if select_extends?(base, ext, by_name, {}.compare_by_identity)
 
-        issues << Issue.new(step: pos,
-                            message: "SELECT '#{step.name}' does not extend '#{ctx}'")
+          issues << Issue.new(step: pos,
+                              message: "SELECT '#{ctx}' does not extend '#{step.name}'")
+        else
+          return issues if select_extends?(ext, base, by_name, {}.compare_by_identity)
+
+          issues << Issue.new(step: pos,
+                              message: "SELECT '#{step.name}' does not extend '#{ctx}'")
+        end
         issues
       end
 
@@ -712,15 +871,12 @@ module Expressir
         return false if seen[ext]
 
         seen[ext] = true
-        underlying = ext.underlying_type
-        return false unless underlying.is_a?(Model::DataTypes::Select)
+        based_id = select_based_on_id(ext.underlying_type)
+        return false unless based_id
 
-        based = underlying.based_on
-        raw = based && (based.respond_to?(:base_path) ? based.base_path : based.id)
-        based_id = raw && raw.to_s.split(".").last
-        return true if based_id&.safe_downcase == base.id&.safe_downcase
+        return true if based_id == base.id&.safe_downcase
 
-        based_decl = based_id && by_name[based_id.safe_downcase]&.last
+        based_decl = by_name[based_id]&.last
         based_decl ? select_extends?(based_decl, base, by_name, seen) : false
       end
 
@@ -773,6 +929,16 @@ module Expressir
         if ctx_decl.is_a?(Model::Declarations::Entity) &&
             supertype_ids(ctx_decl, by_name).any? { |id| down.(id) == decl.id&.safe_downcase }
           return []
+        end
+
+        # An attribute-qualified node (`entity.attribute`) may reference
+        # the context entity through the attribute's type.
+        if step.attribute
+          attribute = find_attribute(decl, step.attribute, by_name)
+          type = attribute.respond_to?(:type) ? attribute.type : nil
+          if type && references_entity?(type, ctx, by_name, {}.compare_by_identity)
+            return []
+          end
         end
 
         [Issue.new(step: pos,

@@ -12,14 +12,21 @@ RSpec.describe Expressir::Mapping::RefPath do
       TYPE label = STRING; END_TYPE;
       TYPE colour = ENUMERATION OF (red, green); END_TYPE;
       TYPE shape_select = SELECT (widget, gadget); END_TYPE;
+      TYPE shape_extension = SELECT BASED_ON shape_select WITH (holder); END_TYPE;
+      TYPE deep_extension = SELECT BASED_ON shape_extension WITH (ghost); END_TYPE;
       ENTITY base ABSTRACT SUPERTYPE; name : label; END_ENTITY;
       ENTITY widget SUBTYPE OF (base);
         count : INTEGER;
+        mode : BOOLEAN;
         tags : LIST [0:?] OF label;
         shade : colour;
         pick : shape_select;
       DERIVE
         derived_count : INTEGER := count;
+      END_ENTITY;
+      ENTITY special_widget SUBTYPE OF (widget); END_ENTITY;
+      ENTITY box;
+        item : widget;
       END_ENTITY;
       ENTITY widget_rel;
         relating : widget;
@@ -86,6 +93,91 @@ RSpec.describe Expressir::Mapping::RefPath do
   it "accepts a SELECT-typed attribute navigating to an option" do
     expect(issues_for("widget\nwidget.pick -> gadget").map(&:message))
       .to be_empty
+  end
+
+  it "accepts an entity-typed attribute navigating to a subtype" do
+    expect(issues_for("widget\nbox.item -> special_widget").map(&:message))
+      .to be_empty
+  end
+
+  it "accepts an attribute-qualified node whose attribute type fits the context" do
+    expect(issues_for("widget\nbox.item").map(&:message)).to be_empty
+  end
+
+  it "accepts a chained navigation through an intermediate attribute" do
+    expect(issues_for(<<~PATH).map(&:message)).to be_empty
+      widget
+      widget_rel.relating -> widget.pick -> gadget
+    PATH
+  end
+
+  it "accepts a BOOLEAN-typed attribute navigating to the built-in type" do
+    expect(issues_for("widget\nwidget.mode -> BOOLEAN").map(&:message)).to be_empty
+  end
+
+  describe "§5 select membership (select = option)" do
+    it "accepts a direct option of the SELECT" do
+      expect(issues_for(<<~PATH).map(&:message)).to be_empty
+        widget
+        widget.pick -> shape_select = gadget
+      PATH
+    end
+
+    it "accepts an option inherited through BASED ON" do
+      expect(issues_for(<<~PATH).map(&:message)).to be_empty
+        widget
+        widget.pick -> gadget
+        deep_extension = holder
+      PATH
+    end
+
+    it "accepts an option added by an extending SELECT" do
+      expect(issues_for(<<~PATH).map(&:message)).to be_empty
+        widget
+        widget.pick -> gadget
+        shape_select = holder
+      PATH
+    end
+
+    it "accepts an option added by a transitive extending SELECT" do
+      expect(issues_for(<<~PATH).map(&:message)).to be_empty
+        widget
+        widget.pick -> gadget
+        shape_select = ghost
+      PATH
+    end
+
+    it "flags a type that is not an option of the SELECT" do
+      messages = issues_for(<<~PATH).map(&:message)
+        widget
+        widget.pick -> gadget
+        shape_select = box
+      PATH
+      expect(messages).to include(
+        a_string_including("'box' is not an option of SELECT 'shape_select'"),
+      )
+    end
+  end
+
+  describe "§5 select extension operator direction" do
+    it "accepts an extending select on the left of <*" do
+      expect(issues_for(<<~PATH).map(&:message)).to be_empty
+        widget
+        widget.pick -> shape_select
+        shape_extension <* shape_select
+      PATH
+    end
+
+    it "flags a base select on the left of <* when the right is the extension" do
+      messages = issues_for(<<~PATH).map(&:message)
+        widget
+        widget.pick -> shape_select
+        shape_select <* shape_extension
+      PATH
+      expect(messages).to include(
+        a_string_including("SELECT 'shape_select' does not extend"),
+      )
+    end
   end
 
   it "flags inverse navigation over a missing attribute (#8)" do

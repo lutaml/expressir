@@ -249,9 +249,16 @@ module Expressir
           "gate" => "Typed mapping.yaml reader, ELF 5006 reference-path " \
                     "parser/validator and ARM-to-MIM instance verification",
           "residuals" => [
-            "Corpus differential carries one known drift module " \
-            "(annotated_3d_model_equivalence_inspection_result: mapping " \
-            "references a type no shipped schema declares)",
+            "Classified upstream divergence: " \
+            "annotated_3d_model_equivalence_inspection_result maps " \
+            "Equivalence_notable_instance.comparing_elements and " \
+            ".compared_elements to MAPPING_OF(External_representation_item); " \
+            "the type is declared by External_representation_item_arm " \
+            "(ISO/TS 10303-1779) and enters the extensible select family only " \
+            "through the extender module annotated_3d_model_equivalence_shape " \
+            "(ISO/TS 10303-1840), outside the base module's own interface " \
+            "closure; the mapping validates cleanly once the extender closure " \
+            "is included (ref_path_module_regression_spec.rb)",
           ],
           "evidence" => [
             "lib/expressir/mapping.rb",
@@ -259,6 +266,8 @@ module Expressir
             "lib/expressir/mapping/instance_verification.rb",
             "spec/expressir/mapping_spec.rb",
             "spec/expressir/mapping/ref_path_spec.rb",
+            "spec/expressir/mapping/ref_path_corpus_differential_spec.rb",
+            "spec/expressir/mapping/ref_path_module_regression_spec.rb",
             "spec/expressir/mapping/instance_verification_spec.rb",
             "README.adoc",
           ],

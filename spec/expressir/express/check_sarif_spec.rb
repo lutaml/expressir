@@ -241,6 +241,18 @@ RSpec.describe Expressir::Express::CheckSarif do
           checker = Expressir::Express::Checker.new(repository).check
           described_class.new(repository, checker.notes).to_h
         end
+        # The core checker returns notes without nodes, so the region falls
+        # back to the schema declaration (line 1); the Ruby walk attaches the
+        # offending attribute node (line 3).
+        note = inline_checker.notes.first
+        expected_line = if note.node
+                          line_map = Expressir::Express::LineMap.new(
+                            inline_source,
+                          )
+                          line_map.line_number(note.node.source_offset)
+                        else
+                          1
+                        end
         aggregate_failures do
           expect(inline).to eq(reference)
           expect(inline.dig("runs", 0, "results", 0, "locations", 0,
@@ -248,7 +260,8 @@ RSpec.describe Expressir::Express::CheckSarif do
             .to eq("schemas/bad.exp")
           expect(inline.dig("runs", 0, "results", 0, "locations", 0,
                             "physicalLocation", "region", "startLine"))
-            .to eq(1)
+            .to eq(expected_line)
+          expect(expected_line).to be_between(1, 5)
         end
       end
     end

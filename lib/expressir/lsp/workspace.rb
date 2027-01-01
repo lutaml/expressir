@@ -11,6 +11,10 @@ module Expressir
     class Workspace
       SEVERITIES = { error: 1, warning: 2, info: 3, hint: 4 }.freeze
       COMMENT_KINDS = %i[line_comment block_comment].freeze
+      # The engine's LSP inventory builds its document wire under this
+      # fixed model path, so declaration paths it reports and accepts
+      # are rooted here (see Core.lsp_inventory / Core.lsp_rename_edits).
+      NATIVE_INVENTORY_PATH = "document.exp"
 
       attr_reader :documents, :settings
 
@@ -464,15 +468,10 @@ module Expressir
         token = document.token_at(position)
         return nil unless token
 
-        declaration = document.declaration_nodes.find do |node|
-          document.name_offset(node) == token.start_byte &&
-            node.id.to_s.casecmp?(token.text)
-        end
+        declaration = document.declaration_at(token.start_byte, token.text)
         return { doc: document, node: declaration, token: token } if declaration
 
-        reference = document.reference_nodes.find do |node|
-          node.source_offset == token.start_byte
-        end
+        reference = document.reference_at(token.start_byte)
         return nil unless reference
 
         resolved = resolve_reference(document, reference)
@@ -673,9 +672,32 @@ module Expressir
       end
 
       def rename_edits(declaring_document, declaration, new_name)
-        return native_rename_edits(declaring_document, declaration, new_name) if
-          native_rename_available?
+        path = native_rename_available? &&
+          native_rename_path(declaring_document, declaration)
+        edits = if path
+                  native_rename_edits(declaring_document, declaration,
+                                      new_name, path)
+                else
+                  ruby_rename_edits(declaring_document, declaration, new_name)
+                end
+        sort_edits(edits)
+      end
 
+      # Edits are an unordered set in LSP; source position order keeps the
+      # native engine's row order and the Ruby walk's edit order identical
+      # on both lanes (the native rows come sorted by selection byte, the
+      # Ruby lane lists the declaration before its references).
+      def sort_edits(edits)
+        edits.each_value do |list|
+          list.sort_by! do |edit|
+            start = edit["range"]["start"]
+            [start["line"], start["character"]]
+          end
+        end
+        edits
+      end
+
+      def ruby_rename_edits(declaring_document, declaration, new_name)
         edits = {}
         add_edit(edits, declaring_document, declaration, new_name)
 
@@ -692,17 +714,14 @@ module Expressir
       # match set (the declaration plus its id-matching references)
       # from the engine; the cross-document interface walk stays
       # ruby-side — the single-document engine cannot see it.
-      def native_rename_edits(declaring_document, declaration, new_name)
+      def native_rename_edits(declaring_document, declaration, new_name, path)
         edits = {}
         list = (edits[declaring_document.uri] ||= [])
-        path = declaration.respond_to?(:path) ? declaration.path : nil
-        if path
-          Expressir::Express::Core.lsp_rename_edits(
-            declaring_document.text, path
-          ).each do |row|
-            range = declaring_document.range(row["sel_start"], row["sel_len"])
-            list << { "range" => range, "newText" => new_name }
-          end
+        Expressir::Express::Core.lsp_rename_edits(
+          declaring_document.text, path
+        ).each do |row|
+          range = declaring_document.range(row["sel_start"], row["sel_len"])
+          list << { "range" => range, "newText" => new_name }
         end
         @documents.each_value do |document|
           next if document.equal?(declaring_document)
@@ -715,11 +734,29 @@ module Expressir
         edits
       end
 
+      # The native inventory roots every document at NATIVE_INVENTORY_PATH,
+      # while the Ruby model roots a declaration path at the model file's
+      # own path (or a bare leading dot when the fallback parse leaves
+      # ExpFile#path nil). Translate the path into the engine's root; the
+      # file's path is checked as well because a relocated document keeps
+      # its parsed tree (and declaration paths) from the old location.
+      def native_rename_path(declaring_document, declaration)
+        path = declaration.path
+        return nil unless path
+        return path if path.start_with?("#{NATIVE_INVENTORY_PATH}.")
+
+        roots = [declaring_document.path.to_s,
+                 declaring_document.file&.path.to_s].reject(&:empty?).uniq
+        suffix = roots.filter_map do |root|
+          path.delete_prefix("#{root}.") if path.start_with?("#{root}.")
+        end.first
+        suffix = path.delete_prefix(".") if suffix.nil? && path.start_with?(".")
+        suffix ||= path
+        "#{NATIVE_INVENTORY_PATH}.#{suffix}"
+      end
+
       def native_rename_available?
-        Expressir::Core::NATIVE_AVAILABLE &&
-          ::Expressir::Core.respond_to?(:lsp_rename_edits)
-      rescue NameError
-        false
+        Express::Core.bind?(:lsp_rename_edits)
       end
 
       def rename_references(document, schema, declaration, new_name, edits)
@@ -786,9 +823,24 @@ module Expressir
         raise "rename removed unrelated declarations in #{uri}" if unexpected.any?
 
         formatted = Express::Formatter.format(probe_schema)
-        formatted_probe = Document.new(uri: uri, text: formatted,
-                                       path: document.path)
-        raise "renamed schema does not format in #{uri}" if formatted_probe.parse_error
+        unless formatted_schema_parses?(formatted, document)
+          raise "renamed schema does not format in #{uri}"
+        end
+      end
+
+      # The Formatter output gate: a syntax-only native parse when the
+      # symbols engine is bound (no model build, no symbol-row JSON
+      # decode); otherwise a Ruby-lane document parse.
+      def formatted_schema_parses?(text, document)
+        if Express::Core.bind?(:lsp_symbols)
+          Express::Core.lsp_parse_source!(text)
+          true
+        else
+          Document.new(uri: document.uri, text: text,
+                       path: document.path).parse_error.nil?
+        end
+      rescue StandardError
+        false
       end
 
       def apply_edits(text, edits)

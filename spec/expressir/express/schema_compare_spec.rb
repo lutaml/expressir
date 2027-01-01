@@ -89,6 +89,37 @@ RSpec.describe Expressir::Express::SchemaCompare do
     expect(changed.node.type).to be_a(Expressir::Model::DataTypes::Integer)
   end
 
+  describe ".signature" do
+    it "matches the stripped to_hash of every declaration and attribute" do
+      schema = parse(<<~EXPRESS)
+        SCHEMA sig;
+          TYPE status = ENUMERATION OF (GOOD, BAD); END_TYPE;
+          CONSTANT limit : INTEGER := 3; END_CONSTANT;
+          ENTITY thing;
+            a : STRING;
+            b : OPTIONAL INTEGER;
+            DERIVE
+              d : INTEGER := b;
+            WHERE
+              wr1 : SIZEOF(a) > 0;
+          END_ENTITY;
+          ENTITY sub SUBTYPE OF (thing); END_ENTITY;
+          FUNCTION f(x : INTEGER) : INTEGER; RETURN (x); END_FUNCTION;
+          RULE r FOR (thing); WHERE wr1 : TRUE; END_RULE;
+        END_SCHEMA;
+      EXPRESS
+      nodes = Array(schema.types) + Array(schema.constants) +
+        Array(schema.functions) + Array(schema.rules) +
+        Array(schema.entities) +
+        Array(schema.entities).flat_map { |entity| Array(entity.attributes) } +
+        Array(schema.entities).flat_map { |entity| Array(entity.where_rules) }
+      nodes.each do |node|
+        expect(described_class.signature(node))
+          .to eq(described_class.strip(node.to_hash))
+      end
+    end
+  end
+
   describe Expressir::Express::SchemaPatch do
     let(:base) do
       parse(<<~EXPRESS)

@@ -139,11 +139,12 @@ module Expressir
           end
           text = text.force_encoding(source.encoding)
           # The native symbols engine parses the edited source and raises
-          # on a syntax error without building the model; the Ruby builder
-          # lane stays the fallback when the extension lacks the bind.
+          # on a syntax error without building the model or decoding the
+          # symbol rows; the Ruby builder lane stays the fallback when
+          # the extension lacks the bind.
           core = Expressir::Express::Core
           if core.bind?(:lsp_symbols)
-            core.lsp_symbols(text)
+            core.lsp_parse_source!(text)
           else
             Expressir::Express::Parser.from_exp(text)
           end

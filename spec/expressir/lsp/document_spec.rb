@@ -75,6 +75,62 @@ RSpec.describe Expressir::Lsp::Document do
     end
   end
 
+  describe "native symbol delegation" do
+    it "selects the native lane exactly when the symbols bind is available" do
+      core = Expressir::Express::Core
+      expect(document.native_symbols_available?)
+        .to eq(core.bind?(:lsp_symbols))
+    end
+
+    it "returns the native rows when the symbols bind is available" do
+      assert_native = document.native_symbols_available?
+      skip "native symbols engine unavailable" unless assert_native
+
+      expect(document.symbols).to eq(document.native_symbols)
+    end
+  end
+
+  describe "declaration and reference offset lookups" do
+    it "resolves declarations and references by captured byte offset" do
+      declaration = document.declaration_nodes.find do |node|
+        node.id == "point"
+      end
+      offset = source.b.index("point")
+      expect(document.declaration_at(offset, "point")).to be(declaration)
+      expect(document.declaration_at(offset, "spot")).to be_nil
+
+      ref_source = <<~EXPRESS
+        SCHEMA demo;
+        ENTITY point;
+          x : REAL;
+        END_ENTITY;
+        ENTITY line;
+          a : point;
+        END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+      ref_document = described_class.new(uri: "file:///ref.exp",
+                                         text: ref_source)
+      reference = ref_document.reference_nodes.find do |node|
+        node.id == "point" && node.source_offset
+      end
+      expect(ref_document.reference_at(reference.source_offset))
+        .to be(reference)
+      expect(ref_document.reference_at(reference.source_offset + 1)).to be_nil
+    end
+
+    it "rebuilds the lookup maps after an edit" do
+      offset = source.b.index("point")
+      expect(document.declaration_at(offset, "point")).not_to be_nil
+
+      edited = source.sub("ENTITY point;", "ENTITY spot;")
+      document.update(edited)
+      expect(document.declaration_at(offset, "point")).to be_nil
+      spot = edited.b.index("spot")
+      expect(document.declaration_at(spot, "spot")).not_to be_nil
+    end
+  end
+
   describe "parse failures" do
     it "records the error and keeps the last good tree" do
       document.update("SCHEMA demo;\nENTITY point\nEND_SCHEMA;\n")

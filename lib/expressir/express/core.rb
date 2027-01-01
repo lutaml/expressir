@@ -265,6 +265,19 @@ module Expressir
         JSON.parse(::Expressir::Core.lsp_symbols(source))
       end
 
+      # Syntax gate through the native symbols engine: parses `source`
+      # and returns the raw symbol-rows JSON without the Ruby decode
+      # (callers that only need the parse discard it). Raises on a
+      # parse error, NotImplementedError when the extension lacks the
+      # symbols bind.
+      def self.lsp_parse_source!(source)
+        unless bind?(:lsp_symbols)
+          raise NotImplementedError, "the native symbols engine is unavailable"
+        end
+
+        ::Expressir::Core.lsp_symbols(source)
+      end
+
       # The LSP navigation inventory (#646 PR-2): declarations and
       # references over a resolved document — the rows the Workspace
       # consumes for definition/references/rename support.

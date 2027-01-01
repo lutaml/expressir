@@ -149,22 +149,42 @@ module Expressir
       end
 
       def native_symbols_available?
-        Expressir::Core::NATIVE_AVAILABLE &&
-          ::Expressir::Core.respond_to?(:lsp_symbols)
-      rescue NameError
-        false
+        Express::Core.bind?(:lsp_symbols)
       end
 
       def reference_nodes
-        @file ? nodes_of_type(Model::References::SimpleReference) : []
+        return [] unless @file
+
+        @reference_nodes ||= nodes_of_type(Model::References::SimpleReference)
       end
 
       def declaration_nodes
         return [] unless @file
 
-        nodes_of_type(Model::ModelElement).select do |node|
+        @declaration_nodes ||= nodes_of_type(Model::ModelElement).select do |node|
           SYMBOL_KINDS.key?(node.class) && node.respond_to?(:id) && node.id
         end
+      end
+
+      # Declaration nodes keyed by the byte offset of their identifier
+      # (the same offset #name_offset resolves: attributes select at
+      # their capture start, every other declaration at its id token),
+      # in declaration visit order. Built once per document version so
+      # target resolution reads a hash instead of re-running the window
+      # match over every declaration on each request.
+      def declarations_at(offset)
+        declaration_offset_index[offset] || []
+      end
+
+      def declaration_at(offset, name)
+        declarations_at(offset).find do |node|
+          node.id.to_s.casecmp?(name)
+        end
+      end
+
+      # The first reference node whose capture starts at `offset`.
+      def reference_at(offset)
+        reference_offset_index[offset]
       end
 
       # Every model node in the parsed tree, in visit order.
@@ -287,6 +307,10 @@ module Expressir
       def parse!(incremental: false)
         @position_index = nil
         @symbols = nil
+        @declaration_nodes = nil
+        @reference_nodes = nil
+        @declaration_offset_index = nil
+        @reference_offset_index = nil
         if Express::Core.bind?(:parse_to_model_attached)
           parse_native!(incremental: incremental)
         else
@@ -443,6 +467,19 @@ module Expressir
               new_text.byteslice(new_text.bytesize - suffix, suffix)
                 .valid_encoding?)
         suffix
+      end
+
+      def declaration_offset_index
+        @declaration_offset_index ||= declaration_nodes.each_with_object({}) do |node, index|
+          (index[name_offset(node)] ||= []) << node
+        end
+      end
+
+      def reference_offset_index
+        @reference_offset_index ||= reference_nodes.each_with_object({}) do |node, index|
+          offset = node.source_offset
+          index[offset] = node if offset && !index.key?(offset)
+        end
       end
 
       def nodes_of_type(type)

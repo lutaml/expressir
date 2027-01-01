@@ -22,6 +22,7 @@ module Expressir
       SIGNATURE_IGNORE = %w[source include_source remarks remark_items
                             ref base_path file
                             declaration_order].freeze
+      SIGNATURE_MAPPINGS_SLOT = :__expressir_schema_compare_mappings__
 
       COLLECTIONS = %i[constants types entities subtype_constraints
                        functions rules procedures].freeze
@@ -92,8 +93,61 @@ module Expressir
           .transform_keys { |key| "#{schema.id.downcase}.#{key}" }
       end
 
+      # The structural shape of a model node, equal to
+      # `strip(node.to_hash)`. Built directly from the node's declared
+      # key-value mappings instead of to_hash: compare() reads the
+      # structural fields of every declaration, and to_hash builds a
+      # full wire hash for each node subtree on every pass.
       def signature(node)
-        strip(node.to_hash)
+        structural_signature(node)
+      end
+
+      def structural_signature(value)
+        case value
+        when Model::ModelElement
+          mapping_signature(value)
+        when Array, Lutaml::Model::Collection
+          value.map { |item| structural_signature(item) }
+        when Hash
+          strip(value.transform_values do |item|
+            structural_signature(item)
+          end)
+        else
+          if value.is_a?(Lutaml::Model::Serializable)
+            strip(value.to_hash)
+          else
+            value
+          end
+        end
+      end
+
+      def mapping_signature(node)
+        serialized_attributes(node.class).each_with_object({}) do |(key, attribute), out|
+          inner = node.public_send(attribute)
+          next if inner.nil? || empty_collection?(inner)
+
+          out[key] = structural_signature(inner)
+        end
+      end
+
+      # The key/attribute pairs the class's key-value mapping emits,
+      # minus the ignored presentation metadata. Cached per Ractor
+      # (Context.local) — the mapping tables are class-level data.
+      def serialized_attributes(klass)
+        cache = Expressir::Context.local(SIGNATURE_MAPPINGS_SLOT) { {} }
+        cache[klass] ||= klass.mappings_for(:hash).mappings.filter_map do |rule|
+          next unless rule.serialize?
+
+          key = rule.name.to_s
+          next if SIGNATURE_IGNORE.include?(key)
+
+          [key, rule.to].freeze
+        end.freeze
+      end
+
+      def empty_collection?(value)
+        (value.is_a?(Array) || value.is_a?(Lutaml::Model::Collection)) &&
+          value.empty?
       end
 
       def strip(value)

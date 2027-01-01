@@ -98,10 +98,8 @@ module Expressir
             uri: "file://#{Expressir::Mcp::RenameEdits::INVENTORY_PATH}",
             text: source,
             path: Expressir::Mcp::RenameEdits::INVENTORY_PATH,
+            parse: false,
           )
-          if document.parse_error
-            raise ToolError, "parse error: #{document.parse_error.message}"
-          end
 
           edits = rows.map do |row|
             {
@@ -139,7 +137,16 @@ module Expressir
             text = text.byteslice(0, start) + edit["newText"].b +
               text.byteslice(start + length, text.bytesize - start - length).to_s
           end
-          Expressir::Express::Parser.from_exp(text.force_encoding(source.encoding))
+          text = text.force_encoding(source.encoding)
+          # The native symbols engine parses the edited source and raises
+          # on a syntax error without building the model; the Ruby builder
+          # lane stays the fallback when the extension lacks the bind.
+          core = Expressir::Express::Core
+          if core.bind?(:lsp_symbols)
+            core.lsp_symbols(text)
+          else
+            Expressir::Express::Parser.from_exp(text)
+          end
         rescue StandardError => e
           raise ToolError, "rename produced invalid EXPRESS: #{e.message}"
         end

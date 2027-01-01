@@ -40,14 +40,18 @@ module Expressir
 
       attr_reader :uri, :path, :text, :file, :parse_error
 
-      def initialize(uri:, text:, path: nil)
+      # `parse: false` builds a text-only document for position/range math
+      # (byte_offset, position, range) without parsing the model.
+      def initialize(uri:, text:, path: nil, parse: true)
         @uri = uri
         @path = path || uri_path(uri)
         @text = text.to_s
         @parse_error = nil
         @session = nil
         @session_text = nil
-        parse!
+        @position_index = nil
+        @symbols = nil
+        parse! if parse
       end
 
       def update(text)
@@ -103,8 +107,15 @@ module Expressir
       def symbols
         return [] unless @file
 
-        return native_symbols if native_symbols_available?
+        # Symbols are a pure function of the last good parse: build them
+        # once per document version (the index walk and the range math
+        # allocate per row, and workspace/symbol re-reads every open
+        # document per request).
+        @symbols ||= native_symbols_available? ? native_symbols : model_symbols
+      end
 
+      # The model-walk symbol lane over the position index.
+      def model_symbols
         position_index.nodes.filter_map do |entry|
           node = entry[:node]
           kind = SYMBOL_KINDS[node.class]
@@ -275,6 +286,7 @@ module Expressir
 
       def parse!(incremental: false)
         @position_index = nil
+        @symbols = nil
         if Express::Core.bind?(:parse_to_model_attached)
           parse_native!(incremental: incremental)
         else

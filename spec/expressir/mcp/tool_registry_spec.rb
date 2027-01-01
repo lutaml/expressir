@@ -1041,5 +1041,13 @@ RSpec.describe Expressir::Mcp::ToolRegistry do
           .to include("new_name")
       end
     end
+
+    it "rejects a rename that produces invalid EXPRESS" do
+      expect(tool_error("lsp_rename_edits",
+                        { "source" => MCP_LSP_SCHEMA,
+                          "symbol_path" => "document.exp.lsp_demo.base",
+                          "new_name" => "1bad" }))
+        .to include("invalid EXPRESS")
+    end
   end
 end

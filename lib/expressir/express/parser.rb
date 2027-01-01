@@ -644,6 +644,22 @@ include_source: nil, root_path: nil, use_native: nil, &block)
                 "streaming parse requires the parsanol native extension"
         end
 
+        # The native direct-model lane (issue #1060): the Rust core parses
+        # and hydrates the model straight into Ruby objects, and the Ruby
+        # RemarkAttacher runs over it so remarks attach with the Ruby
+        # Builder lane's exact semantics (the core's own attach pass
+        # diverges on single-line compound trailing remarks, e.g.
+        # `CASE ... END_CASE; -- why`). `use_native: false` pins the Ruby
+        # Builder lane, and Core.bind? falls away when the extension is
+        # absent or EXPRESSIR_DISABLE_NATIVE=1.
+        if !use_streaming && use_native != false &&
+            Core.bind?(:parse_to_model) &&
+            Model::ExpFile.respond_to?(:instantiate)
+          return from_exp_native(content,
+                                 skip_references: skip_references,
+                                 annotations: annotations)
+        end
+
         use_native = Grammar::Parser.native_available? if use_native.nil?
 
         exp_file =
@@ -694,6 +710,58 @@ include_source: nil, root_path: nil, use_native: nil, &block)
 
         exp_file
       end
+
+      # The native direct-model lane for source strings (issue #1060): the
+      # Rust core parses and hydrates the model straight into Ruby objects
+      # (Core.parse_to_model), then the Ruby post-parse passes run in the
+      # Ruby Builder lane's order: parent pointers, remark attachment
+      # (RemarkAttacher — exact remark semantics, including the source-slice
+      # extension #712), the pre-SCHEMA header remark transfer, and
+      # reference resolution (unless skip_references).
+      #
+      # from_exp models are pathless (the Ruby Builder lane leaves the
+      # file path and schema file fields nil): clear the parse path the
+      # wire carries before node paths feed the remark attach and the
+      # resolver, and clear the schema file fields afterwards.
+      def self.from_exp_native(content, skip_references: nil, annotations: false)
+        exp_file =
+          begin
+            Core.parse_to_model(content, "(from string)")
+          rescue StandardError => e
+            raise Error::SchemaParseFailure.new("(from string)", e)
+          end
+
+        # issue #537 part 2: same gate as the Ruby lane — a remark-only
+        # fragment is a missing schema, not an empty model
+        if Array(exp_file&.schemas).empty?
+          raise Expressir::SchemaNotFoundError,
+                "no schema found in (from string) (remark-only or empty input)"
+        end
+
+        exp_file.path = nil
+        exp_file.wire_parents
+        # Remark attachment stays Ruby's: the core's own attach pass
+        # diverges on trailing remarks of single-line compound statements
+        # (`IF ...; END_IF; -- why` lands on the inner statement). A source
+        # with no comment opener carries neither remarks nor annotations,
+        # so the attach pass (its two position-index builds included) is
+        # skipped outright.
+        if content.include?("--") || content.include?("(*")
+          RemarkAttacher.new(content, annotations: annotations).attach(exp_file)
+        end
+        finalize_wire_model(exp_file, content)
+        exp_file.schemas.each do |schema|
+          schema.file = nil
+          schema.file_basename = nil
+        end
+        unless skip_references
+          Expressir::Benchmark.measure_references do
+            ResolveReferencesModelVisitor.new.visit(exp_file)
+          end
+        end
+        exp_file
+      end
+      private_class_method :from_exp_native
 
       # The Ruby-side post-parse pass a wire-hydrated model still needs
       # (the core wire carries remarks attached and references resolved —

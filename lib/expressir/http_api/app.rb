@@ -13,7 +13,12 @@ module Expressir
     # committed OpenAPI 3.1 document. POST /v1/validate selects one of
     # the three population validators with a `mode` field; POST
     # /v1/receipt emits the canonical validation receipt for server-side
-    # EXPRESS files.
+    # EXPRESS files or inline `sources`; POST /v1/check accepts
+    # `format: "sarif"` for a SARIF 2.1.0 report.
+    #
+    # With allow_file_paths: false (the hosted validation service,
+    # expressir#1098) every server-side path input is rejected and only
+    # inline source content is accepted.
     class App
       TOOL_ROUTES = {
         "/v1/parse" => "parse_schema",
@@ -31,6 +36,8 @@ module Expressir
         "semantic" => "validate_population_semantic",
         "typing" => "type_population",
       }.freeze
+      CHECK_ROUTE = "/v1/check"
+      CHECK_FORMATS = %w[json sarif].freeze
       RECEIPT_ROUTE = "/v1/receipt"
       HEALTH_ROUTE = "/v1/health"
       OPENAPI_ROUTE = "/openapi.json"
@@ -38,13 +45,23 @@ module Expressir
       POST_ROUTES = (TOOL_ROUTES.keys + [VALIDATE_ROUTE, RECEIPT_ROUTE]).freeze
       PATHS = (GET_ROUTES + POST_ROUTES).freeze
       JSON_HEADERS = { "Content-Type" => "application/json; charset=utf-8" }.freeze
+      SARIF_HEADERS = { "Content-Type" => "application/sarif+json; charset=utf-8" }.freeze
+      # Request fields that name files on the server host. `artifact_path`
+      # is deliberately absent: it is a SARIF label, not a file read.
+      PATH_INPUT_KEYS = %w[
+        path paths schema_path population_path base_path revised_path
+        xml_path configuration_path patch_path symbol_path manifest stepmod
+        sign_key
+      ].freeze
 
       def initialize(registry: Expressir::Mcp::ToolRegistry.new,
                      openapi_path: OpenApi::DEFAULT_PATH,
-                     version: Expressir::Version::VERSION)
+                     version: Expressir::Version::VERSION,
+                     allow_file_paths: true)
         @registry = registry
         @openapi = OpenApi.load(openapi_path)
         @version = version
+        @allow_file_paths = allow_file_paths
       end
 
       def call(request)
@@ -87,13 +104,32 @@ module Expressir
       end
 
       def post(path, request)
-        if path == RECEIPT_ROUTE
-          receipt(request)
-        elsif path == VALIDATE_ROUTE
-          validate_endpoint(request)
+        body = json_object(request)
+        reject_path_inputs!(body)
+        case path
+        when RECEIPT_ROUTE
+          receipt(body)
+        when VALIDATE_ROUTE
+          validate_endpoint(body)
+        when CHECK_ROUTE
+          check_endpoint(body)
         else
-          call_tool(TOOL_ROUTES.fetch(path), json_object(request))
+          call_tool(TOOL_ROUTES.fetch(path), body)
         end
+      end
+
+      def reject_path_inputs!(body)
+        return if @allow_file_paths
+
+        key = PATH_INPUT_KEYS.find do |name|
+          body.key?(name) && !body[name].nil?
+        end
+        return unless key
+
+        raise Error.invalid_input(
+          "server-side path input '#{key}' is disabled on this hosted " \
+          "service; send inline source content instead",
+        )
       end
 
       def health
@@ -107,8 +143,7 @@ module Expressir
         Response.new(status: 200, headers: JSON_HEADERS.dup, body: @openapi.to_json)
       end
 
-      def validate_endpoint(request)
-        body = json_object(request)
+      def validate_endpoint(body)
         mode = body.key?("mode") ? body["mode"] : "exchange"
         unless mode.is_a?(String) && VALIDATE_MODES.key?(mode)
           raise Error.invalid_input(
@@ -120,22 +155,48 @@ module Expressir
         call_tool(VALIDATE_MODES.fetch(mode), arguments)
       end
 
-      def receipt(request)
-        body = json_object(request)
-        json = Expressir::ValidationReceipt.generate(
-          receipt_paths(body),
-          dialect: receipt_dialect(body),
-          timestamp: receipt_boolean(body, "timestamp", false),
-          sign_key: receipt_string(body, "sign_key"),
-        )
+      def check_endpoint(body)
+        format = body.key?("format") ? body["format"] : "json"
+        unless format.is_a?(String) && CHECK_FORMATS.include?(format)
+          raise Error.invalid_input(
+            "format must be one of: #{CHECK_FORMATS.join(', ')}",
+          )
+        end
+
+        payload = call_tool_result("check", body)
+        headers = (format == "sarif" ? SARIF_HEADERS : JSON_HEADERS).dup
+        Response.new(status: 200, headers: headers, body: JSON.generate(payload))
+      end
+
+      def receipt(body)
+        sources = receipt_sources(body)
+        json = if sources
+                 Expressir::ValidationReceipt.generate_sources(
+                   sources,
+                   dialect: receipt_dialect(body),
+                   timestamp: receipt_boolean(body, "timestamp", false),
+                   sign_key: receipt_string(body, "sign_key"),
+                 )
+               else
+                 Expressir::ValidationReceipt.generate(
+                   receipt_paths(body),
+                   dialect: receipt_dialect(body),
+                   timestamp: receipt_boolean(body, "timestamp", false),
+                   sign_key: receipt_string(body, "sign_key"),
+                 )
+               end
         Response.new(status: 200, headers: JSON_HEADERS.dup, body: json)
       end
 
       def call_tool(name, arguments)
+        json_response(200, call_tool_result(name, arguments))
+      end
+
+      def call_tool_result(name, arguments)
         tool = @registry.tool(name)
         raise Error.internal("unknown tool: #{name}") unless tool
 
-        json_response(200, tool.call(arguments))
+        tool.call(arguments)
       end
 
       def json_object(request)
@@ -162,6 +223,18 @@ module Expressir
         raise Error.unsupported_media_type("Content-Type must be application/json")
       end
 
+      def receipt_sources(body)
+        return nil unless body.key?("sources") && !body["sources"].nil?
+
+        if body.key?("paths") || body.key?("path")
+          raise Error.invalid_input(
+            "provide either sources or path/paths, not both",
+          )
+        end
+
+        body["sources"]
+      end
+
       def receipt_paths(body)
         if body.key?("paths")
           paths = body["paths"]
@@ -182,7 +255,7 @@ module Expressir
           [path]
         else
           raise Error.invalid_input(
-            "provide paths (array of EXPRESS file paths) or path",
+            "provide sources (inline EXPRESS sources), paths or path",
           )
         end
       end

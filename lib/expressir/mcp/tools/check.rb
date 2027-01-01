@@ -7,6 +7,7 @@ module Expressir
       # subset plus expression type checks and edition dialect notes).
       class Check < Tool
         DIALECTS = %w[1994 2004].freeze
+        FORMATS = %w[json sarif].freeze
 
         define(
           name: "check",
@@ -14,8 +15,10 @@ module Expressir
                        "a path or a list of paths (eeng check-p11 notes, expression " \
                        "type checks and dialect diagnostics). Returns clause-cited " \
                        "findings: valid flag, errors, warnings and all notes. " \
-                       "dialect ('1994' or '2004') adds edition diagnostics. " \
-                       "manifest/stepmod resolve the interface closure of path.",
+                       "format 'sarif' returns a deterministic SARIF 2.1.0 report " \
+                       "for code scanning instead. dialect ('1994' or '2004') adds " \
+                       "edition diagnostics. manifest/stepmod resolve the interface " \
+                       "closure of path.",
           schema: {
             "type" => "object",
             "properties" => {
@@ -37,6 +40,15 @@ module Expressir
                               "description" => "ELF schema manifest YAML resolving the interface closure of path" },
               "stepmod" => { "type" => "string",
                              "description" => "STEPmod checkout root for closure resolution of path" },
+              "format" => {
+                "type" => "string",
+                "enum" => FORMATS,
+                "description" => "Report format: json (default; valid/errors/warnings/notes) or sarif (SARIF 2.1.0)",
+              },
+              "artifact_path" => {
+                "type" => "string",
+                "description" => "Document path recorded as the SARIF artifactLocation URI for inline source (format sarif only; a label, no file is read; defaults to <schema id>.exp)",
+              },
             },
             "anyOf" => [
               { "required" => ["source"] },
@@ -49,10 +61,14 @@ module Expressir
         private
 
         def perform(args)
+          format = report_format(args)
+          artifact_path = artifact_path(args, format)
           model = load_model(args)
           checker = Expressir::Express::Checker.new(
             model, dialect: dialect(args)
           ).check
+          return sarif_report(args, model, checker, artifact_path) if format == "sarif"
+
           notes = checker.notes.map { |note| serialize_note(note) }
           {
             "valid" => checker.valid?,
@@ -60,6 +76,41 @@ module Expressir
             "warnings" => checker.warnings.map { |note| serialize_note(note) },
             "notes" => notes,
           }
+        end
+
+        def report_format(args)
+          value = args["format"]
+          return "json" if value.nil?
+          unless FORMATS.include?(value.to_s)
+            raise ToolError,
+                  "format must be one of: #{FORMATS.join(', ')}"
+          end
+
+          value.to_s
+        end
+
+        def artifact_path(args, format)
+          value = args["artifact_path"]
+          return nil if value.nil?
+          unless value.is_a?(String) && !value.empty?
+            raise ToolError, "artifact_path must be a non-empty string"
+          end
+          unless format == "sarif"
+            raise ToolError, "artifact_path requires format sarif"
+          end
+          unless args["source"].is_a?(String)
+            raise ToolError, "artifact_path requires source"
+          end
+
+          value
+        end
+
+        def sarif_report(args, model, checker, artifact_path)
+          inline_source = args["source"].is_a?(String) ? args["source"] : nil
+          Expressir::Express::CheckSarif.new(
+            model, checker.notes, inline_source: inline_source,
+                                  artifact_path: artifact_path
+          ).to_h
         end
 
         def load_model(args)

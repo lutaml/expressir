@@ -5,6 +5,7 @@ require "digest"
 require "json"
 require "openssl"
 require "time"
+require "tmpdir"
 
 module Expressir
   # Clause-cited validation receipts (expressir#1041): a deterministic,
@@ -149,6 +150,84 @@ module Expressir
         return true if key.class.name.to_s.include?("ED25519")
 
         key.respond_to?(:oid) && key.oid.to_s == "ED25519"
+      end
+    end
+
+    # Normalizes inline EXPRESS sources for the hosted validation
+    # surface (expressir#1098). Each entry is {"path" => recorded,
+    # "source" => text}; the path is only a relative document label
+    # recorded in the receipt (never read from or written to the server
+    # filesystem), and the text is staged in a private temporary
+    # directory for the parser and checker.
+    module Sources
+      module_function
+
+      def normalize(value)
+        unless value.is_a?(Array) && !value.empty?
+          raise Expressir::ReceiptError,
+                "sources must be a non-empty array of {path, source} objects"
+        end
+
+        entries = value.each_with_index.map do |entry, index|
+          normalize_entry(entry, index)
+        end
+        counts = entries.each_with_object(Hash.new(0)) do |entry, map|
+          map[entry["path"]] += 1
+        end
+        duplicate = entries.find { |entry| counts[entry["path"]] > 1 }
+        if duplicate
+          raise Expressir::ReceiptError,
+                "duplicate source path: #{duplicate['path']}"
+        end
+
+        entries.sort_by { |entry| entry["path"] }
+      end
+
+      def normalize_entry(entry, index)
+        unless entry.is_a?(Hash)
+          raise Expressir::ReceiptError,
+                "sources[#{index}] must be an object with source (and optional path)"
+        end
+
+        source = entry["source"]
+        unless source.is_a?(String)
+          raise Expressir::ReceiptError, "sources[#{index}].source must be a string"
+        end
+
+        path = entry.key?("path") && !entry["path"].nil? ? entry["path"] : default_path(index)
+        unless path.is_a?(String) && !path.empty?
+          raise Expressir::ReceiptError,
+                "sources[#{index}].path must be a non-empty string"
+        end
+
+        { "path" => normalize_path(path, index), "source" => source }
+      end
+
+      def default_path(index)
+        "source-#{index + 1}.exp"
+      end
+
+      def normalize_path(path, index)
+        if path.include?("\0") || path.include?("\n") || path.include?("\r")
+          raise Expressir::ReceiptError,
+                "sources[#{index}].path must not contain control characters"
+        end
+
+        normalized = path.tr("\\", "/")
+        if normalized.start_with?("/") || normalized.match?(/\A[A-Za-z]:\//)
+          raise Expressir::ReceiptError,
+                "sources[#{index}].path must be a relative path, got #{path.inspect}"
+        end
+
+        segments = normalized.split("/", -1)
+        if segments.empty? ||
+            segments.any? { |seg| seg.empty? || seg == "." || seg == ".." }
+          raise Expressir::ReceiptError,
+                "sources[#{index}].path must be a normalized relative path, " \
+                "got #{path.inspect}"
+        end
+
+        normalized
       end
     end
 
@@ -315,15 +394,17 @@ module Expressir
 
     # Builds one receipt hash (canonicalization is applied at output).
     class Builder
-      def initialize(files, dialect: nil, timestamp: true, sign_key: nil)
+      def initialize(files, dialect: nil, timestamp: true, sign_key: nil,
+                     pairs: nil)
         @files = files
+        @pairs = pairs
         @dialect = dialect
         @timestamp = timestamp
         @sign_key = sign_key
       end
 
       def build
-        pairs = normalize_inputs
+        pairs = @pairs || normalize_inputs
         dialect = normalized_dialect
         signing_key = @sign_key ? Keys.load_signing(@sign_key) : nil
         analyzer = Analyzer.new(pairs, dialect: dialect)
@@ -695,6 +776,36 @@ module Expressir
     def generate(files, dialect: nil, timestamp: true, sign_key: nil)
       canonical_json(
         build(files, dialect: dialect, timestamp: timestamp, sign_key: sign_key),
+      )
+    end
+
+    # Builds the receipt hash for inline EXPRESS sources (expressir#1098):
+    # each entry is {"path" => relative_label, "source" => text}. The
+    # recorded path is a label only; the source text is staged in a
+    # temporary directory and parsed and checked exactly like a file of
+    # the same name and bytes. With timestamp: false the result is
+    # byte-identical to `build([path], ...)` for a file holding `source`
+    # at `path`.
+    def build_sources(sources, dialect: nil, timestamp: true, sign_key: nil)
+      entries = Sources.normalize(sources)
+      Dir.mktmpdir("expressir-receipt") do |dir|
+        pairs = entries.each_with_index.map do |entry, index|
+          read_path = File.join(dir, "source-#{index + 1}.exp")
+          File.binwrite(read_path, entry["source"])
+          [read_path, entry["path"]]
+        end
+        Builder.new(
+          nil, dialect: dialect, timestamp: timestamp, sign_key: sign_key,
+               pairs: pairs
+        ).build
+      end
+    end
+
+    def generate_sources(sources, dialect: nil, timestamp: true, sign_key: nil)
+      canonical_json(
+        build_sources(
+          sources, dialect: dialect, timestamp: timestamp, sign_key: sign_key
+        ),
       )
     end
 

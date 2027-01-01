@@ -131,7 +131,37 @@ RSpec.describe "OpenAPI 3.1 contract" do # rubocop:disable RSpec/DescribeClass
         .to match_array(validate_props + ["mode"])
 
       expect(request_schema("/v1/receipt")["properties"].keys)
-        .to match_array(%w[paths path dialect timestamp sign_key])
+        .to match_array(%w[paths path sources dialect timestamp sign_key])
+    end
+  end
+
+  it "documents the hosted validation additions" do
+    check_request = request_schema("/v1/check")
+    receipt_request = request_schema("/v1/receipt")
+    check_operation = paths.dig("/v1/check", "post")
+    sarif_content = check_operation.dig("responses", "200", "content",
+                                        "application/sarif+json", "schema")
+    rate_limited = document.dig("components", "responses", "TooManyRequests")
+    aggregate_failures do
+      expect(check_request["properties"]["format"]["enum"]).to eq(%w[json sarif])
+      expect(check_request["properties"]).to have_key("artifact_path")
+      expect(sarif_content["$ref"]).to eq("#/components/schemas/SarifReport")
+      expect(receipt_request["properties"]["sources"]["type"]).to eq("array")
+      expect(receipt_request["anyOf"]).to include("required" => ["sources"])
+      expect(rate_limited["content"]["application/json"]["schema"]["$ref"])
+        .to eq("#/components/schemas/ErrorResponse")
+      expect(rate_limited["headers"].keys)
+        .to include("Retry-After", "RateLimit-Limit", "RateLimit-Remaining",
+                    "RateLimit-Reset")
+      expect(document.dig("info", "description"))
+        .to include("Hosted validation", "sources", "sarif", "X-Expressir-Tenant")
+      paths.each_value do |item|
+        item.each_value do |operation|
+          next unless operation.is_a?(Hash) && operation["responses"]
+
+          expect(operation["responses"]).to have_key("429")
+        end
+      end
     end
   end
 

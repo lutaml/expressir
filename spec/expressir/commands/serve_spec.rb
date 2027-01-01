@@ -44,11 +44,12 @@ RSpec.describe "HTTP CLI commands" do # rubocop:disable RSpec/DescribeClass
   it "documents serve options" do
     out = capture_stdout { Expressir::Cli.start(["help", "serve"]) }
     aggregate_failures do
-      %w[--host --port --max-body --timeout --token-env --allow-origin]
+      %w[--host --port --max-body --timeout --token-env --allow-origin --config]
         .each { |flag| expect(out).to include(flag) }
       expect(out).to include("127.0.0.1")
       expect(out).to include("8080")
       expect(out).to include("10485760")
+      expect(out).to include("EXPRESSIR_SERVE_CONFIG")
     end
   end
 

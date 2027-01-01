@@ -16,6 +16,11 @@ Expressir ships a service tier for teams, CI services and remote agents:
   `/v1/validate`, `/v1/evaluate`, `/v1/compare`, `/v1/interop`,
   `/v1/p28`, `/v1/receipt`, `/v1/schema/inventory`), plus `GET /v1/health`
   and the committed OpenAPI 3.1 contract at `GET /openapi.json`.
+* `expressir serve --config service.yml` — the hosted validation service
+  deployment: the same API with token-per-tenant auth, a per-tenant rate
+  limiter and `hosted: true` mode (inline content only, no server-side
+  path inputs). See link:hosted-validation.html[Hosted Validation
+  Service].
 * `expressir mcp --http` — the MCP server over the MCP Streamable HTTP
   transport (`POST`/`GET`/`DELETE` on `/mcp`) sharing the same tool
   registry as the stdio server.
@@ -31,6 +36,7 @@ perform no telemetry or outbound network access.
 
 * link:mcp-server.html[MCP Server]
 * link:validation-receipts.html[Validation Receipts]
+* link:hosted-validation.html[Hosted Validation Service]
 * link:../interop/index.html[Interop Exports]
 * link:../../pages/express-language.html[EXPRESS Language Documentation]
 * OpenAPI contract: `docs/openapi.yaml` (served at `GET /openapi.json`)
@@ -49,7 +55,7 @@ Structured errors:: Failures return
 400 `invalid_json` / `invalid_request` / `invalid_input`, 401 `unauthorized`,
 403 `forbidden_origin`, 404 `not_found`, 405 `method_not_allowed`, 408
 `request_timeout`, 413 `payload_too_large`, 415 `unsupported_media_type`, 422
-`engine_error`, 500 `internal_error`, 504 `timeout`.
+`engine_error`, 429 `rate_limited`, 500 `internal_error`, 504 `timeout`.
 Streamable HTTP:: The MCP transport added in MCP `2025-03-26`: a single
 endpoint accepting JSON-RPC over `POST`, an optional server SSE stream over
 `GET` (`text/event-stream`), and session termination over `DELETE`, with an
@@ -74,8 +80,9 @@ Options: `--host` (default `127.0.0.1`), `--port` (default `8080`, `0` picks
 an ephemeral port), `--max-body` (default `10485760` bytes), `--timeout`
 (default `60` seconds for request reads and handler execution, `0` disables),
 `--token-env` (environment variable holding a bearer token; defaults to
-`EXPRESSIR_HTTP_TOKEN` when set) and `--allow-origin` (comma-separated extra
-allowed `Origin` values).
+`EXPRESSIR_HTTP_TOKEN` when set), `--allow-origin` (comma-separated extra
+allowed `Origin` values) and `--config` (YAML hosted-service configuration;
+defaults to `EXPRESSIR_SERVE_CONFIG` when set, see below).
 
 ==== Call endpoints
 
@@ -98,14 +105,14 @@ curl -s -X POST http://127.0.0.1:8080/v1/evaluate \
 |===
 | Endpoint | Method | Purpose
 | `/v1/parse` | POST | `parse_schema`: inventory (default) or model wire.
-| `/v1/check` | POST | `check`: semantic checker notes (optional `dialect`).
+| `/v1/check` | POST | `check`: semantic checker notes (optional `dialect`); `format: sarif` returns SARIF 2.1.0 (`application/sarif+json`), `artifact_path` labels inline SARIF results.
 | `/v1/format` | POST | `format`: formatter over source, path or wire.
 | `/v1/validate` | POST | Population validation; `mode`: `exchange` (default), `semantic`, `typing`.
 | `/v1/evaluate` | POST | `evaluate`: expressions, builtins, functions, rules, populations.
 | `/v1/compare` | POST | `compare`: schema deltas and optional PATCH_SCHEMA.
 | `/v1/interop` | POST | `interop`: `json_schema`, `owl`, `xsd`, `expressg`, `xmi`.
 | `/v1/p28` | POST | `p28`: `xsd`, `uos_emit`, `uos_parse`, `document_parse`.
-| `/v1/receipt` | POST | Canonical validation receipt for server-side EXPRESS file paths (`timestamp` defaults to false).
+| `/v1/receipt` | POST | Canonical validation receipt for server-side `paths`/`path` or inline `sources` (`timestamp` defaults to false).
 | `/v1/schema/inventory` | POST | `schema_inventory`: per-schema declaration inventory.
 | `/v1/health` | GET | Liveness and version (never requires a token).
 | `/openapi.json` | GET | OpenAPI 3.1 contract (`docs/openapi.yaml`) as JSON.
@@ -147,7 +154,48 @@ curl -s -X POST http://127.0.0.1:8080/v1/receipt \
 The response body is the canonical receipt JSON itself, byte-identical to
 `expressir receipt --no-timestamp schema.exp` for the same input.
 `timestamp: true` adds `generated_at`; `dialect` and `sign_key` mirror the
-CLI. Receipt paths are resolved on the server host.
+CLI. Receipt paths are resolved on the server host. For inline input (and
+the only receipt input in hosted mode) send `sources`:
+
+[source, sh]
+----
+curl -s -X POST http://127.0.0.1:8080/v1/receipt \
+  -H 'Content-Type: application/json' \
+  -d '{"sources":[{"path":"schema.exp","source":"SCHEMA demo; END_SCHEMA;"}]}'
+----
+
+`sources` entries carry EXPRESS text in `source` and an optional normalized
+relative `path` label (default `source-<n>.exp`) recorded in the receipt;
+no server file is read. `sources` is mutually exclusive with `paths`/`path`.
+
+==== SARIF check report
+
+[source, sh]
+----
+curl -s -X POST http://127.0.0.1:8080/v1/check \
+  -H 'Content-Type: application/json' \
+  -d '{"source":"SCHEMA demo; ENTITY e; items : LIST [5:2] OF STRING; END_ENTITY; END_SCHEMA;","format":"sarif","artifact_path":"demo.exp"}'
+----
+
+`format` accepts `json` (default) or `sarif`; SARIF responses use
+`Content-Type: application/sarif+json; charset=utf-8` and match
+`expressir validate check --format sarif`. `artifact_path` (SARIF with
+inline source only) sets the `artifactLocation` URI without reading a file.
+
+==== Hosted validation service configuration
+
+[source, sh]
+----
+expressir serve --config service.yml        # or EXPRESSIR_SERVE_CONFIG=service.yml
+----
+
+The YAML config adds `auth.tokens` (token-per-tenant bearer auth;
+authenticated responses carry `X-Expressir-Tenant`), `rate_limit`
+(per-tenant token bucket with `RateLimit-*` headers and 429
+`rate_limited` + `Retry-After`), and `hosted: true` (rejects server-side
+path inputs with 400 `invalid_input`). Explicit CLI flags override the
+file. See link:hosted-validation.html[Hosted Validation Service] for the
+configuration reference, Docker image and CI/agent guide.
 
 ==== Remote MCP over Streamable HTTP
 
@@ -205,7 +253,9 @@ requests answer `400`; an unsupported `MCP-Protocol-Version` answers `400`.
   timeout, 504 execution timeout).
 * `path`-style inputs and `sign_key` read files on the server host by design;
   do not expose the server to untrusted networks without authentication and
-  filesystem scoping.
+  filesystem scoping. The hosted service configuration (`--config` with
+  `hosted: true`) disables those inputs entirely; see
+  link:hosted-validation.html[Hosted Validation Service].
 * No telemetry, no outbound network access, no wall-clock fields in JSON
   responses.
 
@@ -225,6 +275,7 @@ requests answer `400`; an unsupported `MCP-Protocol-Version` answers `400`.
 | 413 | `payload_too_large` | Body exceeds `--max-body`.
 | 415 | `unsupported_media_type` | `Content-Type` is not JSON.
 | 422 | `engine_error` | EXPRESS parse or engine failure on the supplied input.
+| 429 | `rate_limited` | Rate limit exceeded (service started with `rate_limit`); `Retry-After` and `RateLimit-*` headers describe the bucket.
 | 500 | `internal_error` | Unexpected server failure.
 | 504 | `timeout` | Handler exceeded `--timeout`.
 |===

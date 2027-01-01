@@ -7,6 +7,7 @@ committed contract in `docs/openapi.yaml`):
 expressir serve                                  # http://127.0.0.1:8080
 expressir serve --port 9000 --max-body 2097152 --timeout 30
 expressir serve --token-env EXPRESSIR_API_TOKEN  # require Authorization: Bearer <value>
+expressir serve --config service.yml             # hosted validation service config
 ```
 
 CLI options:
@@ -19,6 +20,7 @@ CLI options:
 | `--timeout` | `60` | Per-request socket read timeout and handler execution timeout in seconds (`0` disables) |
 | `--token-env` | `EXPRESSIR_HTTP_TOKEN` when set | Environment variable holding the required bearer token |
 | `--allow-origin` | none | Comma-separated extra `Origin` values allowed by the Origin check |
+| `--config` | `EXPRESSIR_SERVE_CONFIG` when set | YAML hosted service config: `auth.tokens`, `rate_limit`, `hosted`, `server.*`; explicit flags override the file |
 
 The Origin check always allows absent `Origin` headers (non-browser clients)
 and localhost origins (`http://localhost[:port]`, `http://127.0.0.1[:port]`,
@@ -52,6 +54,7 @@ and localhost origins (`http://localhost[:port]`, `http://127.0.0.1[:port]`,
 | 413 | `payload_too_large` | Body exceeds `--max-body` |
 | 415 | `unsupported_media_type` | Non-JSON `Content-Type` |
 | 422 | `engine_error` | EXPRESS parse failure or engine error on the supplied input |
+| 429 | `rate_limited` | Rate limit exceeded (hosted `rate_limit` configured); `Retry-After` and `RateLimit-*` headers |
 | 500 | `internal_error` | Unexpected server error |
 | 504 | `timeout` | Handler exceeded `--timeout` |
 
@@ -85,10 +88,17 @@ Returns `{"format":"inventory","schemas":[...],"totals":{...}}`, or with
 ### `POST /v1/check` — `check`
 
 Fields: `source` | `path` | `paths`, optional `dialect`: `"1994"` or
-`"2004"`, optional `manifest` / `stepmod` (closure resolution for `path`).
+`"2004"`, optional `format`: `"json"` (default) or `"sarif"`, optional
+`artifact_path` (SARIF with inline `source` only; a label for the
+`artifactLocation` URI, no file read), optional `manifest` / `stepmod`
+(closure resolution for `path`).
 
 Returns `{"valid":bool,"errors":[...],"warnings":[...],"notes":[...]}` where
-each note is `{"id","severity","schema","message"}`.
+each note is `{"id","severity","schema","message"}`. With
+`format: "sarif"` the response is a deterministic SARIF 2.1.0 document
+(`Content-Type: application/sarif+json; charset=utf-8`) matching
+`expressir validate check --format sarif`; `artifact_path` sets the
+artifact URI (default `<schema id>.exp` for inline source).
 
 ### `POST /v1/format` — `format`
 
@@ -148,32 +158,73 @@ Fields: `operation` (required: `xsd`, `uos_emit`, `uos_parse`,
 
 ### `POST /v1/receipt` — validation receipt
 
-Fields: `paths` (non-empty array of EXPRESS file paths on the server) or
-`path` (single path); optional `dialect` (`"1994"`/`"2004"`), `timestamp`
-(default `false`; `true` adds `generated_at`), `sign_key` (path to an Ed25519
+Fields: `paths` (non-empty array of EXPRESS file paths on the server),
+`path` (single path), or `sources` (non-empty array of
+`{"path": "demo.exp", "source": "SCHEMA ..."}` inline EXPRESS sources,
+mutually exclusive with `paths`/`path`; the only receipt input in hosted
+mode); optional `dialect` (`"1994"`/`"2004"`), `timestamp` (default
+`false`; `true` adds `generated_at`), `sign_key` (path to an Ed25519
 private key PEM on the server).
 
 The response body is the canonical receipt JSON itself (same bytes as
-`expressir receipt --no-timestamp` for the same files). Re-running with
-unchanged files yields identical bytes. Paths are resolved on the server
-host; other endpoints accept inline input.
+`expressir receipt --no-timestamp` for the same files). Inline `sources`
+entries record their `path` label only (default `source-<n>.exp`; must be
+a normalized relative path) and never read a server file; the text is
+staged temporarily and yields bytes identical to a local file with the
+same name and content. Re-running with unchanged input yields identical
+bytes.
 
 ```sh
 curl -s -X POST http://127.0.0.1:8080/v1/receipt -H 'Content-Type: application/json' \
   -d '{"paths":["schema.exp"]}'
+curl -s -X POST http://127.0.0.1:8080/v1/receipt -H 'Content-Type: application/json' \
+  -d '{"sources":[{"path":"schema.exp","source":"SCHEMA demo; END_SCHEMA;"}]}'
 ```
 
 ### `POST /v1/schema/inventory` — `schema_inventory`
 
 Fields: `source` | `path` | `paths`. Returns `{"schemas":[...],"totals":{...}}`.
 
+## Hosted validation service
+
+`expressir serve --config service.yml` (or `EXPRESSIR_SERVE_CONFIG`) loads a
+self-hostable hosted service configuration:
+
+```yaml
+hosted: true
+server: { host: 0.0.0.0, port: 8080, max_body: 2097152, timeout: 60 }
+auth:
+  tokens:
+    - tenant: demo
+      token_env: EXPRESSIR_TOKEN_DEMO   # or token_file: /path, or literal token
+rate_limit: { requests: 120, window_seconds: 60 }
+```
+
+- **Tenancy**: bearer tokens map to tenant ids (constant-time compare);
+  authenticated responses carry `X-Expressir-Tenant`. `auth.tokens` takes
+  precedence over `EXPRESSIR_HTTP_TOKEN`; explicit `--token-env` overrides the
+  token map. `GET /v1/health` stays public.
+- **Rate limit**: per-tenant (or per-IP when unauthenticated) token bucket.
+  Successful responses carry `RateLimit-Limit`, `RateLimit-Remaining`,
+  `RateLimit-Reset`; exhausted buckets answer 429 `rate_limited` with
+  `Retry-After`. State is in-process.
+- **Hosted mode**: `hosted: true` rejects every server-side path input
+  (`path`, `paths`, `schema_path`, `population_path`, `base_path`,
+  `revised_path`, `xml_path`, `configuration_path`, `manifest`, `stepmod`,
+  `sign_key`) with 400 `invalid_input`; send inline `source`/`sources`.
+- **Reference deployment**: `Dockerfile`, `docker-compose.yml`,
+  `deploy/service.example.yml`, `deploy/smoke.rb` (smoke test comparing a
+  live service with the local CLI). Explicit CLI flags override the file;
+  defaults keep local `expressir serve` behavior unchanged.
+
 ## Security notes
 
 - Default bind is loopback (`127.0.0.1`). Binding a non-loopback host without
   a token prints a warning to stderr; put authentication in front of it
-  (`--token-env VAR` / `EXPRESSIR_HTTP_TOKEN`) and keep `--allow-origin`
-  minimal.
+  (`--token-env VAR` / `EXPRESSIR_HTTP_TOKEN` / config `auth.tokens`) and keep
+  `--allow-origin` minimal.
 - `path`/`paths`/`xml_path`/`sign_key` inputs read files on the server host
-  by design (a local engine service). Do not expose the server to untrusted
-  networks without auth and filesystem scoping.
+  by design (a local engine service). Use `hosted: true` in the hosted config
+  to reject them; do not expose the server to untrusted networks without
+  authentication and filesystem scoping.
 - No telemetry or outbound network access is performed by the server.

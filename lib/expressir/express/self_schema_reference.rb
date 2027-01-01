@@ -69,14 +69,15 @@ module Expressir
 
       def literals(schema)
         result = []
+        cache = Model::ModelElement.traversal_attributes_cache
         visitor = lambda do |node|
           case node
           when Model::Literals::String
             result << node
           when Model::ModelElement
-            node.class.attributes.each_key do |attr|
-              next if Model::ModelElement::SKIP_ATTRIBUTES.include?(attr)
-
+            attributes = cache[node.class] ||
+              node.class.traversal_attributes(cache)
+            attributes.each do |attr|
               value = node.public_send(attr)
               case value
               when Array then value.each { |item| visitor.call(item) }

@@ -173,9 +173,18 @@ module Expressir
       # `dialect` is nil or a Dialect value; the 1994 edition is
       # translated to the short form the core expects.
       def self.check_model_hash(wire, dialect = nil)
+        check_model_hash_json(JSON.generate(wire), dialect)
+      end
+
+      # Like check_model_hash, over an already-serialized wire JSON
+      # string (issue #1063): the Checker's core path passes the
+      # retained ExpFile#core_wire straight through, skipping the Ruby
+      # to_hash walk and the JSON encode. `dialect` is nil or a Dialect
+      # value; the 1994 edition is translated to the short form the
+      # core expects.
+      def self.check_model_hash_json(wire_json, dialect = nil)
         raise NotImplementedError, "the native extension is unavailable" unless NATIVE_AVAILABLE
 
-        wire_json = JSON.generate(wire)
         core_dialect = case dialect
                        when nil then nil
                        when Dialect::EDITION_1994, "10303-11:1994" then "1994"

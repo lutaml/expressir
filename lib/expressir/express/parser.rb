@@ -230,6 +230,7 @@ module Expressir
           remarks_attached = false
           references_resolved = false
           fast_lane = false
+          retained_wire_json = nil
           exp_file =
             begin
               if Core.bind?(:parse_to_model_attached_hash)
@@ -254,9 +255,8 @@ module Expressir
                                                       annotations: annotations)
                   end
                 wire = JSON.parse(wire_json)
-                Model::ExpFile.from_hash(wire)&.tap(&:wire_parents)&.tap do |model|
-                  model.core_wire = wire_json
-                end
+                retained_wire_json = wire_json
+                Model::ExpFile.from_hash(wire)&.tap(&:wire_parents)
               elsif Core.bind?(:parse_to_model_attached_with_wire)
                 remarks_attached = true
                 Core.parse_to_model_attached_with_wire(source, schema_file,
@@ -292,6 +292,16 @@ module Expressir
             Expressir::Benchmark.measure_references do
               exp_file = resolve_references!(exp_file, source_size: source&.bytesize)
             end
+          end
+
+          # Attach the retained wire after every parse post-pass
+          # (finalization, Ruby reference resolution): those writes are
+          # part of hydration, not model edits. A later model write
+          # clears it (ModelElement#invalidate_retained_wire!), so a
+          # wire is only ever kept for a model that still matches it.
+          if retained_wire_json && exp_file.is_a?(Model::ExpFile)
+            exp_file.core_wire = retained_wire_json
+            exp_file.core_wire_stamp = exp_file.structural_stamp
           end
 
           exp_file
@@ -608,12 +618,29 @@ include_source: nil, root_path: nil, use_native: nil, &block)
       private_class_method :strip_remark_wire
 
       def self.build_repository(all_exp_files, skip_references: nil)
+        # The retained per-file wires survive the reference-resolution
+        # visit: the visit fills base_path on the model references while
+        # the core checker consumes the wire and resolves references over
+        # it itself, so the wire stays valid for the check (and for the
+        # Rust formatter) exactly as it did on the parse lane.
+        retained = all_exp_files.map do |file|
+          next unless file.is_a?(Model::ExpFile)
+
+          [file.core_wire, file.core_wire_stamp]
+        end
         repository = Model::Repository.new(files: all_exp_files)
 
         unless skip_references
           Expressir::Benchmark.measure_references do
             ResolveReferencesModelVisitor.new.visit(repository)
           end
+        end
+        all_exp_files.each_with_index do |file, index|
+          wire, stamp = retained[index]
+          next unless wire && file.is_a?(Model::ExpFile) && file.core_wire.nil?
+
+          file.core_wire = wire
+          file.core_wire_stamp = stamp
         end
 
         repository

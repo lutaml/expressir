@@ -174,6 +174,23 @@ was audited from the released binary (`-h`) and the
 | `Expressir::Express::SupertypeDot`
 | required
 
+| eengine | schema / population graph
+| `--dot -graph schema` / `--dot -graph data -population ...`
+| `Expressir::Express::SchemaDot`, `Expressir::Express::DataDot`
+  (the engine methods exist; eengine 5.2.8's `-graph` check rejects both values)
+
+| eengine | cross-reference report
+| `--xref -schema ... -population ...`
+| `Expressir::Mcp::Xref` / `expressir xref`
+
+| eengine | declaration listing
+| `--list` (`--xml-output` SMRL index)
+| `Expressir::Express::Listing` / `expressir list`
+
+| eengine | concatenated compare
+| `--concat_compare -reference_schema ... -trial_schema ...`
+| `expressir concat-compare` (alias of `expressir compare`)
+
 | eengine | pretty
 | `--pretty -mode arm_longform`
 | `Expressir::Express::PrettyFormatter`
@@ -402,3 +419,35 @@ checked by the binary-less gate.
    `ORACLE_INCLUDE_LEGACY=1` when refreshing the EEP legacy goldens);
    both the live differential and the binary-less gate must pass with
    no unexplained drift.
+
+== CLI eengine operations cross-check (2027-01-01)
+
+The `expressir dot`, `expressir list`, `expressir xref` and
+`expressir concat-compare` commands were cross-checked against the
+eengine 5.2.8 oracle binary (downloaded from
+`expresslang/eengine-releases`; the golden version pinned in
+`lib/expressir/oracle/pins.rb` remains 5.1.0):
+
+* dot — the `interface`, `path` and `supertype` bodies against the
+  committed eengine goldens and the live binary's option variants; the
+  degenerate no-interface graph body (`digraph interfaces` with no
+  nodes) matches the live binary.
+* list — the text listing and the `<concatenated_express_file_content_list>`
+  XML index bodies (schema-name title casing for `arm`/`mim` names, ARM
+  entity casing, count headers, interface/constant/declaration spacing,
+  nested function listing) match the live binary byte-for-byte; the
+  committed eengine `*-list.txt` fixtures pin the no-binary lane.
+* xref — the `eengine` report body matches the `--xref` output body for
+  the `validate_schema`/`population` fixture on both the native and
+  Ruby lanes; the human and JSON formats render the same structured
+  data.
+* concat-compare — verified as a thin alias over `compare`: expanded
+  artifacts compare by schema id with declaration-level diffs in the
+  `schema.changes` report; eengine 5.2.8's `--concat_compare` output is
+  a debug-printed note stream and is not used as a golden.
+
+These checks need no eengine binary at test time (the live binary
+differentials run in the scheduled `oracle-differential` workflow); they
+are pinned by `spec/expressir/commands/dot_spec.rb`, `list_spec.rb`,
+`xref_spec.rb`, `concat_compare_spec.rb`, and
+`spec/expressir/express/listing_spec.rb`.

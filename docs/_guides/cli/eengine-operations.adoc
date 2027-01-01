@@ -1,0 +1,228 @@
+---
+title: Dot, Xref, List and Concat-Compare
+parent: CLI Guides
+grand_parent: Guides
+nav_order: 10
+---
+
+= Dot, Xref, List and Concat-Compare
+
+== Purpose
+
+These commands expose the remaining Express Engine (eengine) operations
+through the Expressir CLI, reusing the shared Ruby and MCP engines:
+
+* `dot` — GraphViz dot graphs (`--dot`): schema interface dependencies,
+  entity paths, supertype trees, schema inventories and populations.
+* `xref` — the cross-reference report over a schema and a Part 21
+  population (`--xref`), in eengine, human or JSON form.
+* `list` — the declaration listing (`--list`) and its SMRL index XML
+  (`--xml-output`).
+* `concat-compare` — comparing two concatenated or expanded artifacts
+  (`--concat_compare`), a thin alias over `compare`.
+
+== Common arguments
+
+`dot`, `list` and `xref` accept the same schema-resolution options as
+`expand`, `flatten`, `fix` and `validate check`:
+
+[options="header"]
+|===
+| Option | Description
+
+| `--manifest PATH`
+| ELF schema manifest YAML defining where schemas live (primary resolution mode)
+
+| `--stepmod DIR`
+| STEPmod checkout root — explicit opt-in to directory-convention resolution as the fallback
+
+| `--dialect DIALECT`
+| ISO 10303-11 dialect (`10303-11:1994` or `10303-11:2004`)
+
+| `--output PATH`, `-o PATH`
+| Write the rendered output to PATH instead of stdout
+|===
+
+Output goes to stdout by default. When `--output` is given the command
+prints `written to PATH`. Missing input files and unknown option values
+raise a clean error and exit non-zero.
+
+== GraphViz dot graphs (`expressir dot`)
+
+[source,bash]
+----
+# Interface dependency graph (USE FROM blue, REFERENCE FROM green)
+expressir dot stepmod/data/modules/root/arm.exp \
+  --stepmod stepmod --output root-interface.dot
+
+# Interface graph variants
+expressir dot root/arm.exp --stepmod stepmod --iface use
+expressir dot root/arm.exp --stepmod stepmod --depth 1
+expressir dot root/arm.exp --stepmod stepmod --prune leaf
+
+# Entity path graph and supertype tree
+expressir dot schema.exp --graph path --entity base,child
+expressir dot schema.exp --graph supertype --entity child
+
+# Schema inventory and population graph
+expressir dot schema.exp --graph schema
+expressir dot validate_schema.exp --graph data --population population.p21
+----
+
+[options="header"]
+|===
+| Option | Description
+
+| `--graph TYPE`
+| `interface` (default), `path`, `supertype`, `schema`, or `data`
+  (`population` is accepted as an alias for `data`)
+
+| `--schema NAME`
+| Schema id to graph when `PATH` declares several schemas (a multi-schema
+  root file requires it)
+
+| `--iface use\|ref\|both`
+| Interface edges to draw for the interface graph (default `both`)
+
+| `--depth N`
+| Maximum interface levels to walk (integer >= 1)
+
+| `--prune NAME[,NAME...]`
+| Schema names to omit from the interface graph
+
+| `--entity NAME[,NAME...]`
+| The path entities for `path` (comma-separated, adjacency order); the
+  entity for `supertype`
+
+| `--population FILE`
+| Part 21 population file for `--graph data`
+
+| `--uf-color`, `--rf-color`
+| USE FROM / REFERENCE FROM edge colors (interface graph)
+
+| `--sub-color`, `--super-color`, `--attribute-color`, `--select-color`
+| Path graph edge and SELECT-type colors
+|===
+
+Colors are `red`, `blue`, `green`, `yellow`, `cyan`, `magenta` or
+`orange`. The interface, path, supertype and schema graphs parse the
+interface closure of `PATH`; the population graph parses only the schema
+file and draws the population.
+
+The graph bodies match eengine `--dot` output
+(`spec/expressir/commands/dot_spec.rb`,
+`spec/expressir/oracle/eengine_dot_differential_spec.rb`). A schema with
+no interfaces produces the empty `digraph interfaces` body; an empty
+population produces an empty graph; a single-entity `path` request
+produces its one-node graph; a schema with no declarations produces the
+zero-count `schema` graph.
+
+== Cross-reference report (`expressir xref`)
+
+[source,bash]
+----
+# eengine-style report body (default)
+expressir xref schema.exp population.p21
+
+# Readable per-instance summary, and structured JSON
+expressir xref schema.exp population.p21 --format human
+expressir xref schema.exp population.p21 --format json --output xref.json
+
+# Resolve shortform interfaces before building the report
+expressir xref root/arm.exp population.p21 --stepmod stepmod
+----
+
+[options="header"]
+|===
+| Option | Description
+
+| `--format FORMAT`
+| `eengine` (default), `human`/`text`, or `json`
+
+| `--output PATH`, `-o PATH`
+| Write the report to PATH instead of stdout
+|===
+
+Formats:
+
+`eengine`::
+The eengine report body (the MCP `xref` report): `/* Schemata: ... */`,
+per-instance separator blocks with `OWNER.attribute: value` lines and
+the `refs:` line. The native core renders it when the extension binds
+`xref`; the Ruby port renders the identical body otherwise.
+
+`human` / `text`::
+A readable summary with the schema list and instance count, one block
+per instance (`#1=POINT`, two-space indented owner-qualified attributes,
+`refs: #3<LINE>` or `refs: none`), and `-- PART` headings for complex
+instances.
+
+`json`::
+Structured data: `schemata`, and `sections` carrying each instance's
+`id`, `entity`, `complex` flag, declaration `parts` (with attribute
+`owner`, `name`, rendered `value`) and `refs` entries (`id` and
+`entity`).
+
+The schema's interface closure is resolved before the report is built so
+attribute chains of interfaced entities are included. Empty populations
+render a report with no instance blocks.
+
+== Declaration listing (`expressir list`)
+
+[source,bash]
+----
+# Text declaration listing
+expressir list schema.exp
+
+# Listing of the interface closure
+expressir list root/arm.exp --stepmod stepmod
+
+# eengine --list --xml-output: SMRL index XML
+expressir list schema.exp --xml-output --mode arm_longform --output schema-smrl-index.xml
+----
+
+[options="header"]
+|===
+| Option | Description
+
+| `--xml-output`
+| Emit the `<concatenated_express_file_content_list>` SMRL index XML
+  instead of the text listing
+
+| `--mode MODE`
+| eengine mode for XML entity casing (`arm_longform`, `arm_shortform`,
+  `arm_concatenated`, `mim_*`, `resource`; default `resource`); `arm_*`
+  title-cases entity names in the XML
+
+| `--schema NAME`
+| List only the named schema when `PATH` declares several
+|===
+
+The text listing follows eengine's `wo-list` shape: sorted `SCHEMA`
+blocks with the `(* TYPE ... *)` count comments, interfaces (title-casing
+names ending in `arm`/`mim`), constants, and schema-qualified
+declaration names. Nested `FUNCTION`/`PROCEDURE` declarations are listed
+with their constants, locals and nested declarations. The XML form is
+eengine's `wo-smrl-xml` index for `<concatenated_express_file_content_list>`.
+
+Unlike eengine, which emits the XML index only when `--xml-output` is
+combined with a longform or concatenated mode, `--xml-output` selects
+the XML form directly. The `***` provenance banner eengine writes ahead
+of the listing is not part of the body.
+
+== Comparing concatenated artifacts (`expressir concat-compare`)
+
+[source,bash]
+----
+expressir expand base/root.exp --output base.exp
+expressir expand revised/root.exp --output revised.exp
+expressir concat-compare base.exp revised.exp --output changes.xml
+----
+
+`concat-compare` accepts the same `--output` and `--patch` options as
+`compare` and emits the same `schema.changes` report. `BASE` is the
+reference side (eengine `--concat_compare -reference_schema`) and
+`REVISED` is the trial side (`-trial_schema`). Each concatenated file's
+schemas are compared by schema id, so schema additions/removals and the
+declaration-level differences inside shared schemas are both reported.
+Comparing identical artifacts emits an empty change set.

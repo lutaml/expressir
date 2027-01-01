@@ -18,6 +18,24 @@ produces, and where the behaviour is pinned.
   | `schema.changes` XML | Round trip through the importer:
   `spec/expressir/commands/compare_spec.rb`
 
+| Concatenated comparison | `expressir concat-compare BASE REVISED -o report.xml`
+  | `schema.changes` XML over multi-schema artifacts (alias of `compare`) |
+  `spec/expressir/commands/concat_compare_spec.rb`
+
+| GraphViz dot graphs | `expressir dot PATH [--graph interface\|path\|supertype\|schema\|data]`
+  | DOT graph (`--entity`, `--iface`, `--depth`, `--prune`, `--population`) |
+  `spec/expressir/commands/dot_spec.rb`,
+  `spec/expressir/oracle/eengine_dot_differential_spec.rb`
+
+| Declaration listing | `expressir list PATH [--xml-output]`
+  | eengine `--list` text listing or SMRL index XML |
+  `spec/expressir/commands/list_spec.rb`,
+  `spec/expressir/express/listing_spec.rb`
+
+| Cross-reference report | `expressir xref SCHEMA POPULATION [--format eengine\|human\|json]`
+  | eengine report body, readable summary or JSON |
+  `spec/expressir/commands/xref_spec.rb`
+
 | Comparison import | `expressir changes` family
   | EXPRESS Changes YAML | `spec/expressir/commands/changes_import_eengine_spec.rb`
 

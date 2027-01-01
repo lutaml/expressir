@@ -320,11 +320,11 @@ RSpec.describe Expressir::ValidationReceipt do
     it "emits receipts byte-identical to file receipts for valid and invalid schemas" do
       Dir.mktmpdir("inline-receipt-") do |dir|
         valid_expected = Dir.chdir(dir) do
-          File.write("demo.exp", clean_source)
+          File.binwrite("demo.exp", clean_source)
           described_class.generate(["demo.exp"], timestamp: false)
         end
         broken_expected = Dir.chdir(dir) do
-          File.write("broken.exp", broken_source)
+          File.binwrite("broken.exp", broken_source)
           described_class.generate(["broken.exp"], timestamp: false)
         end
         valid = described_class.generate_sources(
@@ -351,8 +351,8 @@ RSpec.describe Expressir::ValidationReceipt do
     it "sorts multiple sources by recorded path like file receipts" do
       Dir.mktmpdir("inline-multi-") do |dir|
         expected = Dir.chdir(dir) do
-          File.write("a.exp", clean_source)
-          File.write("b.exp", broken_source)
+          File.binwrite("a.exp", clean_source)
+          File.binwrite("b.exp", broken_source)
           described_class.generate(["b.exp", "a.exp"], timestamp: false)
         end
         inline = described_class.generate_sources([
@@ -378,6 +378,26 @@ RSpec.describe Expressir::ValidationReceipt do
       end
     end
 
+    it "preserves inline source bytes exactly, including CRLF line endings" do
+      crlf_source = clean_source.gsub("\r\n", "\n").gsub("\n", "\r\n")
+      Dir.mktmpdir("inline-crlf-") do |dir|
+        expected = Dir.chdir(dir) do
+          File.binwrite("crlf.exp", crlf_source)
+          described_class.generate(["crlf.exp"], timestamp: false)
+        end
+        inline = described_class.generate_sources(
+          [{ "path" => "crlf.exp", "source" => crlf_source }], timestamp: false
+        )
+        receipt = parse(inline)
+        aggregate_failures do
+          expect(inline).to eq(expected)
+          expect(receipt.dig("files", 0, "bytes")).to eq(crlf_source.bytesize)
+          expect(receipt.dig("files", 0, "sha256"))
+            .to eq(Digest::SHA256.hexdigest(crlf_source))
+        end
+      end
+    end
+
     it "normalizes label separators and signs deterministically" do
       normalized = parse(described_class.generate_sources([
                                                             { "path" => "schemas\\demo.exp", "source" => clean_source },
@@ -389,7 +409,7 @@ RSpec.describe Expressir::ValidationReceipt do
       Dir.mktmpdir("inline-signed-") do |dir|
         private_path, public_path = write_key_pair(dir)
         expected = Dir.chdir(dir) do
-          File.write("demo.exp", clean_source)
+          File.binwrite("demo.exp", clean_source)
           described_class.generate(
             ["demo.exp"], timestamp: false, sign_key: private_path
           )
@@ -429,6 +449,10 @@ RSpec.describe Expressir::ValidationReceipt do
         end.to raise_error(Expressir::ReceiptError, /relative path/)
         expect do
           described_class.generate_sources([{ "source" => source, "path" => "C:\\abs.exp" }])
+        end.to raise_error(Expressir::ReceiptError, /relative path/)
+        expect do
+          described_class.generate_sources([{ "source" => source,
+                                              "path" => "\\\\server\\share\\x.exp" }])
         end.to raise_error(Expressir::ReceiptError, /relative path/)
         expect do
           described_class.generate_sources([{ "source" => source, "path" => "../up.exp" }])

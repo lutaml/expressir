@@ -449,7 +449,7 @@ RSpec.describe Expressir::HttpApi::App do
     EXPRESS
     Dir.mktmpdir do |dir|
       expected = Dir.chdir(dir) do
-        File.write("bad.exp", bad_schema)
+        File.binwrite("bad.exp", bad_schema)
         repository = Expressir::Express::Parser.from_files(["bad.exp"])
         result = Expressir::Express::Checker.new(repository).check
         Expressir::Express::CheckSarif.new(repository, result.notes).to_h

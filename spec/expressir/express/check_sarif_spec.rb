@@ -17,7 +17,7 @@ RSpec.describe Expressir::Express::CheckSarif do
 
   def write_source(name, source)
     path = File.join(support_dir, "#{name}.exp")
-    File.write(path, source)
+    File.binwrite(path, source)
     path
   end
 
@@ -206,7 +206,7 @@ RSpec.describe Expressir::Express::CheckSarif do
 
     it "percent-encodes spaces in artifact URIs" do
       spaced = File.join(support_dir, "with space.exp")
-      File.write(spaced, source)
+      File.binwrite(spaced, source)
       repository = Expressir::Express::Parser.from_file(spaced)
       schema = repository.schemas.first
       note = note_for(schema, id: :check_agg_type, message: "bounds")
@@ -229,12 +229,12 @@ RSpec.describe Expressir::Express::CheckSarif do
       inline_checker = Expressir::Express::Checker.new(inline_model).check
       inline = described_class.new(
         inline_model, inline_checker.notes,
-        inline_source: inline_source, artifact_path: "schemas/bad.exp"
+        inline_source: inline_source, artifact_path: "schemas\\bad.exp"
       ).to_h
       Dir.mktmpdir("exp-sarif-inline-") do |dir|
         reference = Dir.chdir(dir) do
           FileUtils.mkdir_p("schemas")
-          File.write("schemas/bad.exp", inline_source)
+          File.binwrite("schemas/bad.exp", inline_source)
           repository = Expressir::Express::Parser.from_files(
             ["schemas/bad.exp"],
           )

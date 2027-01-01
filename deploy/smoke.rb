@@ -234,8 +234,8 @@ check("POST /v1/validate typing reports instance typing issues") do
 end
 
 Dir.mktmpdir("expressir-smoke-") do |dir|
-  File.write(File.join(dir, "demo.exp"), VALID_SCHEMA)
-  File.write(File.join(dir, "bad.exp"), INVALID_SCHEMA)
+  File.binwrite(File.join(dir, "demo.exp"), VALID_SCHEMA)
+  File.binwrite(File.join(dir, "bad.exp"), INVALID_SCHEMA)
 
   {
     "demo.exp" => VALID_SCHEMA,

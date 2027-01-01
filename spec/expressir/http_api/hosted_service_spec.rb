@@ -132,7 +132,7 @@ RSpec.describe "Hosted validation service" do # rubocop:disable RSpec/DescribeCl
 
   def local_sarif(dir, name, source)
     Dir.chdir(dir) do
-      File.write(name, source)
+      File.binwrite(name, source)
       repository = Expressir::Express::Parser.from_files([name])
       result = Expressir::Express::Checker.new(repository).check
       Expressir::Express::CheckSarif.new(repository, result.notes).to_h

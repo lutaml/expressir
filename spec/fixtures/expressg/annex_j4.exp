@@ -1,0 +1,21 @@
+-- ISO 10303-11 Annex J scls-j4 gives the declarations without a SCHEMA
+-- wrapper; wrapped here so the fixture parses.
+SCHEMA redecl;
+ENTITY sup_a;
+  attr : sup_b;
+END_ENTITY;
+
+ENTITY sub_a
+  SUBTYPE OF (sup_a);
+  SELF\sup_a.attr : sub_b;
+END_ENTITY;
+
+ENTITY sup_b;
+  num : OPTIONAL NUMBER;
+END_ENTITY;
+
+ENTITY sub_b
+  SUBTYPE OF (sup_b);
+  SELF\sup_b.num : REAL;
+END_ENTITY;
+END_SCHEMA;

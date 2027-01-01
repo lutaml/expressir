@@ -1,0 +1,215 @@
+{
+  "dim": "0.2",
+  "notation": "express-g",
+  "title": "Complete entity level diagram of simple_trees (Page 1 of 1)",
+  "description": "EXPRESS-G entity level diagram of schema simple_trees",
+  "graph": {
+    "id": "schema-simple_trees",
+    "layoutOptions": {
+      "elk.algorithm": "layered",
+      "elk.direction": "DOWN"
+    },
+    "children": [
+      {
+        "id": "entity-super",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "super",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-sub1",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "sub1",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-sub2",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "sub2",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-sub3",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "sub3",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-sub4",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "sub4",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-sub5",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "sub5",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "sc-sc_sub2",
+        "width": 100,
+        "height": 60,
+        "shape": "ellipse",
+        "content": [
+          {
+            "kind": "label",
+            "text": "(ABS)",
+            "role": "title"
+          },
+          {
+            "kind": "label",
+            "text": "*sc_sub2",
+            "role": "title"
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "subtype-sub1-0",
+        "sources": [
+          "entity-super"
+        ],
+        "targets": [
+          "entity-sub1"
+        ],
+        "style": "generalization",
+        "line": "thick",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "subtype-sub2-0",
+        "sources": [
+          "entity-super"
+        ],
+        "targets": [
+          "entity-sub2"
+        ],
+        "style": "generalization",
+        "line": "thick",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "subtype-sub3-0",
+        "sources": [
+          "entity-sub2"
+        ],
+        "targets": [
+          "entity-sub3"
+        ],
+        "style": "generalization",
+        "line": "thick",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "1",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "subtype-sub4-0",
+        "sources": [
+          "entity-sub2"
+        ],
+        "targets": [
+          "entity-sub4"
+        ],
+        "style": "generalization",
+        "line": "thick",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "1",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "subtype-sub5-0",
+        "sources": [
+          "entity-super"
+        ],
+        "targets": [
+          "entity-sub5"
+        ],
+        "style": "generalization",
+        "line": "thick",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "sc-sc_sub2-super",
+        "sources": [
+          "sc-sc_sub2"
+        ],
+        "targets": [
+          "entity-sub2"
+        ],
+        "style": "dependency",
+        "line": "dashed",
+        "ends": {
+          "target": "open-arrow"
+        },
+        "labels": []
+      }
+    ]
+  }
+}

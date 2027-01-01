@@ -1,0 +1,385 @@
+{
+  "dim": "0.2",
+  "notation": "express-g",
+  "title": "Complete entity level diagram of top (Page 1 of 1)",
+  "description": "EXPRESS-G entity level diagram of schema top",
+  "graph": {
+    "id": "schema-top",
+    "layoutOptions": {
+      "elk.algorithm": "layered",
+      "elk.direction": "DOWN"
+    },
+    "children": [
+      {
+        "id": "entity-face",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "face",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-loop",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "loop",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-eloop",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "eloop",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-vloop",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "vloop",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-edge",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "edge",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-vertex",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "vertex",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "sc-sc_loop",
+        "width": 100,
+        "height": 60,
+        "shape": "ellipse",
+        "content": [
+          {
+            "kind": "label",
+            "text": "(ABS)",
+            "role": "title"
+          },
+          {
+            "kind": "label",
+            "text": "*sc_loop",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "xref-geom.surface",
+        "width": 120,
+        "height": 40,
+        "shape": "rounded",
+        "frame": "dashed",
+        "content": [
+          {
+            "kind": "label",
+            "text": "geom.surface",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "xref-geom.curve",
+        "width": 104,
+        "height": 40,
+        "shape": "rounded",
+        "frame": "solid",
+        "content": [
+          {
+            "kind": "label",
+            "text": "geom.curve",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "xref-geom.point",
+        "width": 104,
+        "height": 60,
+        "shape": "rounded",
+        "frame": "solid",
+        "content": [
+          {
+            "kind": "label",
+            "text": "geom.point",
+            "role": "title"
+          },
+          {
+            "kind": "label",
+            "text": "node",
+            "role": "member"
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "subtype-eloop-0",
+        "sources": [
+          "entity-loop"
+        ],
+        "targets": [
+          "entity-eloop"
+        ],
+        "style": "generalization",
+        "line": "thick",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "1",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "subtype-vloop-0",
+        "sources": [
+          "entity-loop"
+        ],
+        "targets": [
+          "entity-vloop"
+        ],
+        "style": "generalization",
+        "line": "thick",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "1",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-face-bounds",
+        "sources": [
+          "entity-face"
+        ],
+        "targets": [
+          "entity-loop"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "bounds L[1:?]",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-face-loc",
+        "sources": [
+          "entity-face"
+        ],
+        "targets": [
+          "xref-geom.surface"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "loc",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-eloop-bound",
+        "sources": [
+          "entity-eloop"
+        ],
+        "targets": [
+          "entity-edge"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "bound L[1:?]",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-vloop-bound",
+        "sources": [
+          "entity-vloop"
+        ],
+        "targets": [
+          "entity-vertex"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "bound",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-edge-start",
+        "sources": [
+          "entity-edge"
+        ],
+        "targets": [
+          "entity-vertex"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "start",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-edge-end",
+        "sources": [
+          "entity-edge"
+        ],
+        "targets": [
+          "entity-vertex"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "end",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-edge-loc",
+        "sources": [
+          "entity-edge"
+        ],
+        "targets": [
+          "xref-geom.curve"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "loc",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-vertex-loc",
+        "sources": [
+          "entity-vertex"
+        ],
+        "targets": [
+          "xref-geom.point"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "loc",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "sc-sc_loop-super",
+        "sources": [
+          "sc-sc_loop"
+        ],
+        "targets": [
+          "entity-loop"
+        ],
+        "style": "dependency",
+        "line": "dashed",
+        "ends": {
+          "target": "open-arrow"
+        },
+        "labels": []
+      }
+    ]
+  }
+}

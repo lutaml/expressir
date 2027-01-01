@@ -1,0 +1,14 @@
+SCHEMA simple_trees;
+ENTITY super; END_ENTITY;
+ENTITY sub1 SUBTYPE OF (super); END_ENTITY;
+-- ISO 10303-11 Annex J scls-j3 writes `ENTITY sub2; SUBTYPE OF (super);`
+-- but the grammar requires SUBTYPE OF on the entity header; normalized here.
+ENTITY sub2 SUBTYPE OF (super); END_ENTITY;
+SUBTYPE_CONSTRAINT sc_sub2 FOR sub2;
+  ABSTRACT;
+  ONEOF(sub3, sub4);
+END_SUBTYPE_CONSTRAINT;
+ENTITY sub3 SUBTYPE OF (sub2); END_ENTITY;
+ENTITY sub4 SUBTYPE OF (sub2); END_ENTITY;
+ENTITY sub5 SUBTYPE OF (super); END_ENTITY;
+END_SCHEMA;

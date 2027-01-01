@@ -1,0 +1,221 @@
+{
+  "dim": "0.2",
+  "notation": "express-g",
+  "title": "Complete schema level diagram of stuff, whatsits, widgets, things, gadgets, whosits (Page 1 of 1)",
+  "description": "EXPRESS-G schema level diagram of stuff, whatsits, widgets, things, gadgets, whosits",
+  "graph": {
+    "id": "schemas-stuff-whatsits-widgets-things-gadgets-whosits",
+    "layoutOptions": {
+      "elk.algorithm": "layered",
+      "elk.direction": "DOWN"
+    },
+    "children": [
+      {
+        "id": "schema-stuff",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "divider": true,
+        "content": [
+          {
+            "kind": "label",
+            "text": "stuff",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "schema-whatsits",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "divider": true,
+        "content": [
+          {
+            "kind": "label",
+            "text": "whatsits",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "schema-widgets",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "divider": true,
+        "content": [
+          {
+            "kind": "label",
+            "text": "widgets",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "schema-things",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "divider": true,
+        "content": [
+          {
+            "kind": "label",
+            "text": "things",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "schema-gadgets",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "divider": true,
+        "content": [
+          {
+            "kind": "label",
+            "text": "gadgets",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "schema-whosits",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "divider": true,
+        "content": [
+          {
+            "kind": "label",
+            "text": "whosits",
+            "role": "title"
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "reference-whatsits-stuff",
+        "sources": [
+          "schema-whatsits"
+        ],
+        "targets": [
+          "schema-stuff"
+        ],
+        "style": "reference",
+        "line": "dashed",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "use-widgets-whosits",
+        "sources": [
+          "schema-widgets"
+        ],
+        "targets": [
+          "schema-whosits"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "use-widgets-gadgets",
+        "sources": [
+          "schema-widgets"
+        ],
+        "targets": [
+          "schema-gadgets"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "reference-widgets-things",
+        "sources": [
+          "schema-widgets"
+        ],
+        "targets": [
+          "schema-things"
+        ],
+        "style": "reference",
+        "line": "dashed",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "use-gadgets-stuff",
+        "sources": [
+          "schema-gadgets"
+        ],
+        "targets": [
+          "schema-stuff"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "reference-gadgets-things",
+        "sources": [
+          "schema-gadgets"
+        ],
+        "targets": [
+          "schema-things"
+        ],
+        "style": "reference",
+        "line": "dashed",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "reference-whosits-stuff",
+        "sources": [
+          "schema-whosits"
+        ],
+        "targets": [
+          "schema-stuff"
+        ],
+        "style": "reference",
+        "line": "dashed",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      },
+      {
+        "id": "reference-whosits-whatsits",
+        "sources": [
+          "schema-whosits"
+        ],
+        "targets": [
+          "schema-whatsits"
+        ],
+        "style": "reference",
+        "line": "dashed",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": []
+      }
+    ]
+  }
+}

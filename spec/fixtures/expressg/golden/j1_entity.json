@@ -1,0 +1,382 @@
+{
+  "dim": "0.2",
+  "notation": "express-g",
+  "title": "Complete entity level diagram of example (Page 1 of 1)",
+  "description": "EXPRESS-G entity level diagram of schema example",
+  "graph": {
+    "id": "schema-example",
+    "layoutOptions": {
+      "elk.algorithm": "layered",
+      "elk.direction": "DOWN"
+    },
+    "children": [
+      {
+        "id": "entity-person",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "person",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-female",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "female",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "entity-male",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "content": [
+          {
+            "kind": "label",
+            "text": "male",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "type-date",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "stroke": "dashed",
+        "content": [
+          {
+            "kind": "label",
+            "text": "date",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "type-hair_type",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "stroke": "dashed",
+        "bars": "right",
+        "content": [
+          {
+            "kind": "label",
+            "text": "hair_type",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "sc-sc_person",
+        "width": 104,
+        "height": 40,
+        "shape": "ellipse",
+        "content": [
+          {
+            "kind": "label",
+            "text": "*sc_person",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "simple-STRING",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "bars": "right",
+        "content": [
+          {
+            "kind": "label",
+            "text": "STRING",
+            "role": "title"
+          }
+        ]
+      },
+      {
+        "id": "simple-INTEGER",
+        "width": 100,
+        "height": 40,
+        "shape": "rect",
+        "bars": "right",
+        "content": [
+          {
+            "kind": "label",
+            "text": "INTEGER",
+            "role": "title"
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "subtype-female-0",
+        "sources": [
+          "entity-person"
+        ],
+        "targets": [
+          "entity-female"
+        ],
+        "style": "generalization",
+        "line": "thick",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "1",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "subtype-male-0",
+        "sources": [
+          "entity-person"
+        ],
+        "targets": [
+          "entity-male"
+        ],
+        "style": "generalization",
+        "line": "thick",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "1",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-person-first_name",
+        "sources": [
+          "entity-person"
+        ],
+        "targets": [
+          "simple-STRING"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "first_name",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-person-last_name",
+        "sources": [
+          "entity-person"
+        ],
+        "targets": [
+          "simple-STRING"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "last_name",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-person-nickname",
+        "sources": [
+          "entity-person"
+        ],
+        "targets": [
+          "simple-STRING"
+        ],
+        "style": "association",
+        "line": "dashed",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "nickname",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-person-birth_date",
+        "sources": [
+          "entity-person"
+        ],
+        "targets": [
+          "type-date"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "birth_date",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-person-children",
+        "sources": [
+          "entity-person"
+        ],
+        "targets": [
+          "entity-person"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "children S[0:?]",
+            "placement": "source",
+            "side": "above"
+          },
+          {
+            "text": "(INV) parents S[0:2]",
+            "placement": "source",
+            "side": "below"
+          }
+        ]
+      },
+      {
+        "id": "attr-person-hair",
+        "sources": [
+          "entity-person"
+        ],
+        "targets": [
+          "type-hair_type"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "hair",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "derived-person-age",
+        "sources": [
+          "entity-person"
+        ],
+        "targets": [
+          "simple-INTEGER"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "(DER) age",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "attr-male-wife",
+        "sources": [
+          "entity-male"
+        ],
+        "targets": [
+          "entity-female"
+        ],
+        "style": "association",
+        "line": "dashed",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "wife",
+            "placement": "source",
+            "side": "above"
+          },
+          {
+            "text": "(INV) husband S[0:1]",
+            "placement": "source",
+            "side": "below"
+          }
+        ]
+      },
+      {
+        "id": "type-date-repr",
+        "sources": [
+          "type-date"
+        ],
+        "targets": [
+          "simple-INTEGER"
+        ],
+        "style": "association",
+        "line": "solid",
+        "ends": {
+          "target": "open-circle"
+        },
+        "labels": [
+          {
+            "text": "A[1:3]",
+            "placement": "source",
+            "side": "above"
+          }
+        ]
+      },
+      {
+        "id": "sc-sc_person-super",
+        "sources": [
+          "sc-sc_person"
+        ],
+        "targets": [
+          "entity-person"
+        ],
+        "style": "dependency",
+        "line": "dashed",
+        "ends": {
+          "target": "open-arrow"
+        },
+        "labels": []
+      }
+    ]
+  }
+}

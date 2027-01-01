@@ -1,0 +1,384 @@
+---
+title: Hosted Validation Service
+parent: CLI Guides
+grand_parent: Guides
+nav_order: 9
+---
+
+== Hosted Validation Service
+
+=== Purpose
+
+The hosted validation service is a self-hostable deployment of the
+Expressir HTTP JSON API for CI pipelines and remote agents: a small
+container that validates EXPRESS schemas and Part 21 populations and
+returns the same deterministic receipts, clause-cited findings and SARIF
+reports as the local `expressir` engine.
+
+The repository ships a reference deployment rather than an operated
+public endpoint:
+
+* a `Dockerfile` and `docker-compose.yml` that install the published
+  Expressir gem and run `expressir serve` under a non-root user;
+* a YAML service configuration (`deploy/service.example.yml`) adding
+  token-per-tenant authentication, a per-tenant rate limiter and a
+  `hosted` mode that disables server-side filesystem path inputs;
+* an OpenAPI 3.1 contract (`docs/openapi.yaml`) extended with inline
+  receipt `sources`, SARIF check reports and the 429 `rate_limited`
+  error;
+* `deploy/smoke.rb`, a smoke test that compares a running service with
+  the local engine for valid and invalid schemas and populations.
+
+The local `expressir serve` and `expressir validate` behavior is
+unchanged: every hosted feature is opt-in through `--config`.
+
+=== References
+
+* link:http-api.html[HTTP API and Remote MCP]
+* link:validation-receipts.html[Validation Receipts]
+* link:github-actions.html[CI with GitHub Actions]
+* OpenAPI contract: `docs/openapi.yaml` (served at `GET /openapi.json`)
+* Container recipe: `Dockerfile`, `docker-compose.yml`,
+  `deploy/service.example.yml`, `deploy/smoke.rb`
+
+=== Concepts
+
+Hosted mode:: `hosted: true` in the service configuration disables
+server-side path inputs (`path`, `paths`, `schema_path`,
+`population_path`, `base_path`, `revised_path`, `xml_path`,
+`configuration_path`, `manifest`, `stepmod`, `sign_key`). Requests that
+name a server file are rejected with 400 `invalid_input`; clients send
+inline `source`/`sources` content only.
+Tenant:: The id attached to a bearer token in `auth.tokens`. Requests
+authenticated through the token map carry `X-Expressir-Tenant: <id>`,
+and rate-limit buckets are keyed by tenant (unauthenticated requests are
+keyed by client address).
+Rate limit:: A per-process token bucket: `requests` tokens per
+`window_seconds`. Responses carry `RateLimit-Limit`,
+`RateLimit-Remaining` and `RateLimit-Reset`; an exhausted bucket
+answers 429 `rate_limited` with `Retry-After` seconds.
+Inline receipt:: `POST /v1/receipt` with `sources: [{path, source}]`.
+The `path` is a label recorded in the receipt only (never read from or
+written to the server filesystem); the text is staged in a private
+temporary directory and parsed and checked exactly like a file. With
+`timestamp: false` (the default) the receipt bytes are identical to
+`expressir receipt --no-timestamp FILE` for a file with that name and
+content.
+SARIF:: `POST /v1/check` with `format: "sarif"` returns a deterministic
+SARIF 2.1.0 document as `application/sarif+json; charset=utf-8`,
+byte-equivalent (as a JSON document) to `expressir validate check
+--format sarif` for the same file; `artifact_path` labels the inline
+source's `artifactLocation` URI.
+Canonical receipt:: See link:validation-receipts.html[Validation
+Receipts]: sorted keys, compact JSON, `receipt_digest` SHA-256 over the
+canonical receipt without `receipt_digest` and `signature`. Identical
+requests yield identical response bytes.
+
+=== Quick start with Docker Compose
+
+.  Set a bearer token and start the reference deployment:
+
++
+[source, sh]
+----
+EXPRESSIR_TOKEN_DEMO=change-me docker compose up --build
+----
+
+.  Check liveness and call the validation endpoints:
+
++
+[source, sh]
+----
+TOKEN=change-me
+curl -s http://127.0.0.1:8080/v1/health
+
+curl -s -X POST http://127.0.0.1:8080/v1/receipt \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"sources":[{"path":"demo.exp","source":"SCHEMA demo; ENTITY e; x : INTEGER; END_ENTITY; END_SCHEMA;"}]}'
+----
+
+.  Run the smoke test against the running service, comparing receipts
+   and SARIF with the local CLI:
+
++
+[source, sh]
+----
+EXPRESSIR_SMOKE_TOKEN=change-me EXPECT_HOSTED=1 \
+  ruby deploy/smoke.rb http://127.0.0.1:8080
+----
+
+The compose file mounts `deploy/service.example.yml` at
+`/etc/expressir/service.yml`, runs the container read-only with a
+writable `/tmp` tmpfs for inline-source staging, and relies on the image
+health check (`GET /v1/health`).
+
+=== Building and running the image directly
+
+The `Dockerfile` installs the published Expressir gem (with its
+precompiled Linux native core) on `ruby:4.0-slim`. Pin the release for
+reproducible deployments:
+
+[source, sh]
+----
+docker build -t expressir-validation \
+  --build-arg EXPRESSIR_VERSION=2.5.55 .
+
+docker run --rm -p 8080:8080 \
+  -e EXPRESSIR_TOKEN_DEMO=change-me \
+  -v "$PWD/deploy/service.example.yml:/etc/expressir/service.yml:ro" \
+  --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+  expressir-validation
+----
+
+To run the service without a config file, pass the usual `serve` flags
+after the image name (the image entrypoint is `expressir serve`):
+
+[source, sh]
+----
+docker run --rm -p 8080:8080 -e TOKEN=change-me expressir-validation \
+  --host 0.0.0.0 --port 8080 --token-env TOKEN
+----
+
+Other container platforms (Kubernetes, ECS, Cloud Run): run the same
+image with the YAML config mounted as a file, expose port 8080, and use
+`GET /v1/health` as the liveness/readiness probe. Terminate TLS at the
+ingress or reverse proxy; the server speaks plain HTTP/1.1 and sends no
+wall-clock headers.
+
+=== Service configuration
+
+`expressir serve --config FILE` (or `EXPRESSIR_SERVE_CONFIG=FILE`) loads
+a YAML configuration. Explicit CLI flags override the file, and the file
+overrides defaults. Unknown keys are rejected at startup.
+
+[source, yaml]
+----
+hosted: true
+
+server:
+  host: 0.0.0.0
+  port: 8080
+  max_body: 2097152
+  timeout: 60
+  allowed_origins:
+    - https://ci.example.com
+
+auth:
+  tokens:
+    - tenant: demo
+      token_env: EXPRESSIR_TOKEN_DEMO
+    - tenant: ci
+      token_file: /run/secrets/expressir_ci_token
+    # - tenant: local
+    #   token: only-for-development
+
+rate_limit:
+  requests: 120
+  window_seconds: 60
+----
+
+[cols="1,3",options="header"]
+|===
+| Key | Meaning
+| `hosted` | `true` rejects every server-side path input (400 `invalid_input`) and allows only inline `source`/`sources` input. Default `false`.
+| `server.host` | Bind address for the container (default `127.0.0.1`).
+| `server.port` | TCP port (default `8080`; `0` picks an ephemeral port).
+| `server.max_body` | Request body limit in bytes (default `10485760`; 413 beyond it).
+| `server.timeout` | Read and handler execution timeout in seconds (default `60`; `0` disables).
+| `server.allowed_origins` | Extra `Origin` values allowed by the Origin check (localhost is always allowed).
+| `auth.tokens[]` | Token-to-tenant entries. Each sets `tenant` (default `default`) and exactly one of `token_env` (environment variable), `token_file` (file containing the secret) or `token` (literal, development only).
+| `rate_limit.requests` | Token-bucket capacity per tenant (or client address when unauthenticated).
+| `rate_limit.window_seconds` | Refill period for the bucket.
+|===
+
+Token secrets are resolved at startup; a missing environment variable
+or token file aborts startup with a clear error. A config `auth.tokens`
+map takes precedence over `EXPRESSIR_HTTP_TOKEN`; an explicit
+`--token-env` flag overrides the config's token map with a single token.
+`GET /v1/health` is always exempt from authentication, and when
+rate limiting is configured it is bucketed by client address like any
+other unauthenticated request.
+
+=== Authentication, tenancy and rate limits
+
+Every request except `GET /v1/health` requires `Authorization: Bearer
+TOKEN` when tokens are configured. Token comparison uses a
+fixed-length constant-time compare and checks every configured token.
+Successful token-map requests carry:
+
+[source, http]
+----
+X-Expressir-Tenant: demo
+RateLimit-Limit: 120
+RateLimit-Remaining: 119
+RateLimit-Reset: 1
+----
+
+When the bucket is empty the service answers with:
+
+[source, http]
+----
+HTTP/1.1 429 Too Many Requests
+Retry-After: 1
+RateLimit-Limit: 120
+RateLimit-Remaining: 0
+RateLimit-Reset: 1
+Content-Type: application/json; charset=utf-8
+
+{"error":{"code":"rate_limited","message":"Rate limit exceeded; retry after 1 seconds"}}
+----
+
+Buckets are per tenant (`tenant:<id>`) and isolated: exhausting one
+tenant's quota does not affect another. Limiter state is in memory per
+process and resets on restart; scale out behind a shared gateway rate
+limit if you run several replicas. Response bodies remain deterministic;
+rate-limit headers depend on usage.
+
+Tenancy is also audit-friendly: every authenticated response identifies
+the calling tenant in `X-Expressir-Tenant`, and tokens are never echoed
+back or written to logs.
+
+=== Validating from CI and agents
+
+==== Receipts for valid and invalid schemas
+
+[source, sh]
+----
+curl -s -X POST http://127.0.0.1:8080/v1/receipt \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "sources": [
+      {"path": "demo.exp", "source": "SCHEMA demo; ENTITY e; x : INTEGER; END_ENTITY; END_SCHEMA;"}
+    ]
+  }'
+----
+
+The response body is the canonical receipt JSON. For an invalid schema
+the receipt records clause-cited error findings and `summary.ok: false`;
+`expressir receipt` exits 0 either way, so gate CI on `summary.ok` or
+download the receipt and run `expressir verify-receipt receipt.json`
+with the local schema file (the recorded `path` resolver checks the
+digest and re-runs the checker). Inline receipts are byte-identical to:
+
+[source, sh]
+----
+# in a directory containing demo.exp with the same bytes
+expressir receipt --no-timestamp demo.exp
+----
+
+Rules for `sources`:
+
+* non-empty array of `{"path": ..., "source": ...}` objects;
+* `source` is the EXPRESS text; `path` defaults to `source-<n>.exp` and
+  must be a normalized relative path (no leading `/`, no `..`, no empty
+  or `.` segments, no control characters);
+* labels must be unique; entries are sorted by `path` so input order
+  does not change the receipt;
+* `sources` is mutually exclusive with `paths`/`path`; `timestamp`
+  defaults to `false` (deterministic) and `dialect` mirrors the CLI;
+* `sign_key` is a server-side path and is therefore rejected in hosted
+  mode — sign receipts locally with `expressir receipt --sign` when
+  signatures are required.
+
+==== Semantic checks and SARIF
+
+[source, sh]
+----
+curl -s -X POST http://127.0.0.1:8080/v1/check \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "source": "SCHEMA demo; ENTITY e; x : INTEGER; END_ENTITY; END_SCHEMA;",
+    "format": "sarif",
+    "artifact_path": "schemas/demo.exp"
+  }'
+----
+
+`format` is `json` (default; the same object as the `check` MCP tool)
+or `sarif` (SARIF 2.1.0, served as `application/sarif+json;
+charset=utf-8`). `artifact_path` is only valid with `format: "sarif"`
+and inline `source`; it is a label for the SARIF `artifactLocation`
+URI (no file is read) and defaults to `<schema id>.exp`. The report is
+identical to `expressir validate check --format sarif schemas/demo.exp`.
+
+==== Population validation
+
+[source, sh]
+----
+curl -s -X POST http://127.0.0.1:8080/v1/validate \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "mode": "semantic",
+    "schema_source": "SCHEMA demo; ENTITY e; x : INTEGER; WHERE WR1 : x > 0; END_ENTITY; END_SCHEMA;",
+    "population_source": "ISO-10303-21;\nHEADER;\nFILE_NAME('d.p21','2026-12-31T00:00:00',('a'),('o'),'p','s','z');\nFILE_SCHEMA(('DEMO'));\nENDSEC;\nDATA;\n#1=E(-5);\nENDSEC;\nEND-ISO-10303-21;\n"
+  }'
+----
+
+`mode` selects `exchange` (ISO 10303-21 clause 12 structure, default),
+`semantic` (WHERE/UNIQUE/RULE findings with rule ids and clause
+citations) or `typing` (ISO 10303-11 9.2.5 instance typing). Responses
+match the local engine tool results and are deterministic.
+
+=== Parity with the local engine
+
+The service runs the same Expressir core and tool registry as the CLI
+and MCP server. Equivalence is verified by specs and by
+`deploy/smoke.rb`, which compares a live service against the local CLI:
+
+[cols="2,3",options="header"]
+|===
+| Hosted request | Local equivalent compared by the smoke test
+| `POST /v1/receipt` with `sources` | `expressir receipt --no-timestamp FILE` (byte-identical)
+| `POST /v1/check` with source | `expressir validate check --json FILE` (`valid`/`errors`/`warnings`)
+| `POST /v1/check` with `format: "sarif"` | `expressir validate check --format sarif FILE` (JSON document equal)
+| `POST /v1/validate` modes | engine tool results; valid/invalid outcomes and finding ids asserted, responses byte-identical across repeats
+|===
+
+`deploy/smoke.rb` accepts `EXPRESSIR_BIN` (for example `bundle exec
+expressir` or a path to a wrapper) and skips the CLI comparison with an
+explicit `SKIP` line when no local CLI is available. Set
+`EXPECT_HOSTED=1` to also assert that path inputs are rejected.
+
+=== Smoke and test commands
+
+[source, sh]
+----
+# Ruby integration specs (in a checkout with dev gems)
+bundle exec rspec spec/expressir/http_api/
+
+# Live service smoke test
+EXPRESSIR_SMOKE_TOKEN=change-me EXPECT_HOSTED=1 \
+  bundle exec ruby deploy/smoke.rb http://127.0.0.1:8080
+----
+
+=== Security notes
+
+* Default `expressir serve` stays loopback-only (`127.0.0.1`) and
+  unchanged; the reference container config binds `0.0.0.0` with
+  `auth.tokens` configured and `hosted: true`.
+* Hosted mode is the boundary that keeps remote callers from reading
+  server files: do not set `hosted: false` on a network-exposed service
+  unless all path inputs are trusted.
+* Inline sources are written to a private temporary directory under
+  `Dir.tmpdir` for the duration of one request and removed afterwards;
+  container deployments should provide a writable `/tmp` (the compose
+  file mounts a tmpfs).
+* Terminate TLS at a reverse proxy/ingress; bearer tokens are sent in
+  clear text over plain HTTP otherwise.
+* No telemetry or outbound network access is performed by the service.
+* Rate limiting is in-process and best-effort; use your ingress rate
+  limits as the outer guard for public deployments.
+
+=== Troubleshooting
+
+|===
+| Symptom | Cause and fix
+| Startup error `environment variable ... is not set or empty` | An `auth.tokens` entry references `token_env`; export the variable in the container environment or use `token_file`.
+| 400 `invalid_input` mentioning "disabled on this hosted service" | Request used a path input under `hosted: true`; send inline `source` or `sources` instead.
+| 401 `unauthorized` on `GET /openapi.json` | Tokens are configured; send `Authorization: Bearer <token>`. `GET /v1/health` stays public.
+| 429 `rate_limited` | Bucket exhausted for the tenant or client address; wait `Retry-After` seconds or raise `rate_limit.requests`.
+| `artifact_path requires format sarif` / `requires source` | `artifact_path` labels inline SARIF results only; pair it with `format: "sarif"` and `source`.
+|===

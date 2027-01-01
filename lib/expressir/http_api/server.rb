@@ -11,11 +11,12 @@ module Expressir
     # One request per connection (responses always carry
     # `Connection: close`), one thread per connection. The server
     # enforces body-size limits, read and execution timeouts, Origin
-    # validation and optional bearer-token authentication, then
-    # delegates to a handler object whose `#call(request)` returns a
-    # Response (or a Stream for server-pushed SSE). No wall-clock time
-    # is written to responses, so identical requests yield identical
-    # response bytes.
+    # validation and bearer-token authentication (a single token, or a
+    # token-to-tenant map for the hosted service), optional per-tenant
+    # rate limiting, then delegates to a handler object whose
+    # `#call(request)` returns a Response (or a Stream for server-pushed
+    # SSE). No wall-clock time is written to responses, so identical
+    # requests yield identical response bytes.
     class Server
       DEFAULT_HOST = "127.0.0.1"
       DEFAULT_PORT = 8080
@@ -43,6 +44,7 @@ module Expressir
         413 => "Content Too Large",
         415 => "Unsupported Media Type",
         422 => "Unprocessable Content",
+        429 => "Too Many Requests",
         431 => "Request Header Fields Too Large",
         500 => "Internal Server Error",
         501 => "Not Implemented",
@@ -58,7 +60,8 @@ module Expressir
                      max_body: DEFAULT_MAX_BODY,
                      read_timeout: DEFAULT_TIMEOUT,
                      request_timeout: DEFAULT_TIMEOUT,
-                     token: nil, allowed_origins: [], public_paths: [],
+                     token: nil, tokens: nil, rate_limiter: nil,
+                     allowed_origins: [], public_paths: [],
                      shutdown_timeout: DEFAULT_SHUTDOWN_TIMEOUT)
         unless handler.respond_to?(:call)
           raise ArgumentError, "handler must respond to #call"
@@ -71,6 +74,12 @@ module Expressir
         @read_timeout = normalize_timeout(read_timeout)
         @request_timeout = normalize_timeout(request_timeout)
         @token = token.to_s.empty? ? nil : token.to_s
+        @tokens = normalize_tokens(tokens)
+        unless rate_limiter.nil? || rate_limiter.is_a?(RateLimiter)
+          raise ArgumentError, "rate_limiter must be an Expressir::HttpApi::RateLimiter"
+        end
+
+        @rate_limiter = rate_limiter
         @allowed_origins = Array(allowed_origins).map(&:to_s)
         @public_paths = Array(public_paths).map(&:to_s)
         @shutdown_timeout = shutdown_timeout.to_f
@@ -237,11 +246,13 @@ module Expressir
       def dispatch(request)
         check_origin(request)
         check_auth(request)
+        limit = check_rate_limit(request)
         response = execute_handler(request)
         unless response.is_a?(Response) || response.is_a?(Stream)
           raise Error.internal("handler returned an invalid response")
         end
 
+        apply_response_headers(response, request, limit)
         response
       rescue HttpApi::Error
         raise
@@ -272,14 +283,81 @@ module Expressir
       end
 
       def check_auth(request)
+        return if @public_paths.include?(request.path)
+
+        if !@tokens.empty?
+          tenant = match_tenant(bearer_token(request.header("authorization")))
+          raise Error.unauthorized unless tenant
+
+          request.tenant = tenant
+          return
+        end
+
         token = @token
         return unless token
-        return if @public_paths.include?(request.path)
 
         supplied = bearer_token(request.header("authorization"))
         return if supplied && secure_compare(supplied, token)
 
         raise Error.unauthorized
+      end
+
+      def match_tenant(supplied)
+        return nil if supplied.nil? || supplied.empty?
+
+        matched = nil
+        @tokens.each do |token, tenant|
+          matched = tenant if secure_compare(supplied, token)
+        end
+        matched
+      end
+
+      def check_rate_limit(request)
+        return nil unless @rate_limiter
+
+        result = @rate_limiter.check(rate_limit_key(request))
+        return result if result.allowed?
+
+        raise Error.rate_limited(
+          result.retry_after, limit: result.limit,
+                              remaining: result.remaining,
+                              reset: result.reset_after
+        )
+      end
+
+      def rate_limit_key(request)
+        tenant = request.tenant
+        return "tenant:#{tenant}" if tenant
+
+        address = request.remote_addr.to_s
+        address.empty? ? "anonymous" : "ip:#{address}"
+      end
+
+      def apply_response_headers(response, request, limit)
+        headers = response.headers
+        if request.tenant
+          headers["X-Expressir-Tenant"] = request.tenant.to_s
+        end
+        return unless limit
+
+        headers["RateLimit-Limit"] = limit.limit.to_s
+        headers["RateLimit-Remaining"] = limit.remaining.to_s
+        headers["RateLimit-Reset"] = limit.reset_after.to_s
+      end
+
+      def normalize_tokens(tokens)
+        return [] if tokens.nil?
+
+        unless tokens.is_a?(Hash)
+          raise ArgumentError, "tokens must be a Hash of token => tenant"
+        end
+
+        tokens.filter_map do |token, tenant|
+          value = token.to_s
+          next if value.empty?
+
+          [value, tenant.nil? || tenant.to_s.empty? ? "default" : tenant.to_s]
+        end
       end
 
       def bearer_token(header)

@@ -1470,6 +1470,32 @@ performed. `path` inputs read files on the server host by design; do not
 expose the server to untrusted networks without authentication and filesystem
 scoping.
 
+Hosted validation service: `expressir serve --config service.yml` (or
+`EXPRESSIR_SERVE_CONFIG`) runs the same API as a self-hostable endpoint for
+CI and remote agents. The YAML config adds token-per-tenant bearer auth
+(`auth.tokens`; authenticated responses carry `X-Expressir-Tenant`), a
+per-tenant token-bucket rate limiter (`rate_limit`; `RateLimit-*` headers and
+429 `rate_limited` with `Retry-After`) and `hosted: true` mode, which rejects
+server-side path inputs and accepts inline content only. `POST /v1/receipt`
+with `sources` returns a canonical receipt byte-identical to
+`expressir receipt --no-timestamp FILE`; `POST /v1/check` with
+`format: "sarif"` returns SARIF 2.1.0 (`application/sarif+json`) matching
+`expressir validate check --format sarif`. Explicit CLI flags override the
+config file, and local `expressir serve` behavior is unchanged without
+`--config`.
+
+[source, sh]
+----
+EXPRESSIR_TOKEN_DEMO=change-me docker compose up --build
+EXPRESSIR_SMOKE_TOKEN=change-me EXPECT_HOSTED=1 ruby deploy/smoke.rb http://127.0.0.1:8080
+----
+
+The reference container recipe (`Dockerfile`, `docker-compose.yml`,
+`deploy/service.example.yml`, `deploy/smoke.rb`) installs the published gem
+and runs `expressir serve` as a non-root user; see
+link:docs/_guides/cli/hosted-validation.adoc[Hosted Validation Service] for
+the configuration reference, CI/agent examples and security notes.
+
 Agent packaging: the Claude Code / agent skill ships at
 link:skills/expressir/SKILL.md[skills/expressir/SKILL.md] with references and
 examples, the MCP registry metadata at link:server.json[server.json]

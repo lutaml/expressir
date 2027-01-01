@@ -17,7 +17,7 @@ RSpec.describe Expressir::Express::CheckSarif do
 
   def write_source(name, source)
     path = File.join(support_dir, "#{name}.exp")
-    File.write(path, source)
+    File.binwrite(path, source)
     path
   end
 
@@ -206,7 +206,7 @@ RSpec.describe Expressir::Express::CheckSarif do
 
     it "percent-encodes spaces in artifact URIs" do
       spaced = File.join(support_dir, "with space.exp")
-      File.write(spaced, source)
+      File.binwrite(spaced, source)
       repository = Expressir::Express::Parser.from_file(spaced)
       schema = repository.schemas.first
       note = note_for(schema, id: :check_agg_type, message: "bounds")
@@ -215,6 +215,55 @@ RSpec.describe Expressir::Express::CheckSarif do
              "physicalLocation", "artifactLocation", "uri")
 
       expect(uri).to include("with%20space.exp")
+    end
+
+    it "uses inline source bytes and artifact_path for inline models" do
+      inline_source = <<~EXP
+        SCHEMA bad;
+        ENTITY e;
+          items : LIST [5:2] OF STRING;
+        END_ENTITY;
+        END_SCHEMA;
+      EXP
+      inline_model = Expressir::Express::Parser.from_exp(inline_source)
+      inline_checker = Expressir::Express::Checker.new(inline_model).check
+      inline = described_class.new(
+        inline_model, inline_checker.notes,
+        inline_source: inline_source, artifact_path: "schemas\\bad.exp"
+      ).to_h
+      Dir.mktmpdir("exp-sarif-inline-") do |dir|
+        reference = Dir.chdir(dir) do
+          FileUtils.mkdir_p("schemas")
+          File.binwrite("schemas/bad.exp", inline_source)
+          repository = Expressir::Express::Parser.from_files(
+            ["schemas/bad.exp"],
+          )
+          checker = Expressir::Express::Checker.new(repository).check
+          described_class.new(repository, checker.notes).to_h
+        end
+        # The core checker returns notes without nodes, so the region falls
+        # back to the schema declaration (line 1); the Ruby walk attaches the
+        # offending attribute node (line 3).
+        note = inline_checker.notes.first
+        expected_line = if note.node
+                          line_map = Expressir::Express::LineMap.new(
+                            inline_source,
+                          )
+                          line_map.line_number(note.node.source_offset)
+                        else
+                          1
+                        end
+        aggregate_failures do
+          expect(inline).to eq(reference)
+          expect(inline.dig("runs", 0, "results", 0, "locations", 0,
+                            "physicalLocation", "artifactLocation", "uri"))
+            .to eq("schemas/bad.exp")
+          expect(inline.dig("runs", 0, "results", 0, "locations", 0,
+                            "physicalLocation", "region", "startLine"))
+            .to eq(expected_line)
+          expect(expected_line).to be_between(1, 5)
+        end
+      end
     end
   end
 

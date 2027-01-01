@@ -43,6 +43,16 @@ module Expressir
               message: "Origin not allowed: #{origin}")
         end
 
+        def rate_limited(retry_after, limit: nil, remaining: 0, reset: nil)
+          headers = { "Retry-After" => retry_after.to_s }
+          headers["RateLimit-Limit"] = limit.to_s unless limit.nil?
+          headers["RateLimit-Remaining"] = remaining.to_s unless remaining.nil?
+          headers["RateLimit-Reset"] = reset.to_s unless reset.nil?
+          new(status: 429, code: "rate_limited",
+              message: "Rate limit exceeded; retry after #{retry_after} seconds",
+              headers: headers)
+        end
+
         def payload_too_large(limit)
           new(status: 413, code: "payload_too_large",
               message: "Request body exceeds the maximum size of #{limit} bytes")

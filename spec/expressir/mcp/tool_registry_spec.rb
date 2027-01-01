@@ -308,6 +308,42 @@ RSpec.describe Expressir::Mcp::ToolRegistry do
         expect(tool_error("check", { "source" => "$$$ not express" })).not_to be_empty
       end
     end
+
+    it "returns a deterministic SARIF 2.1.0 report when format is sarif" do
+      args = {
+        "source" => MCP_BAD_SCHEMA, "format" => "sarif",
+        "artifact_path" => "schemas/bad.exp"
+      }
+      first = tool_json("check", args)
+      second = tool_json("check", args)
+      aggregate_failures do
+        expect(first).to eq(second)
+        expect(first["version"]).to eq("2.1.0")
+        expect(first.dig("runs", 0, "tool", "driver", "name"))
+          .to eq("Expressir")
+        expect(first.dig("runs", 0, "results")).not_to be_empty
+        expect(first.dig("runs", 0, "results", 0, "locations", 0,
+                         "physicalLocation", "artifactLocation", "uri"))
+          .to eq("schemas/bad.exp")
+      end
+    end
+
+    it "validates the check format and artifact_path options" do
+      aggregate_failures do
+        expect(tool_error("check", { "source" => MCP_DEMO_SCHEMA, "format" => "xml" }))
+          .to include("format must be one of")
+        expect(tool_error("check", { "source" => MCP_DEMO_SCHEMA,
+                                     "artifact_path" => "a.exp" }))
+          .to include("requires format sarif")
+        expect(tool_error("check", { "path" => "x.exp", "format" => "sarif",
+                                     "artifact_path" => "a.exp" }))
+          .to include("requires source")
+        expect(tool_error("check", { "source" => MCP_DEMO_SCHEMA,
+                                     "format" => "sarif",
+                                     "artifact_path" => "" }))
+          .to include("artifact_path must be")
+      end
+    end
   end
 
   describe "format" do

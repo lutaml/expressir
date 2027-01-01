@@ -227,10 +227,18 @@ module Expressir
       # @param notes [Array<Expressir::Express::Checker::Note>] checker
       #   findings
       # @param tool_version [String, nil] driver version override
-      def initialize(repository, notes, tool_version: nil)
+      # @param inline_source [String, nil] EXPRESS source text for inline
+      #   models parsed without a file, so regions can still be computed
+      #   (expressir#1098)
+      # @param artifact_path [String, nil] artifactLocation URI for
+      #   inline models (a label only; defaults to <schema id>.exp)
+      def initialize(repository, notes, tool_version: nil, inline_source: nil,
+                     artifact_path: nil)
         @repository = repository
         @notes = Array(notes)
         @tool_version = (tool_version || Expressir::VERSION).to_s
+        @inline_source = inline_source
+        @artifact_path = artifact_path
         @schemas = build_schema_index
         @sources = {}
         @line_maps = {}.compare_by_identity
@@ -388,27 +396,40 @@ module Expressir
       end
 
       # Raw source bytes for a path, BOM-stripped to match the parser's
-      # source offsets. Cached per path; nil when unreadable.
+      # source offsets. Cached per path; nil when unreadable. For inline
+      # models without a file path, the inline source bytes are used.
       def source_for(path)
-        return nil if path.nil? || path.to_s.empty?
+        if path.nil? || path.to_s.empty?
+          return nil if @inline_source.nil?
+          return @sources[:inline] if @sources.key?(:inline)
+
+          return @sources[:inline] = strip_bom(@inline_source.b)
+        end
         return @sources[path] if @sources.key?(path)
 
         @sources[path] = begin
-          bytes = File.binread(path)
-          if bytes.bytesize >= 3 && bytes.getbyte(0) == 0xEF &&
-              bytes.getbyte(1) == 0xBB && bytes.getbyte(2) == 0xBF
-            bytes.byteslice(3..)
-          else
-            bytes
-          end
+          strip_bom(File.binread(path))
         rescue SystemCallError, IOError
           nil
+        end
+      end
+
+      def strip_bom(bytes)
+        if bytes.bytesize >= 3 && bytes.getbyte(0) == 0xEF &&
+            bytes.getbyte(1) == 0xBB && bytes.getbyte(2) == 0xBF
+          bytes.byteslice(3..)
+        else
+          bytes
         end
       end
 
       # ---- artifact URI ----
 
       def uri_for(path, schema)
+        if @artifact_path && !@artifact_path.to_s.empty?
+          return escape_uri(@artifact_path.to_s.tr("\\", "/"))
+        end
+
         if path.nil? || path.to_s.empty?
           name = schema.respond_to?(:id) ? schema.id.to_s : ""
           return name.empty? ? "unknown.exp" : "#{name}.exp"

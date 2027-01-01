@@ -126,6 +126,19 @@ checker's Ruby walk is used for receipts so every finding carries its
 model node and source location; findings are identical to the core
 checker's output.
 
+=== Inline sources and the hosted service
+
+`Expressir::ValidationReceipt.generate_sources(sources, ...)` and
+`POST /v1/receipt` with `sources: [{"path": ..., "source": ...}]` emit
+the same canonical receipt for in-memory EXPRESS text: `path` is a
+normalized relative label recorded in the receipt only (no server file
+is read), and the text is staged in a temporary directory, parsed and
+checked exactly like a file. With `timestamp: false` the output is
+byte-identical to `expressir receipt --no-timestamp FILE` for a file
+with that name and content, and entries are sorted by `path` so request
+order does not matter. See link:hosted-validation.html[Hosted
+Validation Service] for the HTTP deployment.
+
 == Verifying receipts
 
 [source,bash]
@@ -203,6 +216,12 @@ json = Expressir::ValidationReceipt.generate(
 
 # Receipt hash without serializing
 receipt = Expressir::ValidationReceipt.build(["schema.exp"], timestamp: false)
+
+# Receipt for inline EXPRESS text (same bytes as a file receipt)
+json = Expressir::ValidationReceipt.generate_sources(
+  [{ "path" => "schema.exp", "source" => File.read("schema.exp") }],
+  timestamp: false,
+)
 
 # Verify a receipt hash / JSON / file
 result = Expressir::ValidationReceipt.verify(receipt)

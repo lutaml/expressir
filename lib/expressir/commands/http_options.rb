@@ -21,16 +21,22 @@ module Expressir
       module_function
 
       # Builds (but does not bind) the HTTP server around `handler`.
-      def build_server(options, handler:, default_port:, public_paths: [])
-        host = host_option(options)
-        port = port_option(options, default_port)
+      # `config` is an optional Expressir::HttpApi::ServiceConfig whose
+      # values fill in any option not given on the CLI (CLI flags win;
+      # defaults win over nothing).
+      def build_server(options, handler:, default_port:, public_paths: [],
+                       config: nil)
+        host = host_option(options, config)
+        port = port_option(options, default_port, config)
         max_body = positive_integer(
-          option(options, :max_body), DEFAULT_MAX_BODY, "max-body"
+          option_or_config(options, :max_body, config, "max_body"),
+          DEFAULT_MAX_BODY, "max-body"
         )
-        timeout = timeout_option(option(options, :timeout))
-        token = resolve_token(option(options, :token_env))
+        timeout = timeout_option(option_or_config(options, :timeout, config, "timeout"))
+        token, tokens = resolve_auth(options, config)
         origins = allowed_origins(option(options, :allow_origin))
-        warn_non_loopback(host, token)
+        origins = config.allowed_origins if origins.empty? && config
+        warn_non_loopback(host, token || (tokens && !tokens.empty?))
 
         Expressir::HttpApi::Server.new(
           handler: handler,
@@ -40,6 +46,8 @@ module Expressir
           read_timeout: timeout,
           request_timeout: timeout,
           token: token,
+          tokens: tokens,
+          rate_limiter: config&.rate_limiter,
           allowed_origins: origins,
           public_paths: public_paths,
         )
@@ -61,15 +69,17 @@ module Expressir
         restore_signal_handlers(previous)
       end
 
-      def host_option(options)
+      def host_option(options, config = nil)
         value = option(options, :host)
-        return DEFAULT_HOST if value.nil? || value.to_s.strip.empty?
+        value = config_server_value(config, "host") if blank?(value)
+        return DEFAULT_HOST if blank?(value)
 
         value.to_s.strip
       end
 
-      def port_option(options, default_port)
+      def port_option(options, default_port, config = nil)
         value = option(options, :port)
+        value = config_server_value(config, "port") if value.nil?
         return default_port if value.nil?
 
         port = parse_integer(value, "port")
@@ -78,6 +88,21 @@ module Expressir
                 "invalid --port #{value.inspect}: must be between 0 and 65535"
         end
         port
+      end
+
+      def option_or_config(options, key, config, config_key)
+        value = option(options, key)
+        return value unless value.nil?
+
+        config_server_value(config, config_key)
+      end
+
+      def config_server_value(config, key)
+        config&.server&.fetch(key, nil)
+      end
+
+      def blank?(value)
+        value.nil? || value.to_s.strip.empty?
       end
 
       def positive_integer(value, default, label)
@@ -117,6 +142,22 @@ module Expressir
         Float(value.to_s.strip)
       rescue ArgumentError, TypeError
         raise Thor::Error, "invalid --#{label} #{value.inspect}: must be a number"
+      end
+
+      # Resolves authentication: an explicit --token-env (or
+      # EXPRESSIR_HTTP_TOKEN when no config supply) yields one bearer
+      # token; a config file's auth.tokens yields the token-to-tenant
+      # map. Returns [token, tokens].
+      def resolve_auth(options, config)
+        token_env = option(options, :token_env)
+        unless blank?(token_env)
+          return [resolve_token(token_env), nil]
+        end
+        if config && !config.tokens.empty?
+          return [nil, config.tokens]
+        end
+
+        [resolve_token(token_env), nil]
       end
 
       # Resolves the required bearer token: the named environment

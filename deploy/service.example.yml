@@ -1,0 +1,37 @@
+# Expressir hosted validation service configuration (expressir#1098).
+#
+# Load with `expressir serve --config service.yml` or by mounting this
+# file at /etc/expressir/service.yml in the container image.
+#
+# Precedence: defaults < this file < explicit CLI flags.
+# Every section is optional; unknown keys are rejected at startup.
+
+# hosted: true disables server-side path inputs (path, paths, schema_path,
+# population_path, base_path, revised_path, xml_path, configuration_path,
+# manifest, stepmod, sign_key). Clients must send inline source/sources
+# content, which the service stages in a private temporary directory.
+hosted: true
+
+server:
+  host: 0.0.0.0
+  port: 8080
+  max_body: 2097152
+  timeout: 60
+  # allowed_origins:
+  #   - https://ci.example.com
+
+auth:
+  # Each entry maps one bearer token to a tenant id. Secrets are read at
+  # startup from token_env, token_file, or a literal token (local
+  # development only); exactly one source per entry is required.
+  tokens:
+    - tenant: demo
+      token_env: EXPRESSIR_TOKEN_DEMO
+    # - tenant: ci
+    #   token_file: /run/secrets/expressir_ci_token
+
+rate_limit:
+  # Per-tenant (authenticated) or per-client-address (unauthenticated)
+  # token bucket: `requests` tokens per `window_seconds`.
+  requests: 120
+  window_seconds: 60

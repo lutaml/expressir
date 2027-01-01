@@ -13,5 +13,7 @@ module Expressir
     autoload :Server, "#{__dir__}/http_api/server"
     autoload :OpenApi, "#{__dir__}/http_api/open_api"
     autoload :App, "#{__dir__}/http_api/app"
+    autoload :RateLimiter, "#{__dir__}/http_api/rate_limiter"
+    autoload :ServiceConfig, "#{__dir__}/http_api/service_config"
   end
 end

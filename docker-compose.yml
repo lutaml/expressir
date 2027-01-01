@@ -1,0 +1,29 @@
+# Expressir hosted validation service - local reference deployment
+# (expressir#1098).
+#
+#   EXPRESSIR_TOKEN_DEMO=change-me docker compose up --build
+#
+# Then point CI or an agent at http://127.0.0.1:8080 with
+# `Authorization: Bearer change-me`. See
+# docs/_guides/cli/hosted-validation.adoc for the full deployment guide.
+name: expressir-validation
+
+services:
+  expressir:
+    build:
+      context: .
+      args:
+        EXPRESSIR_VERSION: ${EXPRESSIR_VERSION:-latest}
+    image: expressir-validation:local
+    ports:
+      - "8080:8080"
+    environment:
+      EXPRESSIR_TOKEN_DEMO: ${EXPRESSIR_TOKEN_DEMO:?set EXPRESSIR_TOKEN_DEMO to a bearer token}
+    volumes:
+      - ./deploy/service.example.yml:/etc/expressir/service.yml:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

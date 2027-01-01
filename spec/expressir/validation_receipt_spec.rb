@@ -312,4 +312,167 @@ RSpec.describe Expressir::ValidationReceipt do
       end.to raise_error(Expressir::ReceiptError, /private key/)
     end
   end
+
+  describe "inline sources" do
+    let(:clean_source) { File.read(clean_schema) }
+    let(:broken_source) { File.read(unresolved_schema) }
+
+    it "emits receipts byte-identical to file receipts for valid and invalid schemas" do
+      Dir.mktmpdir("inline-receipt-") do |dir|
+        valid_expected = Dir.chdir(dir) do
+          File.binwrite("demo.exp", clean_source)
+          described_class.generate(["demo.exp"], timestamp: false)
+        end
+        broken_expected = Dir.chdir(dir) do
+          File.binwrite("broken.exp", broken_source)
+          described_class.generate(["broken.exp"], timestamp: false)
+        end
+        valid = described_class.generate_sources(
+          [{ "path" => "demo.exp", "source" => clean_source }], timestamp: false
+        )
+        broken = described_class.generate_sources(
+          [{ "path" => "broken.exp", "source" => broken_source }],
+          timestamp: false,
+        )
+        aggregate_failures do
+          expect(valid).to eq(valid_expected)
+          expect(broken).to eq(broken_expected)
+          receipt = parse(broken)
+          expect(receipt.dig("summary", "ok")).to be(false)
+          expect(receipt.dig("findings", 0, "clause")).to eq("10.2, 12.7.1")
+          expect(receipt.dig("files", 0, "path")).to eq("broken.exp")
+          expect(
+            Dir.chdir(dir) { described_class.verify(receipt) }["verified"],
+          ).to be(true)
+        end
+      end
+    end
+
+    it "sorts multiple sources by recorded path like file receipts" do
+      Dir.mktmpdir("inline-multi-") do |dir|
+        expected = Dir.chdir(dir) do
+          File.binwrite("a.exp", clean_source)
+          File.binwrite("b.exp", broken_source)
+          described_class.generate(["b.exp", "a.exp"], timestamp: false)
+        end
+        inline = described_class.generate_sources([
+                                                    { "path" => "b.exp", "source" => broken_source },
+                                                    { "path" => "a.exp", "source" => clean_source },
+                                                  ], timestamp: false)
+        expect(inline).to eq(expected)
+      end
+    end
+
+    it "defaults labels, records dialect and stamps generated_at on request" do
+      source = "SCHEMA dialect_demo; END_SCHEMA;"
+      receipt = parse(described_class.generate_sources(
+                        [{ "source" => source }],
+                        dialect: "10303-11:1994", timestamp: true,
+                      ))
+      aggregate_failures do
+        expect(receipt.dig("files", 0, "path")).to eq("source-1.exp")
+        expect(receipt["dialect"]).to eq("10303-11:1994")
+        expect(receipt["generated_at"]).to match(
+          /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/,
+        )
+      end
+    end
+
+    it "preserves inline source bytes exactly, including CRLF line endings" do
+      crlf_source = clean_source.gsub("\r\n", "\n").gsub("\n", "\r\n")
+      Dir.mktmpdir("inline-crlf-") do |dir|
+        expected = Dir.chdir(dir) do
+          File.binwrite("crlf.exp", crlf_source)
+          described_class.generate(["crlf.exp"], timestamp: false)
+        end
+        inline = described_class.generate_sources(
+          [{ "path" => "crlf.exp", "source" => crlf_source }], timestamp: false
+        )
+        receipt = parse(inline)
+        aggregate_failures do
+          expect(inline).to eq(expected)
+          expect(receipt.dig("files", 0, "bytes")).to eq(crlf_source.bytesize)
+          expect(receipt.dig("files", 0, "sha256"))
+            .to eq(Digest::SHA256.hexdigest(crlf_source))
+        end
+      end
+    end
+
+    it "normalizes label separators and signs deterministically" do
+      normalized = parse(described_class.generate_sources([
+                                                            { "path" => "schemas\\demo.exp", "source" => clean_source },
+                                                          ], timestamp: false))
+      expect(normalized.dig("files", 0, "path")).to eq("schemas/demo.exp")
+
+      skip "OpenSSL Ed25519 unavailable" unless ed25519_available?
+
+      Dir.mktmpdir("inline-signed-") do |dir|
+        private_path, public_path = write_key_pair(dir)
+        expected = Dir.chdir(dir) do
+          File.binwrite("demo.exp", clean_source)
+          described_class.generate(
+            ["demo.exp"], timestamp: false, sign_key: private_path
+          )
+        end
+        inline = described_class.generate_sources(
+          [{ "path" => "demo.exp", "source" => clean_source }],
+          timestamp: false, sign_key: private_path,
+        )
+        aggregate_failures do
+          expect(inline).to eq(expected)
+          verified = Dir.chdir(dir) do
+            described_class.verify_json(inline, key: public_path)
+          end
+          expect(verified["verified"]).to be(true)
+        end
+      end
+    end
+
+    it "rejects malformed source entries and unsafe label paths" do
+      source = "SCHEMA demo; END_SCHEMA;"
+      aggregate_failures do
+        expect { described_class.generate_sources([]) }
+          .to raise_error(Expressir::ReceiptError, /non-empty array/)
+        expect { described_class.generate_sources("demo.exp") }
+          .to raise_error(Expressir::ReceiptError, /non-empty array/)
+        expect { described_class.generate_sources(["demo.exp"]) }
+          .to raise_error(Expressir::ReceiptError, /must be an object/)
+        expect { described_class.generate_sources([{ "path" => "demo.exp" }]) }
+          .to raise_error(Expressir::ReceiptError, /source must be a string/)
+        expect { described_class.generate_sources([{ "source" => 7 }]) }
+          .to raise_error(Expressir::ReceiptError, /source must be a string/)
+        expect do
+          described_class.generate_sources([{ "source" => source, "path" => 7 }])
+        end.to raise_error(Expressir::ReceiptError, /path must be a non-empty string/)
+        expect do
+          described_class.generate_sources([{ "source" => source, "path" => "/abs.exp" }])
+        end.to raise_error(Expressir::ReceiptError, /relative path/)
+        expect do
+          described_class.generate_sources([{ "source" => source, "path" => "C:\\abs.exp" }])
+        end.to raise_error(Expressir::ReceiptError, /relative path/)
+        expect do
+          described_class.generate_sources([{ "source" => source,
+                                              "path" => "\\\\server\\share\\x.exp" }])
+        end.to raise_error(Expressir::ReceiptError, /relative path/)
+        expect do
+          described_class.generate_sources([{ "source" => source, "path" => "../up.exp" }])
+        end.to raise_error(Expressir::ReceiptError, /normalized relative path/)
+        expect do
+          described_class.generate_sources([{ "source" => source, "path" => "a//b.exp" }])
+        end.to raise_error(Expressir::ReceiptError, /normalized relative path/)
+        expect do
+          described_class.generate_sources([{ "source" => source, "path" => "./demo.exp" }])
+        end.to raise_error(Expressir::ReceiptError, /normalized relative path/)
+        expect do
+          described_class.generate_sources([{ "source" => source, "path" => "a\nb.exp" }])
+        end.to raise_error(Expressir::ReceiptError, /control characters/)
+        expect do
+          described_class.generate_sources([
+                                             { "path" => "demo.exp", "source" => source },
+                                             { "path" => "demo.exp", "source" => source },
+                                           ])
+        end.to raise_error(Expressir::ReceiptError, /duplicate source path/)
+      end
+    end
+  end
 end

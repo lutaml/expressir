@@ -462,18 +462,20 @@ module Expressir
 
     desc "serve",
          "HTTP JSON API server (endpoints mirror the MCP tools; OpenAPI at /openapi.json)"
-    method_option :host, type: :string, default: "127.0.0.1",
+    method_option :host, type: :string,
                          desc: "Host to bind (default: 127.0.0.1, loopback only)"
-    method_option :port, type: :numeric, default: 8080,
+    method_option :port, type: :numeric,
                          desc: "TCP port (default: 8080; 0 picks an ephemeral port)"
-    method_option :max_body, type: :numeric, default: 10_485_760,
-                             desc: "Maximum request body size in bytes (default: 10 MiB)"
-    method_option :timeout, type: :numeric, default: 60,
+    method_option :max_body, type: :numeric,
+                             desc: "Maximum request body size in bytes (default: 10485760, 10 MiB)"
+    method_option :timeout, type: :numeric,
                             desc: "Per-request read and execution timeout in seconds (default: 60; 0 disables)"
     method_option :token_env, type: :string,
                               desc: "Environment variable holding a bearer token required on every request except GET /v1/health (default: EXPRESSIR_HTTP_TOKEN when set)"
     method_option :allow_origin, type: :string,
                                  desc: "Comma-separated extra Origin values allowed by the Origin check (localhost origins are always allowed)"
+    method_option :config, type: :string,
+                           desc: "YAML service configuration for the hosted validation service: auth tokens/tenants, rate limit, hosted mode (default: EXPRESSIR_SERVE_CONFIG when set)"
     def serve
       Expressir::Commands::Serve.new(options).run
     end

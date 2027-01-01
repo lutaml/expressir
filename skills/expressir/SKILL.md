@@ -144,14 +144,14 @@ tools with the same request fields and result objects:
 | Endpoint | MCP tool |
 |---|---|
 | `POST /v1/parse` | `parse_schema` |
-| `POST /v1/check` | `check` |
+| `POST /v1/check` | `check` (`format: "sarif"` also returns SARIF 2.1.0; `artifact_path` labels inline SARIF results) |
 | `POST /v1/format` | `format` |
 | `POST /v1/validate` (`mode`: `exchange` default, `semantic`, `typing`) | `validate_population` / `validate_population_semantic` / `type_population` |
 | `POST /v1/evaluate` | `evaluate` |
 | `POST /v1/compare` | `compare` |
 | `POST /v1/interop` | `interop` |
 | `POST /v1/p28` | `p28` |
-| `POST /v1/receipt` | validation receipt (server-side file paths) |
+| `POST /v1/receipt` | validation receipt (server-side `paths`/`path` or inline `sources`) |
 | `POST /v1/schema/inventory` | `schema_inventory` |
 | `GET /v1/health` | liveness (always public) |
 | `GET /openapi.json` | OpenAPI 3.1 contract (`docs/openapi.yaml`) |
@@ -168,9 +168,39 @@ curl -s -X POST http://127.0.0.1:8080/v1/check \
 
 Errors are `{"error":{"code":"...","message":"...","type":"..."}}` with HTTP
 statuses 400 (invalid input/JSON), 401 (bearer token), 403 (Origin), 404, 405,
-413 (body over `--max-body`), 415 (media type), 422 (engine error), 500, 504
-(execution timeout). Full contract: [references/http-api.md](references/http-api.md)
-and `docs/openapi.yaml`.
+413 (body over `--max-body`), 415 (media type), 422 (engine error), 429
+(rate limit), 500, 504 (execution timeout). Full contract:
+[references/http-api.md](references/http-api.md) and `docs/openapi.yaml`.
+
+### Hosted validation service
+
+For CI and remote agents, `expressir serve --config service.yml` (or
+`EXPRESSIR_SERVE_CONFIG`) loads a hosted deployment config:
+
+- `auth.tokens`: bearer tokens mapped to tenants
+  (`token_env`/`token_file`/`token`); authenticated responses carry
+  `X-Expressir-Tenant`.
+- `rate_limit`: per-tenant token bucket (`requests` per `window_seconds`);
+  responses carry `RateLimit-*` headers and excess requests answer 429
+  `rate_limited` with `Retry-After`.
+- `hosted: true`: rejects server-side path inputs with 400 `invalid_input`
+  and accepts inline content only.
+
+```sh
+# Deterministic inline receipt (byte-identical to `expressir receipt --no-timestamp`)
+curl -s -X POST http://127.0.0.1:8080/v1/receipt \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"sources":[{"path":"demo.exp","source":"SCHEMA demo; END_SCHEMA;"}]}'
+
+# SARIF report matching `expressir validate check --format sarif`
+curl -s -X POST http://127.0.0.1:8080/v1/check \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"source":"SCHEMA bad; ENTITY e; a : LIST [5:2] OF STRING; END_ENTITY; END_SCHEMA;","format":"sarif","artifact_path":"bad.exp"}'
+```
+
+The reference container recipe ships in the repository: `Dockerfile`,
+`docker-compose.yml`, `deploy/service.example.yml` and `deploy/smoke.rb`.
+Local `expressir serve` behavior is unchanged without `--config`.
 
 ## Workflows
 
@@ -207,10 +237,13 @@ and `docs/openapi.yaml`.
 
 ### Produce an auditable receipt
 
-`POST /v1/receipt` with `paths: ["schema.exp"]` and `timestamp: false`
-(default) returns canonical JSON bytes identical for identical inputs. The
-receipt records file SHA-256 digests, clause-cited findings and a
-`receipt_digest`; verify offline with `expressir verify-receipt`.
+`POST /v1/receipt` with `paths: ["schema.exp"]` (or `sources:
+[{"path":"schema.exp","source":"..."}]` for inline text; the hosted service
+accepts only inline `sources`) and `timestamp: false` (default) returns
+canonical JSON bytes identical for identical inputs and byte-identical to
+`expressir receipt --no-timestamp` for the same file. The receipt records
+file SHA-256 digests, clause-cited findings and a `receipt_digest`; verify
+offline with `expressir verify-receipt`.
 
 ## Determinism and errors
 

@@ -4,11 +4,14 @@ module Expressir
   module HttpApi
     # One parsed HTTP request: method, path (without query), raw query,
     # HTTP version, lower-cased headers, body text and peer address.
+    # The server stamps #tenant when the request authenticated through a
+    # token map (hosted service, expressir#1098).
     class Request
       attr_reader :method, :path, :query, :version, :headers, :body, :remote_addr
+      attr_accessor :tenant
 
       def initialize(method:, path:, query: nil, version: "HTTP/1.1",
-                     headers: {}, body: "", remote_addr: nil)
+                     headers: {}, body: "", remote_addr: nil, tenant: nil)
         @method = method
         @path = path
         @query = query
@@ -16,6 +19,7 @@ module Expressir
         @headers = headers
         @body = body
         @remote_addr = remote_addr
+        @tenant = tenant
       end
 
       # Header lookup with an HTTP case-insensitive name.

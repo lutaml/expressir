@@ -79,12 +79,16 @@ RSpec.describe "Agent packaging" do # rubocop:disable RSpec/DescribeClass
     aggregate_failures do
       expect(File.read("README.adoc")).to include("expressir serve")
       expect(File.read("README.adoc")).to include("--token-env")
+      expect(File.read("README.adoc")).to include("Hosted validation service")
       expect(File.read("docs/_guides/cli/http-api.adoc"))
         .to include("expressir mcp --http", "OpenAPI 3.1", "Security")
+      expect(File.read("docs/_guides/cli/hosted-validation.adoc"))
+        .to include("Dockerfile", "rate_limit", "sources",
+                    "X-Expressir-Tenant", "deploy/smoke.rb")
       expect(File.read("docs/_guides/cli/mcp-server.adoc"))
         .to include("Streamable HTTP", "2025-11-25")
       expect(File.read("docs/_guides/index.adoc"))
-        .to include("cli/http-api.html")
+        .to include("cli/http-api.html", "cli/hosted-validation.html")
       expect(File.read("docs/openapi.yaml")).to include("openapi: 3.1.0")
     end
   end

@@ -344,4 +344,177 @@ RSpec.describe Expressir::HttpApi::App do
       expect(missing_file.json.dig("error", "code")).to eq("invalid_input")
     end
   end
+
+  it "emits inline-source receipts byte-identical to local file receipts" do
+    invalid_schema = <<~EXPRESS
+      SCHEMA schema_with_unresolved_use;
+        USE FROM nonexistent_schema (some_entity);
+
+        ENTITY my_entity;
+          name : STRING;
+        END_ENTITY;
+      END_SCHEMA;
+    EXPRESS
+    Dir.mktmpdir do |dir|
+      valid_expected = Dir.chdir(dir) do
+        File.binwrite("demo.exp", schema)
+        Expressir::ValidationReceipt.generate(["demo.exp"], timestamp: false)
+      end
+      invalid_expected = Dir.chdir(dir) do
+        File.binwrite("broken.exp", invalid_schema)
+        Expressir::ValidationReceipt.generate(["broken.exp"], timestamp: false)
+      end
+      valid = http_post(port, "/v1/receipt", {
+                          "sources" => [{ "path" => "demo.exp", "source" => schema }],
+                        })
+      repeat = http_post(port, "/v1/receipt", {
+                           "sources" => [{ "path" => "demo.exp", "source" => schema }],
+                         })
+      invalid = http_post(port, "/v1/receipt", {
+                            "sources" => [{ "path" => "broken.exp",
+                                            "source" => invalid_schema }],
+                          })
+      aggregate_failures do
+        expect(valid.status).to eq(200)
+        expect(valid.body).to eq(valid_expected)
+        expect(repeat.body).to eq(valid.body)
+        expect(invalid.status).to eq(200)
+        expect(invalid.body).to eq(invalid_expected)
+        expect(invalid.json.dig("summary", "ok")).to be(false)
+        expect(invalid.json.dig("findings", 0, "id")).to eq("check_unresolved_ref")
+        expect(invalid.json.dig("findings", 0, "clause")).to eq("10.2, 12.7.1")
+        expect(invalid.json.dig("files", 0, "path")).to eq("broken.exp")
+      end
+    end
+  end
+
+  it "labels inline receipt sources with default paths and sorts them" do
+    second = "SCHEMA second; END_SCHEMA;"
+    first = "SCHEMA first; END_SCHEMA;"
+    result = http_post(port, "/v1/receipt", {
+                         "sources" => [{ "source" => second },
+                                       { "source" => first, "path" => "zeta.exp" }],
+                       })
+    aggregate_failures do
+      expect(result.status).to eq(200)
+      expect(result.json["files"].map { |file| file["path"] })
+        .to eq(["source-1.exp", "zeta.exp"])
+      expect(result.json["findings"]).to eq([])
+    end
+  end
+
+  it "validates inline receipt source fields" do
+    both = http_post(port, "/v1/receipt", {
+                       "paths" => ["demo.exp"],
+                       "sources" => [{ "source" => schema }],
+                     })
+    empty = http_post(port, "/v1/receipt", { "sources" => [] })
+    not_array = http_post(port, "/v1/receipt", { "sources" => "demo.exp" })
+    missing_source = http_post(port, "/v1/receipt",
+                               { "sources" => [{ "path" => "demo.exp" }] })
+    absolute = http_post(port, "/v1/receipt", {
+                           "sources" => [{ "path" => "/etc/demo.exp", "source" => schema }],
+                         })
+    traversal = http_post(port, "/v1/receipt", {
+                            "sources" => [{ "path" => "../demo.exp", "source" => schema }],
+                          })
+    duplicate = http_post(port, "/v1/receipt", {
+                            "sources" => [{ "path" => "demo.exp", "source" => schema },
+                                          { "path" => "demo.exp", "source" => schema }],
+                          })
+    aggregate_failures do
+      expect(both.status).to eq(400)
+      expect(both.json.dig("error", "message")).to include("not both")
+      expect(empty.status).to eq(400)
+      expect(empty.json.dig("error", "message")).to include("non-empty array")
+      expect(not_array.status).to eq(400)
+      expect(missing_source.status).to eq(400)
+      expect(missing_source.json.dig("error", "message")).to include("source")
+      expect(absolute.status).to eq(400)
+      expect(absolute.json.dig("error", "message")).to include("relative")
+      expect(traversal.status).to eq(400)
+      expect(traversal.json.dig("error", "message")).to include("normalized")
+      expect(duplicate.status).to eq(400)
+      expect(duplicate.json.dig("error", "message")).to include("duplicate")
+    end
+  end
+
+  it "returns a deterministic SARIF 2.1.0 report through POST /v1/check" do
+    bad_schema = <<~EXPRESS
+      SCHEMA bad;
+        ENTITY e;
+          items : LIST [5:2] OF STRING;
+        END_ENTITY;
+      END_SCHEMA;
+    EXPRESS
+    Dir.mktmpdir do |dir|
+      expected = Dir.chdir(dir) do
+        File.binwrite("bad.exp", bad_schema)
+        repository = Expressir::Express::Parser.from_files(["bad.exp"])
+        result = Expressir::Express::Checker.new(repository).check
+        Expressir::Express::CheckSarif.new(repository, result.notes).to_h
+      end
+      response = http_post(port, "/v1/check", {
+                             "source" => bad_schema, "format" => "sarif",
+                             "artifact_path" => "bad.exp"
+                           })
+      again = http_post(port, "/v1/check", {
+                          "source" => bad_schema, "format" => "sarif",
+                          "artifact_path" => "bad.exp"
+                        })
+      plain = http_post(port, "/v1/check", { "source" => bad_schema })
+      aggregate_failures do
+        expect(response.status).to eq(200)
+        expect(response.header("content-type"))
+          .to eq("application/sarif+json; charset=utf-8")
+        expect(response.json).to eq(expected)
+        expect(again.body).to eq(response.body)
+        expect(response.json.dig("runs", 0, "results").map { |r| r["ruleId"] })
+          .to include("check_agg_type")
+        expect(response.json.dig("runs", 0, "results", 0, "locations", 0,
+                                 "physicalLocation", "artifactLocation", "uri"))
+          .to eq("bad.exp")
+        expect(plain.status).to eq(200)
+        expect(plain.header("content-type"))
+          .to eq("application/json; charset=utf-8")
+        expect(plain.json["valid"]).to be(false)
+      end
+    end
+  end
+
+  it "defaults the SARIF artifact URI to the schema id and validates check options" do
+    bad_schema = "SCHEMA bad; ENTITY e; items : LIST [5:2] OF STRING; END_ENTITY; END_SCHEMA;"
+    sarif = http_post(port, "/v1/check",
+                      { "source" => bad_schema, "format" => "sarif" })
+    bad_format = http_post(port, "/v1/check",
+                           { "source" => schema, "format" => "xml" })
+    stray_artifact = http_post(port, "/v1/check", {
+                                 "source" => schema, "artifact_path" => "demo.exp"
+                               })
+    path_artifact = http_post(port, "/v1/check", {
+                                "path" => "demo.exp", "format" => "sarif",
+                                "artifact_path" => "demo.exp"
+                              })
+    empty_artifact = http_post(port, "/v1/check", {
+                                 "source" => schema, "format" => "sarif",
+                                 "artifact_path" => ""
+                               })
+    aggregate_failures do
+      expect(sarif.status).to eq(200)
+      expect(sarif.json.dig("runs", 0, "results", 0, "locations", 0,
+                            "physicalLocation", "artifactLocation", "uri"))
+        .to eq("bad.exp")
+      expect(bad_format.status).to eq(400)
+      expect(bad_format.json.dig("error", "message")).to include("json, sarif")
+      expect(stray_artifact.status).to eq(400)
+      expect(stray_artifact.json.dig("error", "message"))
+        .to include("requires format sarif")
+      expect(path_artifact.status).to eq(400)
+      expect(path_artifact.json.dig("error", "message"))
+        .to include("requires source")
+      expect(empty_artifact.status).to eq(400)
+      expect(empty_artifact.json.dig("error", "message"))
+        .to include("artifact_path")
+    end
+  end
 end

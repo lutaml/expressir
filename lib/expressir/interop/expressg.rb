@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "digest"
+
 module Expressir
   module Interop
     # EXPRESS-G (ISO 10303-11:2004 Annex D) emission in DIM 0.2
@@ -15,6 +17,10 @@ module Expressir
       DIM_VERSION = "0.2"
       NOTATION = "express-g"
 
+      # Base error for the EXPRESS-G pipeline (emitters, renderer,
+      # remark-plan writer).
+      class Error < StandardError; end
+
       autoload :Dim, "#{__dir__}/expressg/dim"
       autoload :EntityPageBuilder, "#{__dir__}/expressg/entity_page_builder"
       autoload :EntityGraph, "#{__dir__}/expressg/entity_graph"
@@ -22,7 +28,12 @@ module Expressir
       autoload :ModelSupport, "#{__dir__}/expressg/model_support"
       autoload :PagePlan, "#{__dir__}/expressg/page_plan"
       autoload :Pages, "#{__dir__}/expressg/pages"
+      autoload :RemarkPlan, "#{__dir__}/expressg/remark_plan"
+      autoload :Renderer, "#{__dir__}/expressg/renderer"
       autoload :SchemaLevel, "#{__dir__}/expressg/schema_level"
+      autoload :Survey, "#{__dir__}/expressg/survey"
+
+      extend ModelSupport
 
       module_function
 
@@ -54,6 +65,35 @@ module Expressir
       # Page-level DIM 0.2 documents (Array<Hash>) for a schema.
       def pages(schema, **)
         Pages.new(schema, **).export
+      end
+
+      # Schema ids a schema's `[.svgmap]` hotspots may name: every schema
+      # declared in the repository plus the schema's own declared
+      # USE/REFERENCE interface targets (which a single-file parse does
+      # not load as models).
+      def known_schema_ids(schema, repository: nil)
+        ids = if repository
+                Array(repository.schemas).compact.map { |entry| entry.id.to_s }
+              else
+                []
+              end
+        ids << schema.id.to_s if schema
+        interfaces(schema).each do |interface|
+          name = interface_schema_id(interface)
+          ids << name.to_s if name
+        end
+        ids.uniq(&:downcase)
+      end
+
+      # One manifest record for a written page artifact:
+      # `{path, sha256, page, ordinals}`.
+      def manifest_entry(path:, bytes:, page:, ordinals:)
+        {
+          "path" => path.to_s,
+          "sha256" => Digest::SHA256.hexdigest(bytes.to_s),
+          "page" => page,
+          "ordinals" => Array(ordinals),
+        }
       end
     end
   end

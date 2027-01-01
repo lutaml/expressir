@@ -45,6 +45,7 @@ module Expressir
     autoload :ExportOwl, "#{__dir__}/commands/export_owl"
     autoload :ExportShacl, "#{__dir__}/commands/export_shacl"
     autoload :ExportUmlXmi, "#{__dir__}/commands/export_uml_xmi"
+    autoload :ExportExpressg, "#{__dir__}/commands/export_expressg"
     autoload :ExportExpressgSvg, "#{__dir__}/commands/export_expressg_svg"
     autoload :SmrlXmlIndex, "#{__dir__}/commands/smrl_xml_index"
   end

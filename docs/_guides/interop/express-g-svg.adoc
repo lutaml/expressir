@@ -9,14 +9,68 @@ nav_order: 3
 
 == Purpose
 
-`Expressir::Interop::ExpressgSvg` renders an EXPRESS schema as a
-standalone EXPRESS-G SVG diagram. The diagram is drawn from the
-Diagram Interchange Model (DIM 0.1) document produced by
-`Expressir::Express::ExpressgExporter` (expressir#671): the DIM
-document is the interchange model, and the renderer turns it into an
-SVG without depending on an external layout engine (expressir#1007).
+Expressir emits EXPRESS-G (ISO 10303-11:2004 Annex D) diagrams as
+Diagram Interchange Model (DIM) 0.2 documents, and etassia lays them out
+and renders them to SVG (expressir#1055, #1056, #1057). The division of
+labour is the same one etassia uses for every model-derived notation:
+
+* **expressir** walks the EXPRESS model and emits DIM 0.2 — entity-level
+  symbols, schema-level symbols, page documents, cross-page connectors
+  and `[.svgmap]` hotspot links. It carries no layout or SVG drawing
+  code for EXPRESS-G.
+* **etassia** owns the layout (elkr) and the SVG renderer
+  (`etassia-native`, SVG Tiny 1.2 / RFC 7996), so a DIM document always
+  draws the same bytes for the same etassia (document, layout engine,
+  renderer) version triple.
+
+`Expressir::Interop::ExpressgSvg` remains as a thin adapter over the
+emitter and the etassia-backed renderer.
 
 == Commands
+
+Emit the DIM 0.2 document (default; validate it against
+`etassia/docs/dim/dim-0.2.schema.json`):
+
+[source,shell]
+----
+expressir export-expressg path/to/schema.exp
+expressir export-expressg path/to/schema.exp --scope schema
+expressir export-expressg path/to/schema.exp --schema other_id -o diagram.json
+----
+
+Page documents come from the schema's `__expressg` remark blocks (the
+`.svgmap` hotspot lists) or, when the schema has no remarks, from
+automatically paginated pages:
+
+[source,shell]
+----
+expressir export-expressg path/to/schema.exp --page 1
+expressir export-expressg path/to/schema.exp --page all --output-dir DIR
+expressir export-expressg path/to/schema.exp --all-pages --output-dir DIR
+----
+
+`--page all` and `--all-pages` write one file per page (`<anchor>.json`
+or `<anchor>.svg`) plus `manifest.json` under `--output-dir`; without
+`--output-dir` they write a JSON array of DIM documents to stdout. With
+`--format svg` the page documents are rendered by etassia.
+
+`--remark-plan` writes one SVG per `__expressg` block at the block's
+`image::` path relative to the `.exp` (rooted at `--output-dir` when
+given) and emits a manifest of `{path, sha256, page, ordinals}`:
+
+[source,shell]
+----
+expressir export-expressg path/to/schema.exp --remark-plan --output-dir DIR
+expressir export-expressg path/to/schema.exp --remark-plan --manifest manifest.json
+----
+
+The manifest is printed to stdout when neither `--output-dir` nor
+`--manifest` is given. PagePlan diagnostics (`missing_image`,
+`non_contiguous_ordinals`, `duplicate_ordinal`, `malformed_target`,
+`unknown_schema`) are reported on stderr; blocks are never rewritten.
+
+The legacy SVG command renders the DIM 0.2 entity-level document through
+etassia:
 
 [source,shell]
 ----
@@ -29,69 +83,102 @@ expressir export-expressg-svg path/to/schema.exp -o schema.svg
 ----
 schema = Expressir::Express::Parser.from_file("example.exp").schemas.first
 
-# Straight from a schema (exports the DIM model, then renders):
-svg = Expressir::Interop::ExpressgSvg.from_schema(schema).render
+# DIM 0.2 documents:
+dim   = Expressir::Interop::Expressg.entity_level(schema)
+json  = Expressir::Interop::Expressg.entity_json(schema)
+sdim  = Expressir::Interop::Expressg.schema_level([schema])
 
-# Or from an existing DIM document (Hash or JSON String):
-dim = Expressir::Express::ExpressgExporter.new(schema).export
-svg = Expressir::Interop::ExpressgSvg.new(dim).render
+# Page documents from the __expressg remark plan (or automatic plan):
+plan  = Expressir::Interop::Expressg.page_plan(schema)
+pages = Expressir::Interop::Expressg.pages(schema, plan: plan)
+
+# SVG through etassia's DIM 0.2 renderer:
+svg   = Expressir::Interop::Expressg::Renderer.render(dim)
+svg   = Expressir::Interop::ExpressgSvg.from_schema(schema).render
+
+# The --remark-plan pipeline (page SVGs at their image:: paths + manifest):
+remark_plan = Expressir::Interop::Expressg::RemarkPlan.new(schema)
+entries = remark_plan.write(root: "out")   # [{path, sha256, page, ordinals}]
+remark_plan.diagnostics
 ----
 
-== Input model
+== DIM 0.2 vocabulary
 
-The renderer reads the `graph` of a DIM 0.1 document:
+The emitter uses the DIM 0.2 formation vocabulary (`docs/dim/SPEC.md` in
+etassia): node `shape`/`stroke`/`bars`/`frame`/`divider`/`link`, edge
+`style`/`line`/`ends`/`labels`/`link`, and document `title`/`description`.
+The EXPRESS-G mapping is:
 
-* every `children` entry is a node box — entities, SELECT and
-  ENUMERATION types are the nodes the exporter emits;
-* every `content` block is a text line inside the box: the `title`,
-  the `stereotype` (`ENTITY`, `SELECT`, `ENUMERATION`) and the
-  `member` blocks (`name?: type`, `DERIVE name: type`,
-  `INVERSE name: type`);
-* every `edges` entry is a relation line: `generalization` for
-  `SUBTYPE OF`, `association` for select membership and derived
-  references, `reference` for `INVERSE` attributes. A `label` text
-  (`DERIVE <name>` / `INVERSE <name>` on attribute relations), when
-  present, is drawn at the edge midpoint.
+* entities are solid rect boxes; types are dashed boxes; subtype
+  constraints are ellipses; simple types carry double bars; inter-schema
+  references are frame boxes; page references and inter-schema reference
+  symbols are rounded boxes;
+* relations carry line weight and style (`solid`/`dashed`/`thick`) and
+  endpoint glyphs (`open-circle`, `open-arrow`), with role names,
+  cardinalities and `(DER)`/`(INV)`/`(RT)` markers as positioned labels;
+* document `title` and `description` become the SVG `<title>` and
+  `<desc>` ("Complete entity level diagram of … (Page X of N)");
+* hotspot links from `[.svgmap]` lists become node `link` hrefs.
 
-== Layout decisions
+== Engine requirement
 
-Positions::
-When every node carries `x` and `y` (layout output from an engine),
-those positions are honoured. Otherwise a deterministic layered layout
-runs: generalization targets (supertypes) sit in the top layer and
-each subtype one layer below its deepest supertype; nodes within a
-layer keep the DIM document order and are spread horizontally. The
-canvas is sized to fit the boxes plus a margin.
+expressir declares no etassia dependency. `Expressir::Interop::Expressg::
+Renderer` finds an etassia engine in this order:
 
-Box sizing::
-The DIM `width`/`height` are used when they fit the rendered text;
-otherwise the box grows to fit its longest label (so long attribute
-signatures do not overflow the box).
+. `EXPRESSIR_ETASSIA_BIN` — explicit `etassia` executable
+  (`etassia render FILE -o OUT`);
+. the `etassia` gem loaded in-process (`Etassia.render`);
+. the `etassia-native` gem loaded in-process
+  (`Etassia::Native.render_dim`);
+. a lightweight Ruby bridge process requiring `etassia/native`;
+. the `etassia` executable on `PATH`.
 
-Rendering::
-Entity boxes are solid; SELECT, ENUMERATION and other type boxes
-carry a dashed border. `OPTIONAL` attributes render their `?` suffix,
-and `DERIVE`/`INVERSE` member blocks are italicised. Edges use
-EXPRESS-G markers: a hollow triangle for `generalization`
-(SUBTYPE OF), an open arrow for `association`/`reference`/
-`dependency`, a dashed line for `reference` and `dependency`, and a
-filled diamond at the source of a `composition` edge.
+`EXPRESSIR_ETASSIA_LIB` adds an etassia checkout's lib directory to the
+load path; `ETASSIA_NATIVE_LIB` (read by etassia-native) points at a
+native library built from another etassia-rs commit.
 
-Edges whose source or target is not a node in the graph are skipped,
-so the SVG never contains a dangling relation. Parallel edges between
-the same pair of boxes are shifted apart along the line normal so
-overlapping relations (for example a generalization and an inverse)
-stay readable.
+DIM 0.2 rendering requires an etassia carrying etassia/etassia#597 and
+etassia/etassia-rs#117. An engine that predates it raises
+`Expressir::Interop::Expressg::Renderer::UnsupportedError` naming the
+reason; a missing engine raises `Renderer::UnavailableError`. Both fail
+the CLI command with the same message, and the etassia SVG specs skip
+with that notice.
 
-== Building
+== iso-10303 regeneration
 
-The SVG is built with moxml's node API; the document is well-formed
-XML with the SVG namespace and inline presentation attributes, so no
-stylesheet or external resource is needed.
+The corpus pages are regenerated from the `__expressg` remark blocks with
+the remark-plan pipeline. The survey is read-only and reports the
+PagePlan diagnostics across `schemas/`:
+
+[source,shell]
+----
+bundle exec rake expressg:survey
+EXPRESSG_SURVEY_JSON=/tmp/expressg-survey.json bundle exec rake expressg:survey
+----
+
+Regenerate every referenced page SVG into a tree mirroring `schemas/`
+(and write `manifest.json` at its root):
+
+[source,shell]
+----
+EXPRESSG_OUTPUT_DIR=/tmp/expressg-out bundle exec rake expressg:regenerate
+----
+
+Regenerate in place by pointing the output root at the corpus:
+
+[source,shell]
+----
+EXPRESSG_OUTPUT_DIR=~/src/mn/iso-10303/schemas \
+  bundle exec rake expressg:regenerate
+----
+
+Both tasks honour `ISO_10303_SCHEMAS` (default
+`~/src/mn/iso-10303/schemas`). Regeneration fails fast with the
+renderer's message until an etassia release with DIM 0.2 support is
+installed.
 
 == Scope limits
 
-The documented DIM losses carry through: simple defined types ride
-their referencing member text instead of becoming boxes; edges to
-declarations outside the schema (USE FROM) are dropped; `SUPERTYPE OF`
-expressions, `WHERE` rules and `UNIQUE` constraints are not drawn.
+The documented DIM losses carry through: `SUPERTYPE OF` expressions,
+`WHERE` rules and `UNIQUE` constraints are not drawn; a page contains the
+definitions and hotspot occurrences the remark block lists.

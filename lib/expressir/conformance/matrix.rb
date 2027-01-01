@@ -178,19 +178,33 @@ module Expressir
         },
         {
           "id" => "express-g",
-          "format" => "EXPRESS-G (DIM 0.1 + SVG)",
+          "format" => "EXPRESS-G Annex D (DIM 0.2 + etassia SVG)",
           "status" => "partial",
-          "gate" => "DIM export (ExpressgExporter) rendered as a standalone " \
-                    "EXPRESS-G SVG diagram",
+          "gate" => "Entity-, schema- and page-level DIM 0.2 emitters " \
+                    "(Annex D formation vocabulary, hotspot links, page plan) " \
+                    "validating against dim-0.2.schema.json; SVG is rendered " \
+                    "by etassia from DIM 0.2 (gated on a DIM 0.2 etassia engine)",
           "residuals" => [
-            "Documented DIM losses: simple defined types ride their member " \
-            "text; cross-schema edges, SUPERTYPE OF, WHERE and UNIQUE are not drawn",
+            "SVG rendering requires etassia with DIM 0.2 support " \
+            "(etassia/etassia#597, etassia/etassia-rs#117); SVG specs skip " \
+            "with a notice on engines that predate it",
+            "Documented emitter losses: SUPERTYPE OF expressions, WHERE " \
+            "rules and UNIQUE constraints are not drawn; page contents follow " \
+            "the __expressg remark plan or automatic pagination",
           ],
           "evidence" => [
             "lib/expressir/express/expressg_exporter.rb",
+            "lib/expressir/interop/expressg.rb",
+            "lib/expressir/interop/expressg/renderer.rb",
+            "lib/expressir/interop/expressg/remark_plan.rb",
             "lib/expressir/interop/expressg_svg.rb",
-            "spec/expressir/express/expressg_exporter_spec.rb",
-            "spec/expressir/interop/expressg_svg_spec.rb",
+            "spec/expressir/interop/expressg/entity_level_spec.rb",
+            "spec/expressir/interop/expressg/schema_level_spec.rb",
+            "spec/expressir/interop/expressg/pages_spec.rb",
+            "spec/expressir/interop/expressg/page_plan_spec.rb",
+            "spec/expressir/interop/expressg/renderer_spec.rb",
+            "spec/expressir/interop/expressg/remark_plan_spec.rb",
+            "spec/expressir/commands/export_expressg_spec.rb",
             "docs/_guides/interop/express-g-svg.adoc",
           ],
         },

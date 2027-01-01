@@ -131,7 +131,8 @@ RSpec.describe Expressir::Express::Shtolo, :production_scale do
     skip "set SHTOLO_CORPUS=1 to run" unless ENV["SHTOLO_CORPUS"]
   end
 
-  it "carries the same declarations and bodies as eengine's reference" do
+  it "carries the same declarations and bodies as eengine's reference",
+     oracle_operation: "eengine.corpus.module_shtolo" do
     verdicts = Hash.new(0)
     failures = []
 

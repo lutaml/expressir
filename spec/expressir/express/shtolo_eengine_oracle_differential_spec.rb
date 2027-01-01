@@ -92,7 +92,8 @@ RSpec.describe Expressir::Express::Shtolo, if: ENV.fetch("EENG_ORACLE", nil) && 
     out.include?("No differences detected") ? [] : [out[/;; Error:.*|Differences.*/].to_s]
   end
 
-  it "our extenders:none longform compares clean against the eengine reference" do
+  it "our extenders:none longform compares clean against the eengine reference",
+     oracle_operation: "eengine.corpus.module_longform" do
     arm = File.join(module_dir, "arm.exp")
     Dir.mktmpdir("eeng-oracle-") do |dir|
       reference = eeng_reference(arm, dir)
@@ -105,7 +106,8 @@ RSpec.describe Expressir::Express::Shtolo, if: ENV.fetch("EENG_ORACLE", nil) && 
     end
   end
 
-  it "our extenders:all longform folds every extensible extender in the closure" do
+  it "our extenders:all longform folds every extensible extender in the closure",
+     oracle_operation: "eengine.corpus.module_longform" do
     Dir.mktmpdir("eeng-oracle-") do |dir|
       trial = our_longform(mim, dir, extenders: :all)
       text = File.read(trial)

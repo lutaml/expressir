@@ -256,7 +256,8 @@ RSpec.describe "eengine operations differential" do # rubocop:disable RSpec/Desc
       { status: status, stdout: out, stderr: err }
     end
 
-    it "matches the live pretty output structurally" do
+    it "matches the live pretty output structurally",
+       oracle_operation: "eengine.pretty" do
       Dir.mktmpdir("eengine-oracle-") do |dir|
         result = run_eengine(
           dir, "--pretty", "-mode", "arm_longform",
@@ -272,7 +273,8 @@ RSpec.describe "eengine operations differential" do # rubocop:disable RSpec/Desc
       end
     end
 
-    it "matches the live cleanup_parens where expressions against the recording" do
+    it "matches the live cleanup_parens where expressions against the recording",
+       oracle_operation: "eengine.cleanup_parens" do
       Dir.mktmpdir("eengine-oracle-") do |dir|
         result = run_eengine(
           dir, "--cleanup_parens", "-schema", schema_fixture("small.exp")
@@ -287,7 +289,8 @@ RSpec.describe "eengine operations differential" do # rubocop:disable RSpec/Desc
       end
     end
 
-    it "matches the live compare notes against the golden and expressir deltas" do
+    it "matches the live compare notes against the golden and expressir deltas",
+       oracle_operation: "eengine.compare" do
       expected = golden_json("compare.json")
       Dir.mktmpdir("eengine-oracle-") do |dir|
         result = run_eengine(
@@ -313,7 +316,8 @@ RSpec.describe "eengine operations differential" do # rubocop:disable RSpec/Desc
       end
     end
 
-    it "matches the live patched schema and its structure" do
+    it "matches the live patched schema and its structure",
+       oracle_operation: "eengine.patch" do
       Dir.mktmpdir("eengine-oracle-") do |dir|
         result = run_eengine(
           dir, "--patch", "-mode", "arm_longform",
@@ -339,7 +343,8 @@ RSpec.describe "eengine operations differential" do # rubocop:disable RSpec/Desc
       end
     end
 
-    it "matches the live patched schema with rewritten references" do
+    it "matches the live patched schema with rewritten references",
+       oracle_operation: "eengine.patch_references" do
       Dir.mktmpdir("eengine-oracle-") do |dir|
         result = run_eengine(
           dir, "--patch", "-mode", "arm_longform",
@@ -365,7 +370,8 @@ RSpec.describe "eengine operations differential" do # rubocop:disable RSpec/Desc
       end
     end
 
-    it "records the eengine --validate defect or compares population verdicts" do
+    it "records the eengine --validate defect or compares population verdicts",
+       oracle_operation: "eengine.validate" do
       manifest = JSON.parse(golden("manifest.json"))
       Dir.mktmpdir("eengine-oracle-") do |dir|
         valid_dir = File.join(dir, "valid")

@@ -1,82 +1,206 @@
 # frozen_string_literal: true
 
-require "digest"
-require "fileutils"
+require "English"
+require_relative "../lib/expressir/oracle/fetch"
+require_relative "../lib/expressir/oracle/pins"
+require_relative "../lib/expressir/oracle/report"
 
-ORACLE_TAG = "eeng-5.2.8"
-ORACLE_BASE =
-  "https://github.com/expresslang/eengine-releases/releases/download/#{ORACLE_TAG}".freeze
-# Release-asset naming convention for the pinned tag: platform prefix
-# and CPU tag used by expresslang/eengine-releases.
-ORACLE_ASSET_NAMES = {
-  %w[darwin arm64] => "mac-arm64",
-  %w[darwin x86_64] => "mac-x86-64",
-  %w[linux x86_64] => "lnx-x86-64",
-  %w[linux arm64] => "lnx-arm64",
-  %w[mingw x86_64] => "win-x86-64",
-}.freeze
+module OracleRake
+  module_function
 
-namespace :oracle do
-  desc "Run the oracle differential specs (eengine + EEP); binary-gated " \
-       "examples skip cleanly when the oracle binary is absent"
-  task :differential do
-    specs = %w[
-      spec/expressir/oracle/eengine_dot_differential_spec.rb
-      spec/expressir/oracle/eengine_differential_spec.rb
-      spec/expressir/oracle/eep_differential_spec.rb
-    ]
+  ROOT = File.expand_path("..", __dir__)
+  EENGINE_BIN = File.join(ROOT, "tmp", "oracle", "eengine")
+  EEP_BIN = File.join(ROOT, "tmp", "oracle", "eep")
+  EEP_X64_BIN = File.join(ROOT, "tmp", "oracle", "eep-x64")
+  DEFAULT_CORPUS = File.expand_path("~/src/mn/iso-10303")
+  DEFAULT_REPORT_DIR = File.join(ROOT, "tmp", "oracle", "report")
+
+  ORACLE_SPECS = %w[
+    spec/expressir/oracle/eengine_dot_differential_spec.rb
+    spec/expressir/oracle/eengine_differential_spec.rb
+    spec/expressir/oracle/eep_differential_spec.rb
+  ].freeze
+
+  CORPUS_SPECS = %w[
+    spec/expressir/oracle/corpus_differential_spec.rb
+    spec/expressir/express/shtolo_corpus_differential_spec.rb
+    spec/expressir/express/shtolo_eengine_oracle_differential_spec.rb
+  ].freeze
+
+  def platform
+    [Gem::Platform.local.os, Gem::Platform.local.cpu]
+  end
+
+  def fetch_eengine
+    pins = Expressir::Oracle::Pins
+    entry = Expressir::Oracle::Fetch.asset_for(pins::EENGINE_ASSETS, platform)
+    unless entry
+      abort "no eengine #{pins::EENGINE_VERSION} asset for " \
+            "#{platform.join('-')}"
+    end
+
+    url = Expressir::Oracle::Fetch.release_url(
+      pins::EENGINE_RELEASE_SOURCE, pins::EENGINE_TAG, entry[:asset]
+    )
+    downloaded = Expressir::Oracle::Fetch.ensure_asset(
+      url: url, target: EENGINE_BIN, sha256: entry[:sha256],
+    )
+    if downloaded == :downloaded
+      puts "eengine #{pins::EENGINE_VERSION} ready: #{EENGINE_BIN} " \
+           "(#{entry[:sha256]})"
+    else
+      warn "eengine oracle already present: #{EENGINE_BIN}"
+    end
+  rescue RuntimeError => e
+    abort "oracle:fetch failed: #{e.message}"
+  end
+
+  def fetch_eep
+    pins = Expressir::Oracle::Pins
+    entry = Expressir::Oracle::Fetch.asset_for(pins::EEP_ASSETS, platform)
+    unless entry
+      abort "no EEP #{pins::EEP_VERSION} asset for #{platform.join('-')} " \
+            "(see #{pins::EEP_RELEASE_SOURCE})"
+    end
+
+    url = Expressir::Oracle::Fetch.release_url(
+      pins::EEP_RELEASE_SOURCE, pins::EEP_TAG, entry[:asset]
+    )
+    if entry[:wrapper]
+      fetch_eep_wrapped(url, entry)
+    else
+      downloaded = Expressir::Oracle::Fetch.ensure_asset(
+        url: url, target: EEP_BIN, sha256: entry[:sha256],
+      )
+      if downloaded == :downloaded
+        puts "EEP #{pins::EEP_VERSION} ready: #{EEP_BIN} (#{entry[:sha256]})"
+      else
+        warn "EEP oracle already present: #{EEP_BIN}"
+      end
+    end
+  rescue RuntimeError => e
+    abort "oracle:fetch_eep failed: #{e.message}"
+  end
+
+  def fetch_eep_wrapped(url, entry)
+    pins = Expressir::Oracle::Pins
+    binary = EEP_X64_BIN
+    downloaded = Expressir::Oracle::Fetch.ensure_asset(
+      url: url, target: binary, sha256: entry[:sha256],
+    )
+    wrapper = Expressir::Oracle::Fetch.wrapper_content(
+      binary: binary, arch: entry[:wrapper],
+    )
+    current = File.file?(EEP_BIN) && File.executable?(EEP_BIN) &&
+      File.read(EEP_BIN) == wrapper
+    if downloaded == :downloaded || !current
+      Expressir::Oracle::Fetch.write_wrapper(
+        target: EEP_BIN, binary: binary, arch: entry[:wrapper],
+      )
+      puts "EEP #{pins::EEP_VERSION} ready: #{EEP_BIN} " \
+           "(wrapper -> #{binary})"
+    else
+      warn "EEP oracle already present: #{EEP_BIN}"
+    end
+  end
+
+  def differential
     env = {}
-    eengine = ENV["EENGINE_BIN"] ||
-      [File.expand_path("../tmp/oracle/eengine", __dir__),
-       File.join(Dir.home, "bin", "eengine")].find { |path| File.executable?(path) }
+    eengine = resolve_binary(ENV.fetch("EENGINE_BIN", nil), [EENGINE_BIN, home_bin("eengine")])
     if eengine
       env["EENGINE_BIN"] = eengine
     else
       warn "oracle:differential: no eengine binary (set EENGINE_BIN or run " \
            "`rake oracle:fetch`); the eengine examples will skip"
     end
-    eep = ENV["EEP_BIN"] || File.join(Dir.home, "bin", "eep")
-    if File.executable?(eep)
+    eep = resolve_binary(ENV.fetch("EEP_BIN", nil), [EEP_BIN, home_bin("eep")])
+    if eep
       env["EEP_BIN"] = eep
     else
-      warn "oracle:differential: no EEP binary (set EEP_BIN; binary-only " \
-           "releases at https://github.com/expresslang/eep-releases); " \
-           "the EEP examples will skip"
+      warn "oracle:differential: no EEP binary (set EEP_BIN or run " \
+           "`rake oracle:fetch_eep`); the EEP examples will skip"
     end
-    args = ["bundle", "exec", "rspec", *specs]
-    env.empty? ? sh(*args) : sh(env, *args)
+
+    report_dir = ENV.fetch("ORACLE_REPORT_DIR", "")
+    report_dir = DEFAULT_REPORT_DIR if report_dir.empty?
+    env["ORACLE_REPORT_DIR"] = File.expand_path(report_dir)
+    env["EXPRESSIR_PRODUCTION_SCALE"] = "1"
+
+    configure_corpus(env, eengine)
+
+    args = ["bundle", "exec", "rspec", *ORACLE_SPECS, *CORPUS_SPECS,
+            "--require", "./tools/oracle_formatter",
+            "--format", "progress", "--format", "OracleFormatter"]
+    args.push("--tag", "~eep_legacy") unless include_legacy?
+
+    unless system(env, *args)
+      status = $CHILD_STATUS&.exitstatus
+      raise "oracle:differential failed (exit #{status.inspect})"
+    end
+    report_path = File.join(env["ORACLE_REPORT_DIR"],
+                            Expressir::Oracle::Report::MARKDOWN_FILENAME)
+    puts "parity report: #{report_path}" if File.file?(report_path)
+  rescue RuntimeError
+    report_path = File.join(env["ORACLE_REPORT_DIR"],
+                            Expressir::Oracle::Report::MARKDOWN_FILENAME)
+    warn "oracle:differential failed; parity report: #{report_path}" if File.file?(report_path)
+    raise
   end
 
-  desc "Fetch the eengine oracle (#{ORACLE_TAG}) into tmp/oracle/eengine " \
-       "for the SHTOLO corpus differential"
-  task :fetch do
-    platform = [Gem::Platform.local.os, Gem::Platform.local.cpu]
-    tag = ORACLE_ASSET_NAMES[platform]
-    abort "no #{ORACLE_TAG} asset for #{platform.join('-')}" unless tag
-
-    version = ORACLE_TAG.delete_prefix("eeng-")
-    asset = "eengine-#{version}-#{tag}-sbcl#{'.exe' if platform.first == 'mingw'}"
-    target = File.expand_path("../tmp/oracle/eengine", __dir__)
-    digest = "#{target}.sha256"
-
-    if File.executable?(target)
-      expected = File.read(digest).strip.split(/\s+/).first if File.exist?(digest)
-      if expected && Digest::SHA256.file(target).hexdigest == expected
-        warn "oracle already present: #{target}"
-        exit 0
-      end
-      warn "cached oracle is missing or corrupt; refetching"
-      rm_f target
+  def configure_corpus(env, eengine)
+    corpus = ENV["STEPMOD_ROOT"] || ENV["STEPMOD"] || DEFAULT_CORPUS
+    unless File.directory?(corpus)
+      warn "oracle:differential: no STEPmod corpus at #{corpus} (set " \
+           "STEPMOD_ROOT); corpus subset examples will skip"
+      return
     end
 
-    dir = File.dirname(target)
-    mkdir_p dir
-    download = File.join(dir, "#{asset}.part")
-    sh "curl", "-fSL", "-o", download, "#{ORACLE_BASE}/#{asset}"
-    sha = Digest::SHA256.file(download).hexdigest
-    mv download, target
-    chmod 0o755, target
-    File.write(digest, "#{sha}  eengine\n")
-    puts "oracle ready: #{target} (#{sha})"
+    corpus = File.expand_path(corpus)
+    env["STEPMOD_ROOT"] = corpus
+    env["STEPMOD"] = corpus if ENV["STEPMOD"].to_s.empty?
+    env["STEPMOD_DIR"] = corpus if ENV["STEPMOD_DIR"].to_s.empty?
+    env["SHTOLO_CORPUS"] = "1" unless ENV.key?("SHTOLO_CORPUS")
+    env["ORACLE_CORPUS"] = "1" unless ENV.key?("ORACLE_CORPUS")
+    if eengine && ENV["EENG_ORACLE"].to_s.empty?
+      env["EENG_ORACLE"] = eengine
+    end
+  end
+
+  def resolve_binary(explicit, candidates)
+    unless explicit.nil? || explicit.empty?
+      return File.executable?(explicit) ? explicit : nil
+    end
+
+    candidates.compact.find { |path| File.executable?(path) }
+  end
+
+  def home_bin(name)
+    File.join(Dir.home, "bin", name)
+  end
+
+  def include_legacy?
+    %w[1 true yes on].include?(ENV.fetch("ORACLE_INCLUDE_LEGACY", "")
+      .to_s.strip.downcase)
+  end
+end
+
+namespace :oracle do
+  desc "Run the oracle differential (eengine #{Expressir::Oracle::Pins::EENGINE_VERSION} " \
+       "+ EEP #{Expressir::Oracle::Pins::EEP_VERSION}) over the shared fixtures " \
+       "and corpus subsets; writes the deterministic parity report"
+  task :differential do
+    OracleRake.differential
+  end
+
+  desc "Fetch the pinned eengine #{Expressir::Oracle::Pins::EENGINE_VERSION} " \
+       "oracle into tmp/oracle/eengine"
+  task :fetch do
+    OracleRake.fetch_eengine
+  end
+
+  desc "Fetch the pinned EEP #{Expressir::Oracle::Pins::EEP_VERSION} oracle " \
+       "into tmp/oracle/eep (Rosetta wrapper on Apple Silicon)"
+  task :fetch_eep do
+    OracleRake.fetch_eep
   end
 end

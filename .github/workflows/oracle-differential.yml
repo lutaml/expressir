@@ -1,0 +1,123 @@
+name: oracle-differential
+
+# Live differential verification against the pinned reference binaries
+# (eengine 5.1.0 and EEP V1.4.45) — issue #1096.
+#
+# The fast, blocking gate is the binary-less golden job: it checks
+# expressir against the committed goldens under spec/fixtures/oracle
+# without any oracle binary. The live job runs only on the schedule or
+# manual dispatch (never on pull requests, so it is not a required
+# check), fetches the pinned public binaries, runs the live differential
+# plus the corpus subsets, and publishes a deterministic parity report
+# as the job summary and an artifact. Drift marks the scheduled run
+# failed and is itemized in the report.
+on:
+  schedule:
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+    inputs:
+      corpus_limit:
+        description: "Module corpus subset size (modules.lst entries)"
+        type: string
+        default: "10"
+      srl_limit:
+        description: "SRL resource subset size (resources.lst entries)"
+        type: string
+        default: "5"
+      include_legacy_eep:
+        description: "Run the excluded legacy EEP live examples (XML/-i/errors.em)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  goldens:
+    name: Binary-less golden gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - name: Check the committed oracle goldens without binaries
+        run: |
+          EENGINE_BIN=/nonexistent EEP_BIN=/nonexistent \
+            bundle exec rspec spec/expressir/oracle/ \
+              --tag '~production_scale' --tag '~eep_legacy' \
+              --format progress
+
+  live:
+    name: Live oracle differential
+    needs: goldens
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      EENGINE_BIN: ${{ github.workspace }}/tmp/oracle/eengine
+      EEP_BIN: ${{ github.workspace }}/tmp/oracle/eep
+      ORACLE_REPORT_DIR: ${{ github.workspace }}/oracle-report
+      SHTOLO_CORPUS_LIMIT: ${{ github.event.inputs.corpus_limit || '10' }}
+      ORACLE_SRL_LIMIT: ${{ github.event.inputs.srl_limit || '5' }}
+      ORACLE_INCLUDE_LEGACY: ${{ github.event.inputs.include_legacy_eep || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - name: Cache pinned oracle binaries
+        uses: actions/cache@v4
+        with:
+          path: tmp/oracle
+          key: oracle-binaries-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lib/expressir/oracle/pins.rb') }}
+      - name: Fetch pinned oracle binaries
+        run: |
+          bundle exec rake oracle:fetch
+          bundle exec rake oracle:fetch_eep
+      - name: Check out the STEPmod corpus subset
+        id: corpus
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: metanorma/iso-10303
+          path: corpus
+          sparse-checkout: |
+            schemas/modules
+            schemas/resources
+          token: ${{ secrets.EXPRESSIR_CI_PAT_TOKEN }}
+      - name: Configure the corpus differential
+        if: steps.corpus.outcome == 'success'
+        run: |
+          ln -s schemas "$GITHUB_WORKSPACE/corpus/data"
+          echo "STEPMOD_ROOT=$GITHUB_WORKSPACE/corpus" >> "$GITHUB_ENV"
+          echo "STEPMOD=$GITHUB_WORKSPACE/corpus" >> "$GITHUB_ENV"
+          echo "STEPMOD_DIR=$GITHUB_WORKSPACE/corpus" >> "$GITHUB_ENV"
+      - name: Run the live oracle differential and write the parity report
+        id: differential
+        run: bundle exec rake oracle:differential
+      - name: Publish the parity report to the job summary
+        if: always()
+        run: |
+          report="$ORACLE_REPORT_DIR/oracle-parity-report.md"
+          if [ -f "$report" ]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## Oracle parity report unavailable"
+              echo "The live differential did not produce a report; see the job log."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload the parity report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oracle-parity-report
+          path: oracle-report
+          if-no-files-found: warn

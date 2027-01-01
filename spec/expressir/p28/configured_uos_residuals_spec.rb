@@ -13,7 +13,7 @@ require "moxml"
 # (9.8.5.3/9.8.5.4), synthetic/new entity types (10.3.3/8.5.4.5),
 # inverse values (10.3.5/9.3.1.3), ref and implementation (10.2.19/
 # 10.2.21), attribute redeclarations (8.6.2.4), and map=xs:year
-# (10.2.13.2/9.5.3).
+# (10.2.13.2, the P28::Year extension lexical mapping).
 RSpec.describe Expressir::P28::ConfiguredUos do
   def parse_express(text)
     Expressir::Express::Parser.from_exp(text).schemas.first
@@ -930,47 +930,52 @@ RSpec.describe Expressir::P28::ConfiguredUos do
     end
   end
 
-  describe "map=xs:year" do
-    it "accepts xs:year for INTEGER and keeps the 9.5.3 integer lexical encoding (10.2.13.2, 9.5)" do
-      schema = parse_express(<<~EXPRESS)
+  describe "map=xs:year (10.2.13.2, P28::Year extension)" do
+    let(:schema) do
+      parse_express(<<~EXPRESS)
         SCHEMA year_demo;
           ENTITY thing;
             year : INTEGER;
           END_ENTITY;
         END_SCHEMA;
       EXPRESS
-      population = parse_population(p21("#1=THING(2026);"))
-      config = parse_config(<<~XML)
+    end
+    let(:config) do
+      parse_config(<<~XML)
         <configuration xmlns="urn:iso10303-28:ex" id="c1">
           <entity select="thing">
             <attribute select="year" map="xs:year"/>
           </entity>
         </configuration>
       XML
+    end
+
+    it "encodes the year lexical form: four-digit zero-padded, optional minus sign (10.2.13.2)" do
+      population = parse_population(
+        p21("#1=THING(2026);\n#2=THING(5);\n#3=THING(-5);\n#4=THING(12345);"),
+      )
       xml = emit(population, schema, config)
       expect(xml).to include("<Year>2026</Year>")
+      expect(xml).to include("<Year>0005</Year>")
+      expect(xml).to include("<Year>-0005</Year>")
+      expect(xml).to include("<Year>12345</Year>")
       expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
     end
 
-    it "keeps the optional-hyphen integer form for negative years (9.5.3)" do
-      schema = parse_express(<<~EXPRESS)
-        SCHEMA year_neg_demo;
-          ENTITY thing;
-            year : INTEGER;
-          END_ENTITY;
-        END_SCHEMA;
-      EXPRESS
+    it "reads the canonical year lexical form and the 9.5.3 integer fallback" do
       population = parse_population(p21("#1=THING(-5);"))
-      config = parse_config(<<~XML)
-        <configuration xmlns="urn:iso10303-28:ex" id="c1">
-          <entity select="thing">
-            <attribute select="year" map="xs:year"/>
-          </entity>
-        </configuration>
-      XML
       xml = emit(population, schema, config)
-      expect(xml).to include("<Year>-5</Year>")
+      expect(xml).to include("<Year>-0005</Year>")
       expect(canonical(parse(xml, schema, config))).to eq(canonical(population))
+      fallback = xml.sub("<Year>-0005</Year>", "<Year>-5</Year>")
+      expect(canonical(parse(fallback, schema, config))).to eq(canonical(population))
+    end
+
+    it "rejects a lexical form outside xs:year and the integer fallback" do
+      xml = emit(parse_population(p21("#1=THING(2026);")), schema, config)
+      invalid = xml.sub("<Year>2026</Year>", "<Year>+2026</Year>")
+      expect { parse(invalid, schema, config) }
+        .to raise_error(Expressir::UsageError, /xs:year/)
     end
   end
 end

@@ -28,7 +28,7 @@ below is computed from the implementation at generation time.
 | Dialect changes | 7
 | Part 21 corpus fixtures | 6
 | Part 21 baked parse trees | 6
-| Part 28 fixtures | 8
+| Part 28 fixtures | 29
 | Interop gates | 7
 | Interop implemented | 3
 | Interop partial | 4
@@ -224,19 +224,19 @@ Validator fixtures (`spec/fixtures/p21`): 2 files — `annex_h.p21`, `exchange_s
 
 == Part 28 conformance
 
-Fixtures `spec/fixtures/p28`: 8 files — `configured_demo.config.xml`, `configured_demo.exp`, `configured_demo.p21`, `configured_demo.uos.xml`, `translation_demo.config.xml`, `translation_demo.exp`, `translation_demo.p21`, `translation_demo.uos.xml`.
+Fixtures `spec/fixtures/p28`: 29 files — `configured_demo.config.xml`, `configured_demo.exp`, `configured_demo.p21`, `configured_demo.uos.xml`, `container_demo.config.xml`, `container_demo.exp`, `container_demo.p21`, `container_demo.uos.xml`, `container_demo.xsd`, `implementation_demo.config.xml`, `implementation_demo.exp`, `implementation_demo.p21`, `implementation_demo.uos.xml`, `implementation_demo.xsd`, `ref_demo.config.xml`, `ref_demo.exp`, `ref_demo.external.xsd`, `ref_demo.p21`, `ref_demo.uos.xml`, `ref_demo.xsd`, `translation_demo.config.xml`, `translation_demo.exp`, `translation_demo.p21`, `translation_demo.uos.xml`, `year_map.config.xml`, `year_map.exp`, `year_map.p21`, `year_map.uos.xml`, `year_map.xsd`.
 
 [cols="1,2,1,2", options="header"]
 |===
 | Tier | Clauses | Status | Residuals
 | `clause-7-default-binding` | 7 | implemented | —
-| `clause-8-10-configured-binding` | 8, 10 | partial | D-04
+| `clause-8-10-configured-binding` | 8, 10 | implemented | —
 | `clause-9-uos` | 9 | implemented | —
 | `clause-5-9.2.1-document-envelope` | 5, 9.2.1 | implemented | —
 |===
 
 * `clause-7-default-binding` evidence: `lib/expressir/p28/xsd.rb`, `spec/expressir/p28/xsd_spec.rb`, `docs/_pages/p28.adoc`
-* `clause-8-10-configured-binding` evidence: `lib/expressir/p28/configuration.rb`, `lib/expressir/p28/configured_uos.rb`, `spec/expressir/p28/configuration_spec.rb`, `spec/expressir/p28/configured_uos_spec.rb`, `spec/expressir/p28/xsd_configured_spec.rb`, `spec/expressir/p28/configured_uos_residuals_spec.rb`, `spec/expressir/p28/xsd_configured_residuals_spec.rb`, `docs/_pages/p28.adoc`, `docs/_guides/compat/interchange.adoc`
+* `clause-8-10-configured-binding` evidence: `lib/expressir/p28/configuration.rb`, `lib/expressir/p28/configured_uos.rb`, `lib/expressir/p28/year.rb`, `lib/expressir/p28/validation.rb`, `spec/expressir/p28/configuration_spec.rb`, `spec/expressir/p28/configured_uos_spec.rb`, `spec/expressir/p28/xsd_configured_spec.rb`, `spec/expressir/p28/configured_uos_residuals_spec.rb`, `spec/expressir/p28/xsd_configured_residuals_spec.rb`, `spec/expressir/p28/validation_spec.rb`, `docs/_pages/p28.adoc`, `docs/_guides/compat/interchange.adoc`
 * `clause-9-uos` evidence: `lib/expressir/p28/uos.rb`, `spec/expressir/p28/uos_spec.rb`, `spec/expressir/p28/uos_reader_spec.rb`, `docs/_pages/p28.adoc`
 * `clause-5-9.2.1-document-envelope` evidence: `lib/expressir/p28/document.rb`, `spec/expressir/p28/document_spec.rb`, `docs/_pages/p28.adoc`
 

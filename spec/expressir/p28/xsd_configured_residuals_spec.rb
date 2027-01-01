@@ -883,7 +883,7 @@ RSpec.describe Expressir::P28::Xsd do
       expect(derived).to include('type="s:string"')
     end
 
-    it "emits map=xs:year on an INTEGER accessor (8.2.1.3/10.2.13.2)" do
+    it "emits the xs-year extension simpleType and accessor type (10.2.13.2)" do
       year_schema = parse_express(<<~EXPRESS)
         SCHEMA year_xsd;
           ENTITY thing;
@@ -899,7 +899,11 @@ RSpec.describe Expressir::P28::Xsd do
         </configuration>
       XML
       derived = derive(year_schema, config)
-      expect(derived).to include('<xs:element name="Year" type="xs:year">')
+      expect(derived).to include('<xs:simpleType name="xs-year">')
+      expect(derived).to include(
+        '<xs:pattern value="-?(0[0-9]{3}|[1-9][0-9]{3,})">',
+      )
+      expect(derived).to include('<xs:element name="Year" type="p:xs-year">')
     end
   end
 

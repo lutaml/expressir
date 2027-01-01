@@ -1,0 +1,24 @@
+<xs:schema xmlns:id="URN:my_company.com:iso_10303_28/implementation_demo" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:iso:std:iso:10303:-28:ed-2:tech:XMLschema:common" targetNamespace="URN:my_company.com:iso_10303_28/implementation_demo" elementFormDefault="unqualified" attributeFormDefault="unqualified">
+  <xs:import namespace="urn:iso:std:iso:10303:-28:ed-2:tech:XMLschema:common" schemaLocation="iso-10303-28-base.xsd"></xs:import>
+  <xs:complexType name="RoleImpl">
+    <xs:complexContent>
+      <xs:extension base="exp:Entity">
+        <xs:sequence>
+          <xs:element name="Name" type="xs:string"></xs:element>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:element name="Role" type="id:RoleImpl" substitutionGroup="exp:Entity" nillable="true"></xs:element>
+  <xs:element name="uos" type="id:uos" substitutionGroup="exp:uos"></xs:element>
+  <xs:complexType name="uos">
+    <xs:complexContent>
+      <xs:extension base="exp:uos">
+        <xs:choice minOccurs="0" maxOccurs="unbounded">
+          <xs:element ref="exp:Entity"></xs:element>
+          <xs:element ref="exp:complexEntity"></xs:element>
+        </xs:choice>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+</xs:schema>

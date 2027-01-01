@@ -72,8 +72,53 @@ in the 9.8.5.3 multi-dimensional form) and aggregate element
 configuration, synthetic/new entity types including new entity
 instances in uos, the inverted explicit attribute, kept INVERSE and
 invert-created inverse attribute encodings (9.3.1.3), and the tagless
-list/sequence aggregate forms. Residuals and their boundaries are
-registered as divergence D-04.
+list/sequence aggregate forms. The D-04 residuals are closed (see
+divergence D-04 in `docs/_guides/compat/interchange.adoc`): the
+`map="xs:year"` extension lexical mapping (10.2.13.2) lives in
+`Expressir::P28::Year`, and external XML Schema content for
+implementation (10.2.21), ref (10.2.19) and containerObject
+implementation (10.3.7.3) is validated through
+`Expressir::P28::Validation`.
+
+=== External XML Schema constructs and validation
+
+Implementation fragments, ref targets and a containerObject
+implementation live outside the derived schema; expressir exposes
+explicit hooks rather than guessing their content model:
+
+[source,ruby]
+----
+# Derived XSD with xs:import declarations for external namespaces
+xsd = Expressir::P28::Xsd.format(
+  schema, configuration: config,
+  # namespace URI => schemaLocation (10.2.19/10.2.21/10.3.7.3)
+  external_schema_locations: { "urn:ext" => "ext.xsd" }
+)
+
+# Compile the derived schema with the user-supplied XML Schema documents
+handle = Expressir::P28::Validation.compile(
+  schema, configuration: config,
+  external_schemas: { "urn:ext" => File.read("ext.xsd") }
+)
+handle.valid?(uos_xml)      # => true / false
+handle.validate(uos_xml)    # => validation errors
+
+# Resolve a referenced external declaration (10.2.19)
+Expressir::P28::Validation.external_declaration(
+  "ext:foo", external_schemas: { "urn:ext" => File.read("ext.xsd") },
+  configuration: config
+)
+# => { name: "foo", kind: :element, type: "xs:string", ... }
+----
+
+The clause 9 uos encoding stays nominal (encoded by the nominal EXPRESS
+data type); validity against the user-supplied construct is the user's
+responsibility (10.2.21 NOTE). `map="xs:year"` (10.2.13.2) is an
+expressir extension: the derived schema declares a target-namespace
+`xs-year` simpleType with the gYear lexical core
+`-?(0[0-9]{3}|[1-9][0-9]{3,})`, the writer encodes `5` as `0005` and
+`-5` as `-0005`, and the reader accepts the canonical year form plus
+the 9.5.3 integer fallback.
 
 === CLI
 
@@ -84,5 +129,5 @@ expressir p28 emit SCHEMA.exp DATA.p21 [--configuration CONFIG.xml] [-o OUT.uos.
 expressir p28 parse SCHEMA.exp DATA.uos.xml [--configuration CONFIG.xml] [-o OUT.p21]
 ----
 
-See `TODO.p28/05-configured-binding.md` for the clause map and the
-applied/residual directive inventory.
+See `TODO.p28/05-configured-binding.md` for the clause map, the
+applied directive inventory and the closed D-04 residual notes.

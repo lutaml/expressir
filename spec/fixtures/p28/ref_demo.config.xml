@@ -1,0 +1,9 @@
+<configuration xmlns="urn:iso10303-28:ex" id="ref1">
+  <schema>
+    <namespace alias="urn:ext" prefix="ext"/>
+  </schema>
+  <entity select="role">
+    <attribute select="name" ref="ext:foo"/>
+    <attribute select="c" exp-attribute="attribute-content" ref="ext:bar"/>
+  </entity>
+</configuration>

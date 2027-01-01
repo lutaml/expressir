@@ -1,0 +1,5 @@
+<configuration xmlns="urn:iso10303-28:ex" id="container1">
+  <schema>
+    <containerObject name="container" implementation="&lt;xs:complexType name=&quot;ContainerImpl&quot;&gt;&lt;xs:complexContent&gt;&lt;xs:extension base=&quot;exp:uos&quot;&gt;&lt;xs:attribute name=&quot;kind&quot; type=&quot;xs:string&quot; use=&quot;optional&quot;/&gt;&lt;/xs:extension&gt;&lt;/xs:complexContent&gt;&lt;/xs:complexType&gt;"/>
+  </schema>
+</configuration>

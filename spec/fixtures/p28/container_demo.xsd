@@ -1,0 +1,32 @@
+<xs:schema xmlns:cd="URN:my_company.com:iso_10303_28/container_demo" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:iso:std:iso:10303:-28:ed-2:tech:XMLschema:common" targetNamespace="URN:my_company.com:iso_10303_28/container_demo" elementFormDefault="unqualified" attributeFormDefault="unqualified">
+  <xs:import namespace="urn:iso:std:iso:10303:-28:ed-2:tech:XMLschema:common" schemaLocation="iso-10303-28-base.xsd"></xs:import>
+  <xs:complexType name="ContainerImpl">
+    <xs:complexContent>
+      <xs:extension base="exp:uos">
+        <xs:attribute name="kind" type="xs:string" use="optional"></xs:attribute>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:element name="container" type="cd:ContainerImpl" abstract="true" substitutionGroup="exp:uos"></xs:element>
+  <xs:complexType name="Role">
+    <xs:complexContent>
+      <xs:extension base="exp:Entity">
+        <xs:all>
+          <xs:element name="Name" type="xs:string"></xs:element>
+        </xs:all>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:element name="Role" type="cd:Role" substitutionGroup="exp:Entity" nillable="true"></xs:element>
+  <xs:element name="uos" type="cd:uos" substitutionGroup="cd:container"></xs:element>
+  <xs:complexType name="uos">
+    <xs:complexContent>
+      <xs:extension base="cd:ContainerImpl">
+        <xs:choice minOccurs="0" maxOccurs="unbounded">
+          <xs:element ref="exp:Entity"></xs:element>
+          <xs:element ref="exp:complexEntity"></xs:element>
+        </xs:choice>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+</xs:schema>

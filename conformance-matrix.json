@@ -9,7 +9,7 @@
     "dialect_changes": 7,
     "p21_corpus_fixtures": 6,
     "p21_baked_trees": 6,
-    "p28_fixtures": 8,
+    "p28_fixtures": 29,
     "interop_gates": 7,
     "interop_implemented": 3,
     "interop_partial": 4,
@@ -767,7 +767,7 @@
     ]
   },
   "p28": {
-    "status": "partial",
+    "status": "implemented",
     "fixtures": {
       "path": "spec/fixtures/p28",
       "files": [
@@ -775,12 +775,33 @@
         "configured_demo.exp",
         "configured_demo.p21",
         "configured_demo.uos.xml",
+        "container_demo.config.xml",
+        "container_demo.exp",
+        "container_demo.p21",
+        "container_demo.uos.xml",
+        "container_demo.xsd",
+        "implementation_demo.config.xml",
+        "implementation_demo.exp",
+        "implementation_demo.p21",
+        "implementation_demo.uos.xml",
+        "implementation_demo.xsd",
+        "ref_demo.config.xml",
+        "ref_demo.exp",
+        "ref_demo.external.xsd",
+        "ref_demo.p21",
+        "ref_demo.uos.xml",
+        "ref_demo.xsd",
         "translation_demo.config.xml",
         "translation_demo.exp",
         "translation_demo.p21",
-        "translation_demo.uos.xml"
+        "translation_demo.uos.xml",
+        "year_map.config.xml",
+        "year_map.exp",
+        "year_map.p21",
+        "year_map.uos.xml",
+        "year_map.xsd"
       ],
-      "count": 8
+      "count": 29
     },
     "tiers": [
       {
@@ -796,18 +817,18 @@
       {
         "id": "clause-8-10-configured-binding",
         "clauses": "8, 10",
-        "status": "partial",
-        "residuals": [
-          "D-04"
-        ],
+        "status": "implemented",
         "evidence": [
           "lib/expressir/p28/configuration.rb",
           "lib/expressir/p28/configured_uos.rb",
+          "lib/expressir/p28/year.rb",
+          "lib/expressir/p28/validation.rb",
           "spec/expressir/p28/configuration_spec.rb",
           "spec/expressir/p28/configured_uos_spec.rb",
           "spec/expressir/p28/xsd_configured_spec.rb",
           "spec/expressir/p28/configured_uos_residuals_spec.rb",
           "spec/expressir/p28/xsd_configured_residuals_spec.rb",
+          "spec/expressir/p28/validation_spec.rb",
           "docs/_pages/p28.adoc",
           "docs/_guides/compat/interchange.adoc"
         ]

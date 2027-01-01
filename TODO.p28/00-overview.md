@@ -35,5 +35,7 @@ v2-mapping XSD; the -28 default binding now lives in `Expressir::P28`.
   classes.
 - The default binding (clause 7) is the conformance core; the
   configured binding (clause 8/10, task 05) layers the applied
-  directive subset over it, with residual directives registered as
-  divergence D-04.
+  directive subset over it. Divergence D-04 is closed: external XML
+  Schema constructs (implementation, ref, containerObject
+  implementation) are validated through `P28::Validation` and
+  `map="xs:year"` uses the `P28::Year` extension lexical mapping.

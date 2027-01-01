@@ -8,6 +8,8 @@ module Expressir
     autoload :Configuration, "#{__dir__}/p28/configuration"
     autoload :TypeInfo, "#{__dir__}/p28/type_info"
     autoload :ConfiguredUos, "#{__dir__}/p28/configured_uos"
+    autoload :Year, "#{__dir__}/p28/year"
+    autoload :Validation, "#{__dir__}/p28/validation"
 
     # ISO 10303-28:2007 XML representation of EXPRESS-driven data.
     #

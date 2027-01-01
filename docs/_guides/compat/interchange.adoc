@@ -49,7 +49,8 @@ pinned in `spec/expressir/commands/compare_spec.rb`.
 
 | D-04
 | P28 binding configuration
-| The clause 10 configuration language is parsed and validated in full
+| Status: implemented (D-04 residuals closed). The clause 10
+  configuration language is parsed and validated in full
   (scoping elements, directives, select patterns, includes), and the
   configured binding applies over the clause 7 default binding:
   naming-convention/renames, targetNamespace and schema options, map,
@@ -75,19 +76,40 @@ pinned in `spec/expressir/commands/compare_spec.rb`.
   kept/created inverse attribute sides of inverse (inverse values are
   derived from the population's explicit relationships in uos), and
   tagless list/sequence forms across the XSD derivation and the clause
-  9 uos writer/reader. Residuals — the map="xs:year" lexical encoding
-  (10.2.13.2 NOTE says year affects the encoding, but the 9.5 hook
-  points at XML Schema Part 2, which defines no year datatype, and
-  clause 9 defines no lexical form; the 9.5.3 integer form is kept),
-  implementation instance content (10.2.21 replaces the complexType or
-  accessor type with an arbitrary user XML Schema construct; uos keeps
-  the nominal 9.3.1.1/9.4 encoding), an external ref declaration's
-  content model (10.2.19; uos applies the ref accessor form and nominal
-  9.4 encoding), and containerObject implementation interpretation —
-  keep the stated boundaries (ISO 10303-28 clauses 8/9/10). Pinned in
+  9 uos writer/reader. The D-04 residuals are closed: (1) map="xs:year"
+  (10.2.13.2) — the NOTE says year also affects the encoding, but the
+  9.5 hook points at XML Schema Part 2, which defines no year datatype,
+  and clause 9 defines no xs:year lexical form; expressir implements
+  the documented extension `P28::Year`: the derived schema declares a
+  target-namespace simpleType `xs-year` restricting `xs:string` with
+  `-?(0[0-9]{3}|[1-9][0-9]{3,})` (the W3C gYear lexical core without a
+  timezone), the uos writer encodes 5 as `0005` and -5 as `-0005`, and
+  the reader accepts the canonical year lexical form plus the 9.5.3
+  integer fallback; (2) implementation (10.2.21) — the user fragment is
+  emitted verbatim and the derived instance element is aligned to the
+  implementation's declared type name, while uos keeps the nominal
+  9.3.1.1/9.4 encoding; (3) ref (10.2.19) — external declarations are
+  imported via `external_schema_locations` and resolved by
+  `P28::Validation.external_declaration`; (4) containerObject
+  implementation (10.3.7.3) — the declared replacement type name is
+  used by the carrier and the context uos extension, and an
+  implementation that enumerates root elements itself is rejected: the
+  derived context uos complexType supplies the root-element choice.
+  `P28::Validation` compiles the derived schema together with
+  user-supplied XML Schema documents and records deterministic
+  validation results against the nominal clause 9 encoding
+  (implementation, ref and containerObject implementation validity
+  against the user construct remains the user's responsibility per the
+  10.2.21 NOTE). The `xs:year` lexical mapping is an explicit
+  documented extension: the standard lists the map value and states
+  that it affects the encoding (10.2.13.2), but neither clause 9 nor
+  XML Schema Part 2 defines an `xs:year` lexical form — kept registered
+  with that rationale. Pinned in
   `spec/expressir/p28/configuration_spec.rb`, `configured_uos_spec.rb`,
-  `xsd_configured_spec.rb`, `configured_uos_residuals_spec.rb`, and
-  `xsd_configured_residuals_spec.rb`.
+  `xsd_configured_spec.rb`, `configured_uos_residuals_spec.rb`,
+  `xsd_configured_residuals_spec.rb`, and `validation_spec.rb`
+  (fixtures/goldens
+  `spec/fixtures/p28/{year_map,implementation_demo,ref_demo,container_demo}.*`).
 
 | D-05
 | schema.changes classification

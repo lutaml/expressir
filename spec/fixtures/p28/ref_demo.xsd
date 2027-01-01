@@ -1,0 +1,38 @@
+<xs:schema xmlns:rd="URN:my_company.com:iso_10303_28/ref_demo" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:iso:std:iso:10303:-28:ed-2:tech:XMLschema:common" targetNamespace="URN:my_company.com:iso_10303_28/ref_demo" elementFormDefault="unqualified" attributeFormDefault="unqualified" xmlns:ext="urn:ext">
+  <xs:import namespace="urn:iso:std:iso:10303:-28:ed-2:tech:XMLschema:common" schemaLocation="iso-10303-28-base.xsd"></xs:import>
+  <xs:import namespace="urn:ext" schemaLocation="ref_demo.external.xsd"></xs:import>
+  <xs:simpleType name="Code">
+    <xs:restriction base="xs:string"></xs:restriction>
+  </xs:simpleType>
+  <xs:element name="Code-wrapper" nillable="true">
+    <xs:complexType>
+      <xs:simpleContent>
+        <xs:extension base="rd:Code">
+          <xs:attributeGroup ref="exp:instanceAttributes"></xs:attributeGroup>
+        </xs:extension>
+      </xs:simpleContent>
+    </xs:complexType>
+  </xs:element>
+  <xs:complexType name="Role">
+    <xs:complexContent>
+      <xs:extension base="exp:Entity">
+        <xs:all>
+          <xs:element ref="ext:foo" minOccurs="1"></xs:element>
+        </xs:all>
+        <xs:attribute ref="ext:bar" use="required"></xs:attribute>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:element name="Role" type="rd:Role" substitutionGroup="exp:Entity" nillable="true"></xs:element>
+  <xs:element name="uos" type="rd:uos" substitutionGroup="exp:uos"></xs:element>
+  <xs:complexType name="uos">
+    <xs:complexContent>
+      <xs:extension base="exp:uos">
+        <xs:choice minOccurs="0" maxOccurs="unbounded">
+          <xs:element ref="exp:Entity"></xs:element>
+          <xs:element ref="exp:complexEntity"></xs:element>
+        </xs:choice>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+</xs:schema>

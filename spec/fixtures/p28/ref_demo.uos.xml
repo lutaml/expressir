@@ -1,0 +1,5 @@
+<rd:uos xmlns:rd="URN:my_company.com:iso_10303_28/ref_demo" xmlns:exp="urn:iso:std:iso:10303:-28:ed-2:tech:XMLschema:common" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ext="urn:ext" id="uos01" express="ref_demo">
+  <rd:Role id="id1" ext:bar="abc">
+    <ext:foo>Ronald</ext:foo>
+  </rd:Role>
+</rd:uos>

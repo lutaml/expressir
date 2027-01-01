@@ -34,8 +34,10 @@ module Expressir
     # ref (10.2.19), implementation (10.2.21), generate-keys
     # (10.2.23), inverse (10.3.5), synthetic/new entity types
     # (10.3.3), and the schema/uosElement/uosEntity/rootEntity
-    # directives (10.3.7-10.3.10). Remaining residuals are registered
-    # as divergence D-04 in docs/_guides/compat/interchange.adoc.
+    # directives (10.3.7-10.3.10). The D-04 residuals are closed:
+    # map="xs:year" uses the P28::Year extension lexical mapping, and
+    # external schema content (implementation, ref, containerObject
+    # implementation) is exposed through P28::Validation.
     class Configuration
       CONFIG_NS = "urn:iso10303-28:ex"
       NAMING_CONVENTIONS = %w[initial-upper camel-case preserve-case].freeze
@@ -833,6 +835,23 @@ module Expressir
 
       def whitespace_free_map?(map)
         WHITESPACE_FREE_MAPS.include?(map)
+      end
+
+      # 10.2.13.2: whether any map directive selects the xs:year
+      # extension lexical mapping (see Expressir::P28::Year). Entity
+      # map values name a complexType base (10.2.13), not an EXPRESS
+      # data type map, so they are not scanned.
+      def year_map?
+        return true if types.any? { |directive| directive.map == "xs:year" }
+
+        entities.any? do |directive|
+          Array(directive.attributes).any? do |attribute|
+            attribute.map == "xs:year"
+          end ||
+            Array(directive.inverses).any? do |inverse|
+              inverse.map == "xs:year"
+            end
+        end
       end
 
       # -- clause 10.1 include resolution --------------------------------

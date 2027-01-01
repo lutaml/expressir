@@ -75,8 +75,9 @@ module Expressir
       ].freeze
 
       # P28 conformance tiers by clause family. The configured binding
-      # (clauses 8/10) carries the residual directives registered as
-      # divergence D-04, so its status is partial.
+      # (clauses 8/10) carries no open residual: D-04 is closed with
+      # the xs:year extension (P28::Year) and the external XML Schema
+      # validation/declaration hooks (P28::Validation).
       P28_TIERS = [
         {
           "id" => "clause-7-default-binding",
@@ -91,16 +92,18 @@ module Expressir
         {
           "id" => "clause-8-10-configured-binding",
           "clauses" => "8, 10",
-          "status" => "partial",
-          "residuals" => ["D-04"],
+          "status" => "implemented",
           "evidence" => [
             "lib/expressir/p28/configuration.rb",
             "lib/expressir/p28/configured_uos.rb",
+            "lib/expressir/p28/year.rb",
+            "lib/expressir/p28/validation.rb",
             "spec/expressir/p28/configuration_spec.rb",
             "spec/expressir/p28/configured_uos_spec.rb",
             "spec/expressir/p28/xsd_configured_spec.rb",
             "spec/expressir/p28/configured_uos_residuals_spec.rb",
             "spec/expressir/p28/xsd_configured_residuals_spec.rb",
+            "spec/expressir/p28/validation_spec.rb",
             "docs/_pages/p28.adoc",
             "docs/_guides/compat/interchange.adoc",
           ],

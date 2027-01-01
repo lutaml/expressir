@@ -1,0 +1,5 @@
+<configuration xmlns="urn:iso10303-28:ex" id="year1">
+  <entity select="thing">
+    <attribute select="year" map="xs:year"/>
+  </entity>
+</configuration>

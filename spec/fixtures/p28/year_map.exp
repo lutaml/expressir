@@ -1,0 +1,5 @@
+SCHEMA year_map_demo;
+  ENTITY thing;
+    year : INTEGER;
+  END_ENTITY;
+END_SCHEMA;

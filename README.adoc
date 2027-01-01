@@ -1785,9 +1785,11 @@ expressir p28 parse SCHEMA.exp DATA.uos.xml --configuration CONFIG.xml -o OUT.p2
 The configuration language (ISO 10303-28 clause 10, namespace
 `urn:iso10303-28:ex`) parses and validates the full directive set;
 directives applied to the derived schema and the uos encodings are
-listed in `TODO.p28/05-configured-binding.md`, with residual
-directives registered as divergence D-04 in
-`docs/_guides/compat/interchange.adoc`.
+listed in `TODO.p28/05-configured-binding.md`, divergence D-04 in
+`docs/_guides/compat/interchange.adoc` is closed (including the
+`map="xs:year"` extension mapping and the external XML Schema
+validation/declaration hooks in `P28::Validation`), and the applied
+directive set is pinned by `spec/expressir/p28/`.
 
 
 == Conformance matrix

@@ -4,9 +4,10 @@ module Expressir
   module Mcp
     module Tools
       # `interop`: render a schema to JSON Schema, OWL/Turtle, SHACL,
-      # JSON-LD context, XSD, EXPRESS-G SVG or UML/XMI.
+      # JSON-LD context, XSD, EXPRESS-G DIM 0.2 / SVG or UML/XMI.
       class Interop < Tool
-        FORMATS = %w[json_schema owl shacl jsonld xsd expressg xmi].freeze
+        FORMATS = %w[json_schema owl shacl jsonld xsd expressg expressg_dim
+                     xmi].freeze
 
         define(
           name: "interop",
@@ -15,7 +16,9 @@ module Expressir
                        "(OWL 2 / Turtle, optional base_iri), shacl (W3C SHACL 1.0 " \
                        "shapes graph Turtle, optional base_iri), jsonld (JSON-LD " \
                        "@context object, optional base_iri), xsd (XML Schema " \
-                       "text), expressg (EXPRESS-G SVG text) or xmi (UML 2.5.1 " \
+                       "text), expressg (EXPRESS-G SVG rendered by etassia from " \
+                       "the DIM 0.2 document), expressg_dim (EXPRESS-G Annex D " \
+                       "DIM 0.2 document object) or xmi (UML 2.5.1 " \
                        "/ XMI 2.5.1 text).",
           schema: {
             "type" => "object",
@@ -69,10 +72,18 @@ module Expressir
           when "xsd"
             Expressir::Express::Xsd.format(schema)
           when "expressg"
-            Expressir::Interop::ExpressgSvg.from_schema(schema).render
+            render_expressg_svg(schema)
+          when "expressg_dim"
+            Expressir::Interop::Expressg.entity_level(schema)
           when "xmi"
             Expressir::Interop::UmlXmi.new(schema).export
           end
+        end
+
+        def render_expressg_svg(schema)
+          Expressir::Interop::ExpressgSvg.from_schema(schema).render
+        rescue Expressir::Interop::Expressg::Error => e
+          raise ToolError, e.message
         end
       end
     end

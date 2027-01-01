@@ -157,11 +157,35 @@ module Expressir
     end
 
     desc "export-expressg-svg PATH",
-         "Write an EXPRESS-G SVG diagram of the first EXPRESS schema at PATH"
+         "Write an EXPRESS-G SVG diagram of the first EXPRESS schema at PATH (etassia-rendered)"
     method_option :output, type: :string, aliases: "-o",
                            desc: "Output file path (defaults to stdout)"
     def export_expressg_svg(path)
       Expressir::Commands::ExportExpressgSvg.new(options).run(path)
+    end
+
+    desc "export-expressg PATH",
+         "Write an EXPRESS-G Annex D DIM 0.2 document (or its etassia-rendered SVG) for a schema at PATH"
+    method_option :format, type: :string,
+                           desc: "Output format: dim (DIM 0.2 JSON, default) or svg (etassia-rendered)"
+    method_option :schema, type: :string,
+                           desc: "Schema id to export when PATH declares several"
+    method_option :scope, type: :string,
+                          desc: "Scope: entity (entity-level diagram, default) or schema (schema-level diagram)"
+    method_option :page, type: :string,
+                         desc: "Page selection: N (1-based page number) or all"
+    method_option :all_pages, type: :boolean, default: false,
+                              desc: "Emit every page of the automatic page plan"
+    method_option :remark_plan, type: :boolean, default: false,
+                                desc: "Emit one SVG per __expressg remark block at its image:: path, with a manifest"
+    method_option :output_dir, type: :string,
+                               desc: "Directory root for generated page files and manifest"
+    method_option :output, type: :string, aliases: "-o",
+                           desc: "Output file path (single document only; defaults to stdout)"
+    method_option :manifest, type: :string,
+                             desc: "Manifest JSON path (default: <output-dir>/manifest.json, or stdout)"
+    def export_expressg(path)
+      Expressir::Commands::ExportExpressg.new(options).run(path)
     end
 
     desc "cleanup-parens PATH", "Minimize redundant parentheses in where rules; write the paren-clean EXPRESS"

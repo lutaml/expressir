@@ -557,7 +557,7 @@ RSpec.describe Expressir::Mcp::ToolRegistry do
           "base_iri" => "https://example.test/demo#" },
       )
       xsd = tool_json("interop", { "source" => MCP_DEMO_SCHEMA, "format" => "xsd" })
-      svg = tool_json("interop", { "source" => MCP_DEMO_SCHEMA, "format" => "expressg" })
+      dim = tool_json("interop", { "source" => MCP_DEMO_SCHEMA, "format" => "expressg_dim" })
       xmi = tool_json("interop", { "source" => MCP_DEMO_SCHEMA, "format" => "xmi" })
       shacl = tool_json("interop", { "source" => MCP_DEMO_SCHEMA, "format" => "shacl" })
       jsonld = tool_json("interop", { "source" => MCP_DEMO_SCHEMA, "format" => "jsonld" })
@@ -566,11 +566,28 @@ RSpec.describe Expressir::Mcp::ToolRegistry do
         expect(owl["document"]).to include("owl:Class")
         expect(owl["document"]).to include("https://example.test/demo#")
         expect(xsd["document"]).to include("xs:schema")
-        expect(svg["document"]).to include("<svg")
+        expect(dim.dig("document", "dim")).to eq("0.2")
+        expect(dim.dig("document", "notation")).to eq("express-g")
+        expect(dim.dig("document", "graph", "children").map { |n| n["id"] })
+          .to include("entity-base", "entity-product")
         expect(xmi["document"]).to include("xmi:XMI")
         expect(shacl["document"]).to include("sh:NodeShape")
         expect(jsonld.dig("document", "@context")).to include("ex")
       end
+    end
+
+    it "renders the EXPRESS-G SVG through etassia when DIM 0.2 is supported" do
+      result = registry.call(
+        "interop",
+        { "source" => MCP_DEMO_SCHEMA, "format" => "expressg" },
+      )
+      if result["isError"]
+        message = result["content"][0]["text"]
+        expect(message).to include("etassia")
+        skip "etassia DIM 0.2 renderer not available: #{message}"
+      end
+      svg = JSON.parse(result["content"][0]["text"])
+      expect(svg["document"]).to include("<svg")
     end
 
     it "rejects unknown formats and missing inputs" do

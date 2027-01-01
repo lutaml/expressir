@@ -1,0 +1,182 @@
+---
+title: Slice Schemas
+parent: CLI Guides
+grand_parent: Guides
+nav_order: 9
+---
+
+== Slice Schemas
+
+=== Purpose
+
+The `slice` command extracts a minimal schema slice (`expressir#1101`): given
+one or more root declarations (entities, types, functions, rules, procedures,
+constants or subtype constraints), it computes the transitive dependency
+closure across local declarations and the schema's `USE FROM` /
+`REFERENCE FROM` interfaces, and emits valid short-form EXPRESS containing
+only the declarations and interface items the roots need.
+
+Use it to pull a subset out of a large resource or module set (for example one
+entity and its transitive type/attribute/supertype dependencies, or an
+IFC/AP242 subset) while keeping the output self-contained and checker-clean.
+
+=== CLI usage
+
+[source,sh]
+----
+# One root entity; write the slice to a file
+expressir slice ap242.exp --schema Product_definition_mim \
+  --roots product_definition --output slice.exp
+
+# Several roots, plus the JSON dependency manifest
+expressir slice ifc_wall.exp --roots ifc_wall,ifc_element \
+  --metadata slice.manifest.json --output slice.exp
+
+# A selection spec, plus DIM 0.2 metadata
+expressir slice unit.exp --select selection.yml \
+  --metadata slice.dim.json --metadata-format dim -o slice.exp
+
+# Machine-readable result document on stdout
+expressir slice unit.exp --roots measure_with_unit_item --format json
+----
+
+[options="header"]
+|===
+| Option | Description
+| `--roots NAMES` | Comma-separated root declarations: a bare name, `kind:name` (`entity:`, `type:`, `function:`, `rule:`, `procedure:`, `constant:`, `subtype_constraint:`), or a qualified `Schema.name` (rejected when it names another schema)
+| `--select PATH` | Selection spec YAML/JSON: a list of roots, a kind to names map, or `{schema: ..., roots: ...}`
+| `--schema ID` | Root schema id (default: the schema declared in PATH)
+| `--manifest PATH` | ELF schema manifest YAML defining where schemas live (primary resolution mode)
+| `--stepmod DIR` | STEPmod checkout root (directory-convention resolution fallback)
+| `--output PATH`, `-o PATH` | Write the slice to PATH (defaults to stdout)
+| `--format express|json` | `express` (default) writes short-form EXPRESS; `json` writes the slice document (roots, schema ids, text, dependency manifest, and `dim` when metadata is requested)
+| `--metadata PATH` | Write optional metadata to PATH: the JSON dependency manifest, or a DIM 0.2 document with `--metadata-format dim`
+| `--metadata-format json|dim` | Metadata format (default `json`)
+| `--strict` | Exit 1 when included declarations contain unresolved references
+|===
+
+The interface closure is located the same way as `expand` and `flatten`: an
+explicit `--manifest` ELF schema manifest first, then an explicit
+`--stepmod` root, then the file's own directory and enclosing `schemas/`
+tree. Multi-schema files are supported (a dependency declared in an
+already-loaded file needs no separate file); an interface target that cannot
+be located is reported in `missing_schemas` rather than failing the load, so
+a slice that does not need it still succeeds.
+
+=== Selection specs
+
+A selection spec is a YAML or JSON file (or the Ruby/MCP hash form):
+
+[source,yaml]
+----
+schema: measure_with_unit_mim   # optional root schema id
+roots:
+  entities:
+    - mim_measure_with_unit_item
+  types: []
+----
+
+The flat form (`entities: [...]`, `types: [...]`, `functions: [...]`,
+`rules: [...]`, `procedures: [...]`, `constants: [...]`,
+`subtype_constraints: [...]`) and a plain list of root names are also
+accepted. A root name may be qualified as `kind:name`; `--roots` and
+`--select` may be combined.
+
+=== Output and closure rules
+
+* One `SCHEMA` block per schema that contributes declarations: the root
+  schema first, dependency schemas ordered by name. Schemas that would
+  contribute no declarations are omitted.
+* Short form: every schema keeps its `USE FROM` / `REFERENCE FROM` clauses,
+  narrowed to the imported items the slice uses. Local aliases
+  (`point AS node`) and the original interface kind are preserved.
+* A name reached through a transitive `USE FROM` re-export is rewritten as a
+  direct interface to the declaring schema, using the local name the source
+  schema sees it by (for example `USE FROM resources (thing AS local_thing)`).
+  The intermediate schema appears only when it contributes declarations of
+  its own; the hop chain is recorded in the manifest.
+* Unused declarations, unused interface items and unused interface clauses
+  are omitted. `SUBTYPE_CONSTRAINT` declarations are included only when
+  selected as roots (or referenced by another root); they are not
+  dependencies of the entity they constrain. `SUPERTYPE OF` operands are
+  part of the closure because they are referenced by the supertype entity.
+* Declarations keep source order (or the canonical grouped order when a model
+  carries no `declaration_order`). Schema headers, preamble and inline
+  remarks, tagged `(*"schema.item" ... *)` descriptions and interface
+  remarks travel with their declarations.
+* Roots are resolved in the selected root schema only. An unresolved root, a
+  root that names a declaration in another schema (qualified or bare), or an
+  ambiguous root is rejected with an error naming the schema and the
+  available declarations; select that schema as the root (`--schema S`) when
+  slicing from it.
+
+=== Dependency manifest and DIM metadata
+
+`--metadata PATH` with `--metadata-format json` writes the dependency
+manifest; the same object is the `manifest` field of the JSON/MCP result:
+
+* `manifest_version`, `root_schema`, `roots` (resolved schema, kind, id;
+  sorted deterministically);
+* `schemas`: one entry per sliced schema (`id`, `role` `root`/`dependency`,
+  `source` file, `declarations`, `interfaces`);
+* `declarations`: emitted order, each with its `kind`, `id` and resolved
+  `dependencies` (`schema`, `kind`, `id`, `import_kind`, `alias`, and the
+  interface hop chain `via`), sorted by target;
+* `interfaces`: emitted interface clauses with `kind`, `schema` and `items`
+  (`name`, `as`, `defined_in`, and `via` when reached through a re-export);
+* `unresolved` references inside included declarations, `missing_schemas`,
+  and `stats` counts.
+
+`--metadata-format dim` writes an Express-G Annex D DIM 0.2 schema-level
+document of the sliced schemas and narrowed interfaces (the preserved aliases
+are the edge labels).
+
+Unresolved references are reported in the manifest and as warnings on
+stderr; `--strict` makes them fatal (exit 1). Unused missing interfaces do
+not fail a slice, but are listed in `missing_schemas`.
+
+=== Ruby API
+
+[source,ruby]
+----
+result = Expressir::Express::Slicer.slice_file(
+  "unit.exp", roots: ["entity:measure_with_unit_item"]
+)
+result.express_text   # combined short-form EXPRESS (#text, #to_express)
+result.schema_texts   # id => text
+result.schemas        # sliced Schema models, root first
+result.root_schema    # the root schema's slice
+result.manifest       # dependency manifest Hash
+result.dim            # DIM 0.2 schema-level document
+result.to_h(metadata: "dim")
+
+# From an already parsed model or repository:
+slicer = Expressir::Express::Slicer.new(root_schema, repository, roots: ["edge"])
+result = slicer.slice
+
+# Strict mode:
+Expressir::Express::Slicer.slice(root, repository, roots: ["e"], strict: true)
+----
+
+Errors: `Expressir::Express::Slicer::UnresolvedRootError`,
+`CrossSchemaRootError`, `AmbiguousRootError`,
+`UnresolvedReferenceError` (strict), `InputError` (files, schema selection,
+selection specs).
+
+=== MCP tool
+
+The `slice_schema` MCP tool exposes the same surface: `source`, `path` or
+`paths`, optional `manifest`/`stepmod`/`schema`, roots as `roots` (name,
+array or kind map) or kind-specific arrays (`entities`, `types`, `functions`,
+`rules`, `procedures`, `constants`, `subtype_constraints`), plus `strict` and
+`metadata` (`json` default, `dim` adds the DIM 0.2 document to the result).
+It returns the slice document: `root`, `roots`, `schemas`, `text`, `manifest`
+and (with `metadata: "dim"`) `dim`.
+
+=== Limits
+
+The Rust core and the Python/TypeScript bindings do not yet expose slice
+(binding follow-up); the Ruby engine in `Expressir::Express::Slicer` is the
+reference implementation and the CLI/MCP lanes run on it. A slice of a schema
+whose input is not checker-clean will carry its unresolved references; use
+`--strict` or inspect `manifest.unresolved` to catch them.

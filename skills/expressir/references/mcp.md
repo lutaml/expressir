@@ -3,7 +3,7 @@
 MCP tools over the Expressir engine: parse, check, format, evaluate,
 population validation, xref, compare, patch, interop exports, ISO 10303-28
 bindings, remarks, incremental edit sessions, schema inventory, coverage,
-interface concat/flatten and LSP queries.
+interface concat/flatten/slice and LSP queries.
 
 ## Transports
 
@@ -101,6 +101,7 @@ Client configuration for the HTTP transport (start the server first):
 | `coverage` | Documentation coverage overall, per directory and file. |
 | `concat_schema` | Concatenate the interface closure of a root schema file. |
 | `flatten_schema` | Flatten an input to an ISO 10303-11:1994 longform schema (SHTOLO). |
+| `slice_schema` | Extract the minimal declaration closure (slice) of a root schema as short-form EXPRESS with a dependency manifest; `metadata: "dim"` adds a DIM 0.2 schema-level document. |
 | `lsp_symbols` | Document symbols in LSP DocumentSymbol shape. |
 | `lsp_inventory` | Declarations and resolved references of a document. |
 | `lsp_rename_edits` | Rename edits for a declaration and its references. |

@@ -76,6 +76,22 @@ RSpec.describe Expressir::Commands::ParityInputs do
       end
     end
 
+    it "keeps interfaces resolved by schemas declared in the same file" do
+      Dir.mktmpdir("resolver") do |dir|
+        root = write(dir, "multi.exp", <<~EXP)
+          SCHEMA consumer;
+          USE FROM provider (thing);
+          ENTITY e; x : thing; END_ENTITY;
+          END_SCHEMA;
+          SCHEMA provider;
+          ENTITY thing; a : STRING; END_ENTITY;
+          END_SCHEMA;
+        EXP
+
+        expect(described_class.closure_paths(root)).to eq([root])
+      end
+    end
+
     it "raises with a resolver hint when a dependency is missing (#449: exit nonzero)" do
       Dir.mktmpdir("resolver") do |dir|
         root = write(dir, "mim.exp", mim_body)

@@ -417,6 +417,7 @@ Commands:
   expressir export-shacl PATH                  # Write a W3C SHACL 1.0 shapes graph (Turtle/JSON-LD) or JSON-LD context
   expressir flatten PATH                       # Flatten the interface closure into an ISO 10303-11:1994 longform schema
   expressir fix PATH                           # Rewrite self-schema-qualified references (#125)
+  expressir slice PATH                         # Extract the minimal declaration closure (slice) of PATH as short-form EXPRESS
   expressir format PATH                        # pretty print EXPRESS schema located at PATH
   expressir mapping_validate PATH              # Validate <<express:...>> links in a module mapping.yaml against its ARM/MIM closure
   expressir mcp                                # Start the Model Context Protocol (MCP) server (stdio; --http for Streamable HTTP)
@@ -795,6 +796,100 @@ The longform output is verified against Express Engine: for
 eengine's own reference artifact reports *No differences detected*
 (`spec/expressir/express/shtolo_eengine_oracle_differential_spec.rb`).
 
+=== Slice schema (minimal declaration closure)
+
+The `slice` command extracts a minimal schema slice (expressir#1101): given
+one or more root declarations (entities, types, functions, rules, procedures,
+constants or subtype constraints) it computes the transitive dependency
+closure across local declarations and the schema's `USE FROM` /
+`REFERENCE FROM` interfaces, and emits valid short-form EXPRESS containing
+only the declarations and interface items the roots need.
+
+[source, sh]
+----
+# One entity and its transitive local/interface dependencies
+expressir slice ap242.exp --schema Product_definition_mim \
+  --roots product_definition --output slice.exp
+
+# Several roots, with the dependency manifest
+expressir slice ifc_wall.exp --roots ifc_wall,ifc_element \
+  --metadata slice.manifest.json --metadata-format json \
+  --output slice.exp
+
+# Roots from a selection spec
+expressir slice unit.exp --select selection.yml -o slice.exp
+----
+
+[options="header"]
+|===
+| Option | Description
+| `--roots NAMES` | Comma-separated root declarations: a bare name, `kind:name` (`entity:`, `type:`, `function:`, `rule:`, `procedure:`, `constant:`, `subtype_constraint:`), or a qualified `Schema.name` (rejected when it names another schema)
+| `--select PATH` | Selection spec YAML/JSON: a list of roots, a kind to names map, or `{schema: ..., roots: ...}`
+| `--schema ID` | Root schema id (default: the schema declared in PATH)
+| `--manifest PATH` | ELF schema manifest YAML defining where schemas live (primary resolution mode)
+| `--stepmod DIR` | STEPmod checkout root (directory-convention resolution fallback)
+| `--output PATH`, `-o PATH` | Write the slice to PATH (defaults to stdout)
+| `--format express|json` | `express` (default) writes short-form EXPRESS; `json` writes the slice document (roots, schema ids, text, dependency manifest)
+| `--metadata PATH` | Write optional metadata to PATH: the JSON dependency manifest, or a DIM 0.2 document with `--metadata-format dim`
+| `--metadata-format json|dim` | Metadata format (default `json`)
+| `--strict` | Exit 1 when included declarations contain unresolved references
+|===
+
+The output is one `SCHEMA` block per schema that contributes declarations
+(root schema first, dependency schemas ordered by name) in short form: each
+schema keeps its interface clauses, narrowed to the imported items the slice
+uses and preserving local aliases (`point AS node`). A name reached through a
+transitive `USE FROM` re-export is rewritten as a direct interface to the
+declaring schema under the local name the source schema uses, so the slice
+checks cleanly without the intermediate schema. Unused declarations, unused
+interface items and unused interface clauses are omitted. A
+`SUBTYPE_CONSTRAINT` is included only when selected as a root (or pulled by
+another root's reference); it is not a dependency of the entity it
+constrains. Supertype expressions keep their named entities, so `SUPERTYPE OF`
+operands are part of the closure.
+
+Declarations keep source order, remarks (header blocks, preamble and inline
+remarks, tagged `(*"schema.item" ... *)` descriptions) travel with their
+declarations, and the emitted schemas parse and check cleanly. Roots that do
+not resolve, name a declaration in another schema, or match more than one
+declaration are rejected with an error naming the schema and available
+declarations. Unresolved references inside included declarations and
+interface schemas missing from the closure are reported in the manifest
+(`unresolved`, `missing_schemas`) and as warnings on stderr; `--strict` makes
+unresolved references fatal.
+
+The dependency manifest (`--metadata` with `json`, or the `manifest` field of
+the JSON/MCP result) records `manifest_version`, `root_schema`, the resolved
+`roots` (schema, kind, id), per-schema `declarations` with their resolved
+`dependencies` (kind, schema, id, import kind, alias, and the interface hop
+chain `via`), the emitted `interfaces` (kind, schema, items with `name`, `as`
+and `defined_in`), `unresolved` and `missing_schemas` lists, and `stats`.
+
+Ruby API:
+
+[source, ruby]
+----
+result = Expressir::Express::Slicer.slice_file(
+  "unit.exp", roots: ["entity:measure_with_unit_item"]
+)
+result.express_text   # combined short-form EXPRESS (aliases: #to_express, #text)
+result.schemas        # sliced Schema models, root first
+result.root_schema    # the root schema's slice
+result.manifest       # dependency manifest Hash
+result.dim            # Express-G Annex D DIM 0.2 schema-level document
+
+# From an already parsed model/repository:
+slicer = Expressir::Express::Slicer.new(root_schema, repository, roots: ["edge"])
+result = slicer.slice
+----
+
+The same surface is available over MCP as the `slice_schema` tool (source,
+path or paths plus roots/kind lists/schema/stepmod/manifest, `metadata: "dim"`
+adds the DIM document, `strict` mirrors `--strict`). The Rust core and the
+Python/TypeScript bindings do not yet expose slice (tracked as a binding
+follow-up); the Ruby engine is the reference implementation and the CLI/MCP
+lanes run on it.
+
 === Fix schema (self-schema references)
 
 The `fix` command rewrites string literals that qualify an item with the
@@ -1155,7 +1250,7 @@ newline-delimited JSON-RPC 2.0 on standard input and output. MCP clients
 engine: parse, check, format, evaluate, population validation (structural,
 semantic and typing), xref, compare, patch, interop exports (JSON Schema, OWL,
 SHACL, JSON-LD, XSD, EXPRESS-G SVG, UML/XMI), ISO 10303-28 bindings, remarks, incremental edit
-sessions, schema inventory, coverage, concat/flatten and LSP symbols,
+sessions, schema inventory, coverage, concat/flatten/slice and LSP symbols,
 inventory and rename edits. No network access is performed, and nothing but
 protocol responses is written to standard output.
 

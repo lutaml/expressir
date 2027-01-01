@@ -1,0 +1,42 @@
+(*
+  Minimal SRL-style measure_with_unit ARM module (synthetic fixture for
+  expressir slice tests; not an ISO schema).
+*)
+SCHEMA measure_with_unit_arm;
+
+USE FROM measure_schema
+  (measure AS resource_measure, -- renamed resource entity
+   measure_value);
+REFERENCE FROM measure_schema
+  (accuracy_level,
+   measure_value_of); -- called by measure_total
+
+TYPE measure_value_select = SELECT
+  (resource_measure,
+   measure_with_unit_string);
+END_TYPE;
+
+TYPE measure_with_unit_string = STRING;
+END_TYPE;
+
+ENTITY measure_with_unit_item;
+  value : resource_measure;
+  accuracy : accuracy_level;
+WHERE
+  WR1 : measure_total(value) >= 0.0;
+END_ENTITY;
+
+FUNCTION measure_total(m : resource_measure) : measure_value;
+  RETURN (measure_value_of(m));
+END_FUNCTION;
+
+RULE measure_rule FOR (measure_with_unit_item);
+WHERE
+  WR1 : TRUE;
+END_RULE;
+
+ENTITY unused_arm_item;
+  tag : STRING;
+END_ENTITY;
+
+END_SCHEMA;

@@ -975,6 +975,140 @@ RSpec.describe Expressir::Mcp::ToolRegistry do
     end
   end
 
+  describe "slice_schema" do
+    it "slices a root schema through its interface closure" do
+      with_closure_fixture do |root|
+        result = tool_json("slice_schema", { "path" => root, "roots" => ["e"] })
+
+        aggregate_failures do
+          expect(result["root"]).to eq("root")
+          expect(result["schemas"]).to eq(%w[root support])
+          expect(result["roots"]).to eq([
+                                          { "schema" => "root", "kind" => "entity",
+                                            "id" => "e" },
+                                        ])
+          expect(result["text"]).to include("SCHEMA root;")
+          expect(result["text"]).to include("label AS identifier")
+          expect(result["text"]).to include("SCHEMA support;")
+          expect(result).not_to have_key("dim")
+          expect(result.dig("manifest", "stats", "unresolved")).to eq(0)
+          parsed = Expressir::Express::Parser.from_exp(result["text"])
+          expect(Expressir::Express::Checker.new(parsed).check.errors).to be_empty
+        end
+      end
+    end
+
+    it "accepts source with a schema and kind-specific roots, and adds DIM metadata" do
+      source = <<~EXPRESS
+        SCHEMA lib;
+        TYPE label = STRING; END_TYPE;
+        END_SCHEMA;
+        SCHEMA consumer;
+        USE FROM lib (label);
+        ENTITY item;
+          x : label;
+        END_ENTITY;
+        ENTITY other;
+          y : INTEGER;
+        END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+      result = tool_json("slice_schema",
+                         { "source" => source, "schema" => "consumer",
+                           "entities" => ["item"], "metadata" => "dim" })
+
+      aggregate_failures do
+        expect(result["schemas"]).to eq(%w[consumer lib])
+        expect(result["text"]).to include("ENTITY item;")
+        expect(result["text"]).not_to include("other")
+        expect(result.dig("manifest", "roots", 0))
+          .to eq("schema" => "consumer", "kind" => "entity", "id" => "item")
+        expect(result.dig("dim", "dim")).to eq("0.2")
+        expect(result.dig("dim", "graph", "children").map { |c| c["id"] })
+          .to contain_exactly("schema-consumer", "schema-lib")
+      end
+    end
+
+    it "loads a repository from paths" do
+      Dir.mktmpdir do |dir|
+        lib = File.join(dir, "lib.exp")
+        consumer = File.join(dir, "consumer.exp")
+        File.write(lib, <<~EXPRESS)
+          SCHEMA lib;
+          TYPE label = STRING; END_TYPE;
+          END_SCHEMA;
+        EXPRESS
+        File.write(consumer, <<~EXPRESS)
+          SCHEMA consumer;
+          USE FROM lib (label);
+          ENTITY item;
+            x : label;
+          END_ENTITY;
+          END_SCHEMA;
+        EXPRESS
+        result = tool_json("slice_schema",
+                           { "paths" => [consumer, lib],
+                             "roots" => { "entities" => ["item"] } })
+
+        aggregate_failures do
+          expect(result["root"]).to eq("consumer")
+          expect(result["schemas"]).to eq(%w[consumer lib])
+          expect(result["text"]).to include("USE FROM lib")
+          expect(result["text"]).to include("ENTITY item;")
+          expect(result["text"]).to include("SCHEMA lib;")
+        end
+
+        selected = tool_json("slice_schema",
+                             { "paths" => [consumer, lib],
+                               "schema" => "lib",
+                               "roots" => { "types" => ["label"] } })
+        aggregate_failures do
+          expect(selected["root"]).to eq("lib")
+          expect(selected["schemas"]).to eq(["lib"])
+          expect(selected["text"]).to include("TYPE label = STRING;")
+        end
+      end
+    end
+
+    it "reports unresolved references and fails as an error in strict mode" do
+      source = <<~EXPRESS
+        SCHEMA broken;
+        ENTITY e;
+          x : missing_type;
+        END_ENTITY;
+        END_SCHEMA;
+      EXPRESS
+      result = tool_json("slice_schema", { "source" => source, "roots" => ["e"] })
+      aggregate_failures do
+        expect(result.dig("manifest", "unresolved", 0))
+          .to include("reference" => "missing_type", "context" => "type")
+        expect(tool_error("slice_schema",
+                          { "source" => source, "roots" => ["e"],
+                            "strict" => true }))
+          .to include("unresolved reference")
+      end
+    end
+
+    it "rejects missing roots, unresolved roots and bad metadata" do
+      aggregate_failures do
+        expect(tool_error("slice_schema", {})).to include("provide source")
+        expect(tool_error("slice_schema", { "source" => MCP_SESSION_SCHEMA }))
+          .to include("provide roots")
+        expect(tool_error("slice_schema", { "source" => MCP_SESSION_SCHEMA,
+                                            "roots" => ["nope"] }))
+          .to include("unresolved root 'nope'")
+        expect(tool_error("slice_schema", { "source" => MCP_SESSION_SCHEMA,
+                                            "roots" => ["e"],
+                                            "metadata" => "xml" }))
+          .to include("metadata must be one of")
+        expect(tool_error("slice_schema", { "source" => MCP_SESSION_SCHEMA,
+                                            "roots" => ["e"],
+                                            "entities" => "e" }))
+          .to include("entities must be an array")
+      end
+    end
+  end
+
   describe "lsp_symbols" do
     it "lists document symbols in LSP shape" do
       result = tool_json("lsp_symbols", { "source" => MCP_LSP_SCHEMA })

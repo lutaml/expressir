@@ -29,6 +29,11 @@ produces, and where the behaviour is pinned.
   | Single longform schema | Annex G audit suite
   (`spec/fixtures/shtolo/annex-g-rules.md`)
 
+| Schema slice (minimal declaration closure) | `expressir slice PATH --roots ...`
+  | Short-form EXPRESS slice + optional JSON/DIM metadata |
+  `spec/expressir/express/slicer_spec.rb`,
+  `spec/expressir/commands/slice_spec.rb`
+
 | XML Schema rendering | `expressir xsd PATH`
   | XSD | `spec/expressir/commands/xsd_spec.rb`
 

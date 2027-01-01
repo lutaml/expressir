@@ -23,6 +23,7 @@ module Expressir
       autoload :Coverage, "#{__dir__}/tools/coverage"
       autoload :ConcatSchema, "#{__dir__}/tools/concat_schema"
       autoload :FlattenSchema, "#{__dir__}/tools/flatten_schema"
+      autoload :SliceSchema, "#{__dir__}/tools/slice_schema"
       autoload :LspSymbols, "#{__dir__}/tools/lsp_symbols"
       autoload :LspInventory, "#{__dir__}/tools/lsp_inventory"
       autoload :LspRenameEdits, "#{__dir__}/tools/lsp_rename_edits"

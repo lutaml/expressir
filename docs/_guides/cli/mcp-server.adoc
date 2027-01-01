@@ -14,7 +14,7 @@ MCP clients (agent hosts, IDEs, chat tools) drive the full Expressir engine
 through deterministic, schema-grounded tools: parse, semantic check, format,
 evaluate, population validation, cross-references, compare, patch, interop
 exports, ISO 10303-28 bindings, remarks, incremental edit sessions, coverage,
-interface concat/flatten and the LSP document engines.
+interface concat/flatten/slice and the LSP document engines.
 
 By default the server speaks newline-delimited JSON-RPC 2.0 on standard
 input and standard output. With `--http` it serves the same tool registry over
@@ -194,6 +194,21 @@ Every tool returns a JSON object as the text of its single content block.
   "name":"session","arguments":{"operation":"wire","session_id":"doc"}}}
 ----
 
+==== Slice a schema
+
+[source, json]
+----
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{
+  "name":"slice_schema",
+  "arguments":{"path":"unit.exp",
+               "entities":["measure_with_unit"],
+               "metadata":"dim"}}}
+----
+
+The result carries `root`, `roots`, `schemas`, the short-form EXPRESS `text`,
+the dependency `manifest`, and (with `metadata: "dim"`) the DIM 0.2 `dim`
+document.
+
 === Errors
 
 * Malformed JSON line: JSON-RPC error `-32700` (Parse error), and the server
@@ -223,5 +238,6 @@ back to the Ruby engine otherwise, so both lanes are supported:
 `parse_schema`, `format`, `check`, `validate_population`,
 `validate_population_semantic`, `type_population`, `compare`, `patch`,
 `interop`, `evaluate`, `p28`, `remarks`, `session`, `coverage`,
-`concat_schema`, `flatten_schema` and the LSP tools all work with and without
-the native extension.
+`concat_schema`, `flatten_schema`, `slice_schema` and the LSP tools all work
+with and without the native extension. (`slice_schema` runs on the Ruby
+engine; the Rust core does not yet expose slice.)

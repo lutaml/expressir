@@ -1,5 +1,56 @@
 require "pathname"
 require "lutaml/model"
+
+# lutaml 0.12.84 regression (lutaml/lutaml#2169): the native KV emitter
+# no longer honours `serialize: false` — the fused path emits hydrate-only
+# rules (leaking source, source_offset and source_length into to_hash /
+# to_json), and the non-fused path evaluates their getters before the
+# serialize check. Keep plans containing hydrate-only rules on the Ruby
+# emission lane until a lutaml release carries the upstream fix.
+if defined?(Lutaml::Model::VERSION) &&
+    Lutaml::Model::VERSION == "0.12.84"
+  require "lutaml/native"
+
+  module Expressir
+    # Compatibility shim for lutaml 0.12.84 native KV emission.
+    module Lutaml084EmitCompat
+      def emit_model(model_class, register, instance, format, options,
+                     mapping_override: nil)
+        if mapping_override.nil? &&
+            expressir_hydrate_only_plan?(model_class, format, register)
+          return Lutaml::Native::NOT_HANDLED
+        end
+
+        super
+      end
+
+      def emit_json_source(model_class, register, instance, options = {})
+        if expressir_hydrate_only_plan?(model_class, :json, register)
+          return Lutaml::Native::NOT_HANDLED
+        end
+
+        super
+      end
+
+      private
+
+      def expressir_hydrate_only_plan?(model_class, format, register)
+        return false if defined?(Ractor) && Ractor.current != Ractor.main
+
+        entry = plan_for(model_class, format.to_sym, register)
+        entry.respond_to?(:result) && entry.result.respond_to?(:nodes) &&
+          entry.result.nodes.each_value.any? do |node|
+            node.rows.any? do |row|
+              row.kind != :unmapped && row.rule && !row.rule.serialize?
+            end
+          end
+      end
+    end
+  end
+
+  Lutaml::Native.singleton_class.prepend(Expressir::Lutaml084EmitCompat)
+end
+
 # Liquid is intentionally NOT required here: lutaml's Liquefiable
 # lazily loads it on first #to_liquid (lutaml#800), keeping ~170ms
 # off the boot of every consumer that never renders Liquid templates.

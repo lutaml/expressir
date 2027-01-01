@@ -159,15 +159,19 @@ module Expressir
 
           @report["files"]["with_blocks"] += 1
           repository = parse_file(path)
+          if repository == :orphan
+            process_orphan_file(path, text)
+            return
+          end
           return if repository.nil?
 
-          @report["files"]["parsed"] += 1
           schemas = Array(repository.schemas).compact
           if schemas.empty?
             process_orphan_file(path, text)
             return
           end
 
+          @report["files"]["parsed"] += 1
           schemas.each { |schema| process_schema(path, repository, schema) }
         rescue StandardError => e
           @report["parse_failures"] << {
@@ -176,8 +180,13 @@ module Expressir
           }
         end
 
+        # The Ruby parse lane raises SchemaNotFoundError on a remark-only
+        # file where the native lane returns an empty repository; both
+        # mean the same thing for the corpus: no schema to plan.
         def parse_file(path)
           Expressir::Express::Parser.from_file(path)
+        rescue Expressir::SchemaNotFoundError
+          :orphan
         rescue StandardError => e
           @report["parse_failures"] << {
             "file" => relative_path(path),
@@ -324,6 +333,7 @@ module Expressir
           end
 
           target.delete_prefix(root).delete_prefix(File::SEPARATOR)
+            .tr("\\", "/")
         end
 
         def write_page(manifest_path, svg)
@@ -421,7 +431,8 @@ module Expressir
         def relative_path(path)
           target = File.expand_path(path)
           prefix = root.end_with?(File::SEPARATOR) ? root : "#{root}#{File::SEPARATOR}"
-          target.start_with?(prefix) ? target.delete_prefix(prefix) : target
+          relative = target.start_with?(prefix) ? target.delete_prefix(prefix) : target
+          relative.tr("\\", "/")
         end
       end
     end

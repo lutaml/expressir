@@ -74,7 +74,7 @@ RSpec.describe Expressir::Interop::Expressg::Corpus do
       end
       expect(report["clean"]).to be(true)
       expect(report["files"]).to eq(
-        "targets" => 2, "with_blocks" => 2, "parsed" => 2, "orphan" => 1,
+        "targets" => 2, "with_blocks" => 2, "parsed" => 1, "orphan" => 1,
       )
       expect(report["blocks"]).to eq(
         "total" => 3, "planned" => 1, "skipped" => 2,

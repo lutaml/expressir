@@ -14,6 +14,12 @@ module Expressir
     #
     # Names match case-insensitively and the kind must match exactly
     # (eengine errors when a DELETE/RENAME target is missing).
+    #
+    # A RENAME follows eengine's shared-declaration semantics: the
+    # declaration id changes and every scoped reference that resolves
+    # to it (types, supertypes, aggregates, SELECT members, interfaces,
+    # expressions, subtype constraints, ...) is rewritten with the new
+    # name; see {PatchReferenceRewriter}.
     class PatchSchema
       KINDS = %w[CONSTANT TYPE ENTITY SUBTYPE_CONSTRAINT FUNCTION RULE
                  PROCEDURE].freeze
@@ -52,12 +58,13 @@ module Expressir
                  end
         raise Error, "no schema#{" '#{target}'" if target} in the repository" unless schema
 
-        new(schema).apply(commands[:items])
+        new(schema, repository: repository).apply(commands[:items])
         schema
       end
 
-      def initialize(schema)
+      def initialize(schema, repository: nil)
         @schema = schema
+        @repository = repository || owner_for(schema)
       end
 
       def apply(items)
@@ -67,6 +74,27 @@ module Expressir
 
       private
 
+      # The schemas whose references can point at the patched schema:
+      # every schema in the repository (interfaces and imports) plus the
+      # target schema itself.
+      def schemas
+        @schemas ||= begin
+          list = if @repository.respond_to?(:schemas)
+                   Array(@repository.schemas).compact
+                 else
+                   []
+                 end
+          list = [*list, @schema] unless list.any? { |s| s.equal?(@schema) }
+          list.uniq(&:object_id)
+        end
+      end
+
+      def owner_for(schema)
+        node = schema
+        node = node.parent while node&.parent
+        node.respond_to?(:schemas) ? node : nil
+      end
+
       def apply_item(item)
         case item[:op]
         when :delete
@@ -75,20 +103,83 @@ module Expressir
           raise Error, "the #{item[:kind]} #{item[:name]} was not found" unless decl
 
           collection.delete(decl)
+          update_declaration_order_for_delete(decl.id)
+          reset_lookup_caches
         when :rename
           collection = @schema.public_send(COLLECTIONS.fetch(item[:kind]))
           decl = find_by_name(collection, item[:name])
           raise Error, "the #{item[:kind]} #{item[:name]} was not found" unless decl
 
-          decl.id = item[:new_name]
+          rename_declaration(decl, item[:new_name])
         when :declaration
           collection = @schema.public_send(COLLECTIONS.fetch(item[:kind]))
-          existing = find_by_name(collection, item[:decl].id)
+          declaration = item[:decl]
+          existing = find_by_name(collection, declaration.id)
           collection.delete(existing) if existing
           # eengine pushes the replacement to the front of the
           # declarations list.
-          collection.unshift(item[:decl])
+          declaration.wire_parents(@schema)
+          collection.unshift(declaration)
+          update_declaration_order_for_replacement(existing, declaration)
+          reset_lookup_caches
+          resolve_inserted_declaration(declaration)
         end
+      end
+
+      def rename_declaration(decl, new_name)
+        old_id = decl.id
+        reset_lookup_caches
+        rewriter = PatchReferenceRewriter.new(schemas)
+        references = rewriter.collect(decl, @schema)
+        decl.id = new_name
+        rewriter.apply(references, decl, new_name)
+        replace_declaration_order_id(old_id, new_name)
+        reset_lookup_caches
+      end
+
+      def replace_declaration_order_id(old_id, new_id)
+        order = Array(@schema.declaration_order)
+        return if order.empty?
+
+        updated = order.map { |entry| entry&.casecmp?(old_id) ? new_id : entry }
+        @schema.declaration_order = updated unless updated == order
+      end
+
+      def update_declaration_order_for_delete(id)
+        order = Array(@schema.declaration_order)
+        return if order.empty?
+
+        updated = order.reject { |entry| entry&.casecmp?(id) }
+        @schema.declaration_order = updated unless updated == order
+      end
+
+      def update_declaration_order_for_replacement(existing, declaration)
+        if existing
+          replace_declaration_order_id(existing.id, declaration.id)
+          return
+        end
+
+        order = Array(@schema.declaration_order)
+        return if order.empty? || order.any? { |entry| entry&.casecmp?(declaration.id) }
+
+        @schema.declaration_order = [declaration.id, *order]
+      end
+
+      # Children-by-id lookups memoize per scope; a rename, delete or
+      # inserted declaration changes what those lookups return.
+      def reset_lookup_caches
+        schemas.each do |schema|
+          ModelTraversal.each_node(schema, schema.id.to_s) do |node, _key|
+            node.reset_children_by_id if node.is_a?(Model::ModelElement)
+          end
+        end
+      end
+
+      # Populate the resolved base paths of a declaration inserted by the
+      # patch: the declaration was parsed standalone, so its references
+      # need the repository scope to resolve (and follow earlier renames).
+      def resolve_inserted_declaration(declaration)
+        ResolveReferencesModelVisitor.new.visit(declaration)
       end
 
       def find_by_name(collection, name)

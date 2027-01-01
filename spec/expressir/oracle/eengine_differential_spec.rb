@@ -206,6 +206,30 @@ RSpec.describe "eengine operations differential" do # rubocop:disable RSpec/Desc
         .to eq(OracleHelper.model_inventory(golden_schema))
     end
 
+    it "matches the golden patched schema with rewritten references" do
+      repository = repository_for("rename-references.exp")
+      patch = schema_fixture_text("rename-references-patch.exp")
+      patched = Expressir::Express::PatchSchema.apply(repository, patch)
+      expect(patched.types.map { |type| type.id.downcase })
+        .to include("caption", "silhouette")
+      expect(patched.entities.map { |entity| entity.id.downcase })
+        .to include("node")
+
+      formatted = Expressir::Express::PrettyFormatter.new.format(repository)
+      golden_schema = Expressir::Express::Parser.from_exp(
+        golden("rename-references-patched.exp"), skip_references: true
+      ).schemas.first
+      own_schema = Expressir::Express::Parser.from_exp(
+        formatted, skip_references: true
+      ).schemas.first
+      expect(OracleHelper.model_inventory(own_schema))
+        .to eq(OracleHelper.model_inventory(golden_schema))
+
+      reparsed = Expressir::Express::Parser.from_exp(formatted)
+      expect(Expressir::Express::Checker.new(reparsed, use_core: false)
+        .check.errors).to be_empty
+    end
+
     it "matches the golden population-validation expectations" do
       expectation = golden_json("validate.json")
       expect(validate_notes("population.p21")).to eq(expectation.fetch("valid"))
@@ -310,6 +334,32 @@ RSpec.describe "eengine operations differential" do # rubocop:disable RSpec/Desc
                    .schemas.first,
                )).to eq(OracleHelper.model_inventory(
                           Expressir::Express::Parser.from_exp(formatted, skip_references: true)
+                            .schemas.first,
+                        ))
+      end
+    end
+
+    it "matches the live patched schema with rewritten references" do
+      Dir.mktmpdir("eengine-oracle-") do |dir|
+        result = run_eengine(
+          dir, "--patch", "-mode", "arm_longform",
+          "-schema", schema_fixture("rename-references.exp"),
+          "-patch_schema", schema_fixture("rename-references-patch.exp")
+        )
+        expect(result[:status].success?).to be(true), result[:stderr]
+        exported = File.read(File.join(dir, "rename-references-patched.exp"))
+        repository = Expressir::Express::Parser.from_file(
+          schema_fixture("rename-references.exp"), skip_references: true
+        )
+        Expressir::Express::PatchSchema.apply(
+          repository, schema_fixture_text("rename-references-patch.exp")
+        )
+        formatted = Expressir::Express::PrettyFormatter.new.format(repository)
+        expect(OracleHelper.model_inventory(
+                 Expressir::Express::Parser.from_exp(formatted, skip_references: true)
+                   .schemas.first,
+               )).to eq(OracleHelper.model_inventory(
+                          Expressir::Express::Parser.from_exp(exported, skip_references: true)
                             .schemas.first,
                         ))
       end

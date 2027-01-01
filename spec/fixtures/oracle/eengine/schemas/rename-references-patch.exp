@@ -1,0 +1,7 @@
+PATCH_SCHEMA rename_references_patch TARGET rename_references;
+  RENAME TYPE label AS caption;
+  RENAME ENTITY base AS node;
+  RENAME FUNCTION f AS g;
+  RENAME PROCEDURE p AS q;
+  RENAME TYPE shape AS silhouette;
+END_PATCH_SCHEMA;

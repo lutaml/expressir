@@ -185,16 +185,28 @@ Patch::
 Identical patched structure: `top` gains `note : OPTIONAL label`,
 `holder` is deleted, `spare` is renamed `spare_renamed`.
 
-Patch references (classified expressir gap)::
-The committed patch renames the unreferenced `spare` entity, isolating
-the rename mechanics. A probe renaming a referenced declaration
-(`RENAME TYPE label AS caption`) shows eengine updating the uses as
-well (`Base.id : caption` — eengine declarations are shared objects),
-while expressir's `PatchSchema` rewrites the declaration id only and
-leaves `SimpleReference` users pointing at the old name. Updating
-references needs scoped resolution (naked identifier references share
-the node type), so the gap is recorded here rather than papered over
-with a name-only rewrite.
+Patch references::
+The recorded `rename-references` fixture (`rename-references.exp`,
+`rename-references-patch.exp`, golden `rename-references-patched.exp`)
+renames referenced type, entity, function and procedure declarations.
+eengine declarations are shared objects, so a `RENAME` updates every
+use; expressir's `PatchSchema` follows the same contract through
+`PatchReferenceRewriter`: declaration positions (attribute, parameter,
+constant, variable and return types, aggregate base types, SELECT and
+ENUMERATION members, subtype/supertype constraints, RULE FOR lists,
+`SELF\` group qualifiers and interface imports) resolve in the
+type/entity namespace, while expression positions resolve lexically so
+entity attributes (own and inherited), parameters, locals and
+QUERY/REPEAT/ALIAS variables that share the name keep it. Attribute
+names and enumeration members are never renamed, and USE/REFERENCE
+imports update the imported original name while keeping local aliases.
+The patched model inventory matches the eengine 5.1.0 golden and
+re-parses with no checker errors. *Divergences (eengine 5.1.0
+defects):* eengine does not rewrite `RULE ... FOR` entity references or
+enumeration-member qualifiers (`colour.red`), and `RENAME CONSTANT`
+fails to find a declared constant; expressir rewrites those references
+too (required for a checker-clean schema). Entity id case-folding in
+eengine's output is presentation only.
 
 Compare `--patch-output` (classified oracle defect)::
 eengine 5.1.0 writes the modified `CONSTANT` replacement without its

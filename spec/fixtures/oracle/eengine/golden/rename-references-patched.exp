@@ -1,0 +1,71 @@
+SCHEMA rename_references;
+
+CONSTANT
+  limit : INTEGER := 5;
+END_CONSTANT;
+
+TYPE caption = STRING;
+END_TYPE;
+
+TYPE colour = ENUMERATION OF
+  (red,
+   green);
+END_TYPE;
+
+TYPE derived_label = caption;
+END_TYPE;
+
+TYPE silhouette = SELECT
+  (Node,
+   Top);
+END_TYPE;
+
+ENTITY Child
+  SUBTYPE OF (Node);
+  w    : caption;
+  tint : colour;
+  s    : silhouette;
+DERIVE
+  doubled : INTEGER := limit * 2;
+WHERE
+  WR1: SIZEOF(parts) > 0;
+  WR2: limit > 0;
+END_ENTITY;
+
+ENTITY Node;
+  id    : caption;
+  parts : SET [1 : ?] OF Node;
+END_ENTITY;
+
+ENTITY Top;
+END_ENTITY;
+
+SUBTYPE_CONSTRAINT sc FOR Node;
+  ABSTRACT SUPERTYPE;
+  TOTAL_OVER (Child, Top);
+END_SUBTYPE_CONSTRAINT;
+
+
+FUNCTION caller(a : caption) : caption;
+  RETURN(g(a, Node));
+END_FUNCTION;
+
+FUNCTION g(x : caption;
+           y : Node) : caption;
+LOCAL
+  z : caption;
+END_LOCAL;
+  RETURN(x);
+END_FUNCTION;
+
+PROCEDURE caller_p(a : caption);
+  q(a);
+END_PROCEDURE;
+
+PROCEDURE q(x : caption);
+ LOCAL  
+        y : caption;
+ END_LOCAL;
+  y := x;
+END_PROCEDURE;
+END_SCHEMA;

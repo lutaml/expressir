@@ -16,7 +16,7 @@ divergence is classified in the differential output.
 | 04 | SHTOLO rule audit + corpus differential | 14-remainder | done (audit spec live; G.NM.2 + G.1.6 + G.1.10 implemented) |
 | 05 | SHTOLO longform flatten (Annex G) | 05 | done |
 | 06 | population / Part 21 reader + validation | 13 | done (parsanol reader; schema-mapping validator; Annex H corpus clean; eengine p21 differential blocked — eeng 5.1.0 aborts bare-p11 validate/*PARSE-MODE* NIL, every -MODE demands stepmod context) |
-| 07 | schema compare & patch | 16 | done (SchemaCompare canonical-path deltas + SchemaPatch.apply; oracle differential vs eeng --compare green on add/remove entity/attribute + enum-value changes) |
+| 07 | schema compare & patch | 16 | done (SchemaCompare canonical-path deltas + SchemaPatch.apply + PatchSchema RENAME reference rewriting; oracle differential vs eeng --compare/--patch green on add/remove entity/attribute + enum-value changes + referenced renames) |
 | 08 | official corpus CI gate | 17 | done |
 | 09 | MIM mapping parser | 18 | done |
 

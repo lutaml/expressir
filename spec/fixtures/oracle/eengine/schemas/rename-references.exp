@@ -1,0 +1,47 @@
+SCHEMA rename_references;
+CONSTANT
+  limit : INTEGER := 5;
+END_CONSTANT;
+TYPE label = STRING; END_TYPE;
+TYPE colour = ENUMERATION OF (red, green); END_TYPE;
+TYPE shape = SELECT (base, top); END_TYPE;
+TYPE derived_label = label; END_TYPE;
+ENTITY base;
+  id : label;
+  parts : SET [1:?] OF base;
+END_ENTITY;
+ENTITY top; END_ENTITY;
+ENTITY child
+  SUBTYPE OF (base);
+  w : label;
+  tint : colour;
+  s : shape;
+DERIVE
+  doubled : INTEGER := limit * 2;
+WHERE
+  wr1 : SIZEOF(parts) > 0;
+  wr2 : limit > 0;
+END_ENTITY;
+FUNCTION f(x : label; y : base) : label;
+  LOCAL
+    z : label;
+  END_LOCAL;
+  RETURN (x);
+END_FUNCTION;
+FUNCTION caller(a : label) : label;
+  RETURN (f(a, base));
+END_FUNCTION;
+PROCEDURE p(x : label);
+  LOCAL
+    y : label;
+  END_LOCAL;
+  y := x;
+END_PROCEDURE;
+PROCEDURE caller_p(a : label);
+  p(a);
+END_PROCEDURE;
+SUBTYPE_CONSTRAINT sc FOR base;
+  ABSTRACT SUPERTYPE;
+  TOTAL_OVER (child, top);
+END_SUBTYPE_CONSTRAINT;
+END_SCHEMA;

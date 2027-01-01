@@ -16,10 +16,18 @@ semantics, plugin/p11 compare entry).
 - `Expressir::Express::SchemaPatch.apply` — rebuilds the revised
   schema through the framework round trip; the base is never mutated;
   item-level `:changed` nodes subsume their attribute sub-deltas.
-- Interfaces are out of scope by design: the patch target is a
-  flattened (longform) schema.
+  The SchemaCompare delta/patch-rebuild path is interface-free: its
+  patch target is a flattened (longform) schema.
+- `Expressir::Express::PatchSchema` (eengine `--patch`) applies DELETE /
+  RENAME / replace-or-add; a RENAME carries its references through the
+  model (`PatchReferenceRewriter`, issue #1079): types, aggregates,
+  SELECT members, supertypes, subtype constraints, expressions and
+  RULE FOR lists, with scoped shadowing semantics and USE/REFERENCE
+  imports that preserve local aliases.
 - Oracle: `spec/expressir/express/schema_compare_oracle_spec.rb`
   agrees with `eengine --compare -MODE RESOURCE -STEPMOD <checkout>`
   on added/removed entities, removed attributes and enum-value type
   changes; gated on binary + stepmod checkout presence
-  (EENGINE_BIN / STEPMOD_DIR).
+  (EENGINE_BIN / STEPMOD_DIR). The recorded `rename-references`
+  patch golden (`spec/expressir/oracle/eengine_differential_spec.rb`)
+  holds the patched model inventory to eengine 5.1.0 without a binary.

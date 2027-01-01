@@ -1165,6 +1165,15 @@ default `text` and `--json` reports are unchanged. `--output PATH`
 (`-o`) writes the report to a file; the command still exits 1 when
 error findings fire.
 
+The same deterministic SARIF 2.1.0 document is produced byte-for-byte
+by the Rust core (`sarif::check_sarif`), the C ABI
+(`expr_check_sarif`), Python (`check_sarif`) and TypeScript/wasm
+(`checkSarif`) from the same findings and source text
+(expressir#1102). See the
+link:docs/_guides/compat/sdk-capability-matrix.adoc[SDK capability
+matrix] for every tier, and which surfaces are core API vs CLI/Ruby
+orchestration.
+
 The repository root ships a composite GitHub Action (`action.yml`) that
 installs the gem, checks the given paths, writes the SARIF report, and
 adds a job summary plus workflow annotations:
@@ -1252,6 +1261,22 @@ See the
 link:docs/_guides/cli/validation-receipts.adoc[validation receipts guide]
 for the receipt schema, canonicalization rules, signing keys, and the
 Ruby API (`Expressir::ValidationReceipt`).
+
+The receipt primitives are also core APIs (`expressir#1102`): canonical
+JSON and digest, build and verify, and the exact Ed25519 signing bytes
+(`expr_receipt_canonical`, `expr_receipt_digest`, `expr_receipt_build`,
+`expr_receipt_verify`, `expr_receipt_signature_bytes`,
+`expr_receipt_attach_signature` on the C ABI; Python
+`receipt_canonical`/`receipt_digest`/`receipt_build`/`receipt_verify`/
+`receipt_signature_bytes`/`receipt_attach_signature`; TypeScript/wasm
+`receiptCanonical`/`receiptDigest`/`receiptBuild`/`receiptVerify`/
+`receiptSignatureBytes`/`receiptAttachSignature`). The core adds no
+crypto dependency: the host signs or verifies the canonical signature
+bytes with its own crypto library. Workspace-manifest receipts,
+`doctor`, LER packages, schema manifests, the SMRL XML index, changes
+import and the GitHub Action stay CLI/Ruby orchestration — see the
+link:docs/_guides/compat/sdk-capability-matrix.adoc[SDK capability
+matrix].
 
 === SHACL 1.0 shapes and JSON-LD context export
 

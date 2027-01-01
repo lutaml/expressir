@@ -31,11 +31,18 @@ module Expressir
         new(schema, base_iri: base_iri).export
       end
 
+      # The shared base IRI rule for the RDF-family exports (OWL, SHACL
+      # and JSON-LD): every schema lives under its own expressir.org
+      # base so classes, properties and shapes share one namespace.
+      def self.default_base_iri(schema)
+        "https://expressir.org/owl/#{schema.id}#"
+      end
+
       attr_reader :schema, :base_iri
 
       def initialize(schema, base_iri: nil)
         @schema = schema
-        @base_iri = base_iri || "https://expressir.org/owl/#{schema.id}#"
+        @base_iri = base_iri || self.class.default_base_iri(schema)
       end
 
       def export

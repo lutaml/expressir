@@ -1,0 +1,107 @@
+id: ap242
+title: ISO 10303-242 (AP242) profile
+summary: >-
+  EXPRESS schema and Part 21 exchange-structure profile for ISO
+  10303-242:2025 (AP242 Edition 4), with the Edition 5 roadmap and the
+  ISO 10303-11 / ISO 10303-21 / ISO 10303-28 binding checks.
+dialect: "10303-11:2004"
+standards:
+  - id: ISO-10303-242-2025
+    title: ISO 10303-242:2025 Managed model based 3D engineering (AP242)
+    reference: "ISO 10303-242:2025 (Edition 4)"
+    status: current
+  - id: ISO-10303-242-ED5
+    title: ISO 10303-242 Edition 5 (in development)
+    reference: "ISO 10303-242 Edition 5"
+    status: roadmap
+  - id: ISO-10303-11-2004
+    title: ISO 10303-11:2004 Description methods - The EXPRESS language reference manual
+    reference: "ISO 10303-11:2004"
+    status: normative
+  - id: ISO-10303-21
+    title: ISO 10303-21 Implementation methods - Clear text encoding of the exchange structure
+    reference: "ISO 10303-21"
+    status: normative
+  - id: ISO-10303-28-2007
+    title: ISO 10303-28:2007 XML representations of EXPRESS schemas and data, using XML schemas
+    reference: "ISO 10303-28:2007"
+    status: normative
+  - id: W3C-SHACL-1.0
+    title: W3C Shapes Constraint Language (SHACL) 1.0
+    reference: "W3C Recommendation, 20 July 2017"
+    status: semantic-layer
+  - id: W3C-JSON-LD-1.1
+    title: W3C JSON-LD 1.1
+    reference: "W3C Recommendation, 16 July 2020"
+    status: semantic-layer
+roadmap:
+  - id: ap242-ed4
+    title: ISO 10303-242:2025 Edition 4 published
+    status: current
+  - id: ap242-ed5
+    title: ISO 10303-242 Edition 5 in development
+    status: watch
+  - id: ap242-ed5-profile
+    title: Refresh the AP242 profile fixtures and checks when Edition 5 is published
+    status: watch
+checks:
+  - id: iso-10303-11-semantic
+    kind: checker
+    description: ISO 10303-11 semantic rules via Expressir::Express::Checker
+  - id: iso-10303-11-dialect
+    kind: dialect
+    dialect: "10303-11:2004"
+    description: Edition gating - 2004-only constructs and Annex K deprecated syntax
+  - id: p21-conformance
+    kind: p21
+    description: Part 21 structural, semantic and typing validation of populations against the schema
+  - id: p28-xsd-uos
+    kind: p28
+    description: ISO 10303-28 XSD derivation and uos XML round-trip
+  - id: interop-exports
+    kind: exports
+    formats:
+      - json_schema
+      - owl
+      - shacl
+      - jsonld_context
+      - p28_xsd
+    description: Deterministic JSON Schema, OWL, SHACL, JSON-LD context and P28 XSD exports
+  - id: validation-receipt
+    kind: receipt
+    description: Deterministic clause-cited validation receipt (no timestamp)
+  - id: expected-artifacts
+    kind: artifacts
+    description: All declared profile artifacts are produced
+artifacts:
+  - format: json_schema
+    filename: "{schema}.schema.json"
+    media_type: application/schema+json
+  - format: owl
+    filename: "{schema}.owl.ttl"
+    media_type: text/turtle
+  - format: shacl
+    filename: "{schema}.shacl.ttl"
+    media_type: text/turtle
+  - format: jsonld_context
+    filename: "{schema}.jsonld.context.json"
+    media_type: application/ld+json
+  - format: p28_xsd
+    filename: "{schema}.p28.xsd"
+    media_type: application/xml
+  - format: validation_receipt
+    filename: validation-receipt.json
+    media_type: application/json
+boundaries:
+  - Not an AP242 conformance-class, implementation-level or certification test; the profile checks EXPRESS, Part 21 and ISO 10303-28 artifacts only.
+  - No geometry, tessellation or visualisation checks; geometry validation is outside the scope of the EXPRESS/Part 21 structure checks.
+  - Edition 5 is not published; the profile targets ISO 10303-242:2025 Edition 4 and records Edition 5 as a roadmap watch item.
+  - SHACL and JSON-LD exports are structural translations of the schema; WHERE and UNIQUE rules are not translated.
+corpus:
+  env: EXPRESSIR_AP242_CORPUS
+  description: Optional local directory of AP242 schemas and Part 21 populations (searched recursively)
+fixtures:
+  schemas:
+    - spec/fixtures/profiles/ap242/managed_model_sample.exp
+  populations:
+    - spec/fixtures/profiles/ap242/managed_model_sample.p21

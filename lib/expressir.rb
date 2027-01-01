@@ -88,6 +88,7 @@ module Expressir
   autoload :Conformance, "#{__dir__}/expressir/conformance"
   autoload :Package, "#{__dir__}/expressir/package"
   autoload :Manifest, "#{__dir__}/expressir/manifest"
+  autoload :Profiles, "#{__dir__}/expressir/profiles"
   autoload :Eengine, "#{__dir__}/expressir/eengine"
   autoload :Interop, "#{__dir__}/expressir/interop"
   autoload :Lsp, "#{__dir__}/expressir/lsp"

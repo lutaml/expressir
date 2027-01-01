@@ -1,0 +1,256 @@
+---
+title: SHACL and JSON-LD Export
+parent: Interop Exports
+grand_parent: Guides
+nav_order: 5
+---
+
+= SHACL and JSON-LD Export
+
+== Purpose
+
+`Expressir::Interop::Shacl` renders one EXPRESS schema as a W3C SHACL
+1.0 shapes graph in Turtle and as JSON-LD; `Expressir::Interop::JsonLd`
+emits the matching JSON-LD `@context`. The shapes target the same
+class and property IRIs as `Expressir::Interop::Owl`, so one instance
+graph can be validated against the shapes, reasoned over by the OWL
+ontology, and consumed through one JSON-LD context.
+
+Normative references:
+
+* W3C Shapes Constraint Language (SHACL) 1.0, W3C Recommendation,
+  20 July 2017 (https://www.w3.org/TR/shacl/).
+* W3C JSON-LD 1.1, W3C Recommendation, 16 July 2020
+  (https://www.w3.org/TR/json-ld11/).
+* ISO 10303-11:2004 clause 9.2.1 (attributes), 9.2.1.3 (derived and
+  inverse attributes), 8.4.1 (enumerations), 8.4.2 (select types).
+
+The mapping is a project contribution; the decisions below are the
+contract consumers can rely on.
+
+== Commands
+
+[source,shell]
+----
+# SHACL 1.0 shapes graph in Turtle (default)
+expressir export-shacl path/to/schema.exp -o schema.shacl.ttl
+
+# The same shapes graph serialized as JSON-LD
+expressir export-shacl --format jsonld path/to/schema.exp -o schema.shacl.jsonld
+
+# JSON-LD @context document mapping identifiers to IRIs
+expressir export-shacl --format context path/to/schema.exp -o schema.context.jsonld
+
+# Custom base IRI (default: https://expressir.org/owl/<schema>#)
+expressir export-shacl --base-iri https://example.org/my-schema# path/to/schema.exp
+----
+
+The MCP `interop` tool exposes the same exporters as formats `shacl`
+(shapes Turtle) and `jsonld` (the JSON-LD `@context` object).
+
+== Namespace and base IRI rules
+
+The default base IRI is the OWL exporter's rule:
+
+[source]
+----
+https://expressir.org/owl/<schema id>#
+----
+
+`--base-iri` overrides it for all three exporters (OWL, SHACL,
+JSON-LD) so shapes, ontology and context stay aligned. The SHACL
+shapes graph declares:
+
+[source,turtle]
+----
+@prefix ex: <https://expressir.org/owl/<schema id>#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+----
+
+Each entity `E` becomes the shape IRI `ex:<entity id>Shape` (for
+example `ex:cartesian_pointShape`).
+
+== Mapping decisions
+
+Entities::
+Each entity becomes a `sh:NodeShape` with `sh:targetClass ex:<entity>`.
+`ABSTRACT` entities carry `rdfs:comment "EXPRESS ABSTRACT SUPERTYPE"`,
+matching the OWL exporter. Entities are emitted in schema declaration
+order; properties keep attribute declaration order.
+
+Supertypes::
+Each `SUBTYPE OF` parent adds `sh:node ex:<parent>Shape`, so a
+subtype's focus node is also validated against every supertype shape
+even when the instance graph carries no `rdfs:subClassOf` axioms.
+
+Explicit attributes::
+Each explicit attribute (ISO 10303-11:2004 9.2.1) becomes a
+`sh:property` blank node with `sh:path ex:<attribute>` and a range
+constraint:
+
+* `INTEGER` → `sh:datatype xsd:integer`;
+  `REAL`/`NUMBER` → `xsd:double`; `STRING` → `xsd:string`;
+  `BOOLEAN`/`LOGICAL` → `xsd:boolean`; `BINARY` → `xsd:hexBinary`
+  (the same table as `Interop::Owl`; EXPRESS `UNKNOWN` has no XSD
+  counterpart and is a documented loss);
+* a defined type resolves through to its underlying type, so a
+  defined type over a primitive becomes the XSD datatype and a defined
+  type over an aggregate takes the aggregate's bounds;
+* an entity reference becomes `sh:class ex:<entity>`;
+* an aggregate attribute constrains the member values from its base
+  type (a nested aggregate member becomes `sh:class rdf:List`,
+  matching the OWL `rdfs:range rdf:List` decision).
+
+Cardinality (`OPTIONAL` and aggregate bounds)::
+Required scalar attributes carry `sh:minCount 1 ; sh:maxCount 1`.
+`OPTIONAL` attributes carry `sh:minCount 0 ; sh:maxCount 1` and
+`rdfs:comment "OPTIONAL"`. Aggregate attributes (`LIST`, `ARRAY`,
+`SET`, `BAG`) take `sh:minCount` from the lower bound (0 when absent
+or when the attribute is `OPTIONAL`) and `sh:maxCount` from an integer
+upper bound; an unbounded (`?`) or non-literal upper bound omits
+`sh:maxCount`.
+
+Enumerations::
+An `ENUMERATION` attribute carries `sh:datatype xsd:string` and
+`sh:in ( "item1" "item2" ... )` with the enumeration items as string
+literals (the JSON Schema `enum` spelling and the Part 21
+enumeration text) in declaration order. `BASED_ON` chains are folded
+into the full domain. OWL names the same items as `ex:<item>`
+`owl:NamedIndividual`s; a consumer converting between the two picks
+the representation that fits its data.
+
+Select types::
+A `SELECT` attribute becomes `sh:or ( [ ... ] [ ... ] )` with one
+branch per member: `sh:class ex:<entity>` for entities,
+`sh:datatype`/`sh:in` for defined types and enumerations. `BASED_ON`
+chains are folded and duplicate branches removed; a single-member
+select emits its constraint directly.
+
+INVERSE attributes::
+An `INVERSE` attribute (ISO 10303-11:2004 9.2.1.3) becomes a property
+shape with `sh:path [ sh:inversePath ex:<FOR attribute> ]`,
+`rdfs:comment "EXPRESS INVERSE"`, the member/class constraints from
+its declared type and bounds from any aggregate (`SET [0:?]` gives
+`sh:minCount 0`, no `sh:maxCount`). When the `FOR` target cannot be
+resolved the path falls back to `ex:<inverse attribute id>`.
+
+DERIVED attributes::
+A `DERIVED` attribute (ISO 10303-11:2004 9.2.1.3) becomes a property
+shape annotated `rdfs:comment "EXPRESS DERIVED"` with its type
+constraints and `sh:minCount 0`; it is never required because derived
+values are computed, not exchanged.
+
+Not exported::
+`WHERE` and `UNIQUE` rule bodies, subtype constraint expressions,
+aggregate ordering/uniqueness flags beyond the `rdf:List` convention,
+and the distinction between EXPRESS `UNKNOWN` and `false`. Rule
+translation is the same research boundary recorded in the OWL guide.
+
+== JSON-LD shapes serialization
+
+`--format jsonld` serializes the same shapes graph as a JSON-LD 1.1
+document:
+
+[source,json]
+----
+{
+  "@context": {
+    "ex": "https://expressir.org/owl/example_geometry#",
+    "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "sh": "http://www.w3.org/ns/shacl#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#"
+  },
+  "@graph": [
+    {
+      "@id": "ex:cartesian_pointShape",
+      "@type": "sh:NodeShape",
+      "sh:targetClass": { "@id": "ex:cartesian_point" },
+      "sh:node": [ { "@id": "ex:pointShape" } ],
+      "sh:property": [
+        {
+          "sh:path": { "@id": "ex:x_coordinate" },
+          "sh:datatype": { "@id": "xsd:double" },
+          "sh:minCount": 1,
+          "sh:maxCount": 1
+        }
+      ]
+    }
+  ]
+}
+----
+
+IRI-valued terms are JSON-LD node objects (`{ "@id": ... }`) and RDF
+lists (`sh:in`, `sh:or`) are explicit list objects (`{ "@list": [...] }`),
+so the document needs no term coercions beyond the prefix map. The
+graph node order and key order are fixed, giving deterministic bytes.
+
+== JSON-LD `@context` document
+
+`Expressir::Interop::JsonLd` (also `Interop::Shacl.export_context`)
+emits one context document usable for instance data and SHACL JSON-LD:
+
+[source,json]
+----
+{
+  "@context": {
+    "@vocab": "https://expressir.org/owl/example_geometry#",
+    "ex": "https://expressir.org/owl/example_geometry#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "sh": "http://www.w3.org/ns/shacl#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#",
+    "cartesian_point": "ex:cartesian_point",
+    "x_coordinate": "ex:x_coordinate"
+  }
+}
+----
+
+The context binds `@vocab` and `ex` to the base IRI, declares the
+standard `owl`, `rdf`, `rdfs`, `sh` and `xsd` prefixes, and defines one
+term per entity, type, enumeration item and attribute identifier
+mapping to `ex:<name>` (OWL's global IRI namespace for entities,
+classes, individuals and properties). Terms are sorted alphabetically.
+Names that collide with a prefix or a JSON-LD keyword are skipped
+rather than shadowing the prefix; they already expand under `@vocab`
+(or the prefix target). The context is deterministic for a given
+schema and base IRI.
+
+== Consistency with OWL and JSON Schema
+
+The shared invariants pinned by the specs:
+
+* every entity is an `owl:Class` subject in OWL, a `sh:targetClass`
+  target in SHACL and a `$defs` entry in JSON Schema;
+* every explicit attribute is an `owl:ObjectProperty` or
+  `owl:DatatypeProperty` subject in OWL and a `sh:path` in SHACL (the
+  JSON Schema entity definition carries the same property name);
+* OWL, SHACL and JSON-LD use the same default base IRI and `ex:`
+  prefix.
+
+== Programmatic use
+
+[source,ruby]
+----
+schema = Expressir::Express::Parser.from_file("example.exp").schemas.first
+
+turtle = Expressir::Interop::Shacl.new(schema).export
+shapes_jsonld = Expressir::Interop::Shacl.new(schema).export_jsonld
+context = Expressir::Interop::JsonLd.new(schema).export
+
+File.write("example.shacl.ttl", turtle)
+File.write("example.shacl.jsonld", shapes_jsonld)
+File.write("example.context.jsonld", context)
+----
+
+== Verification
+
+The exporter specs parse the emitted Turtle with a spec-local
+recursive-descent Turtle reader (`spec/support/turtle_parser.rb`) —
+no new gem dependency is introduced — and assert on the parsed
+triples for every constraint kind, deterministic bytes, and the
+OWL/JSON Schema consistency invariants.

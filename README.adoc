@@ -26,6 +26,7 @@ Expressir consists of 3 parts:
 ** EXPRESS data modelling language (ISO 10303-11:2007)
 ** JSON Schema 2020-12
 ** W3C OWL 2 (RDF Turtle)
+** W3C SHACL 1.0 shapes (Turtle and JSON-LD) with a JSON-LD context
 ** OMG UML 2.5.1 (XMI 2.5.1)
 ** EXPRESS-G (SVG)
 
@@ -413,12 +414,14 @@ Commands:
   expressir changes SUBCOMMAND                 # Commands for EXPRESS Changes files
   expressir clean PATH                         # Strip remarks and prettify EXPRESS schema at PATH
   expressir expand PATH                        # Concatenate the interface closure into one .exp
+  expressir export-shacl PATH                  # Write a W3C SHACL 1.0 shapes graph (Turtle/JSON-LD) or JSON-LD context
   expressir flatten PATH                       # Flatten the interface closure into an ISO 10303-11:1994 longform schema
   expressir fix PATH                           # Rewrite self-schema-qualified references (#125)
   expressir format PATH                        # pretty print EXPRESS schema located at PATH
   expressir mapping_validate PATH              # Validate <<express:...>> links in a module mapping.yaml against its ARM/MIM closure
   expressir mcp                                # Start the Model Context Protocol (MCP) server over stdio
   expressir p28 SUBCOMMAND                     # ISO 10303-28 XML binding (clause 7 default; clauses 8/10 configured)
+  expressir profile SUBCOMMAND                 # Vertical profile commands (DPP/ESPR, AP242, IFC/IDS)
   expressir xsd PATH -o OUT.xsd                # Write an XML Schema rendering of the EXPRESS schema at PATH
   expressir help [COMMAND]                     # Describe available commands or one specific command
   expressir validate load *PATH                # validate EXPRESS schema located at PATH
@@ -958,6 +961,78 @@ link:docs/_guides/cli/validation-receipts.adoc[validation receipts guide]
 for the receipt schema, canonicalization rules, signing keys, and the
 Ruby API (`Expressir::ValidationReceipt`).
 
+=== SHACL 1.0 shapes and JSON-LD context export
+
+`export-shacl` renders the first EXPRESS schema at PATH as a W3C SHACL
+1.0 shapes graph in Turtle, as the same shapes graph in JSON-LD, or as
+a JSON-LD `@context` document. The classes and properties use the same
+base IRI rule as the OWL exporter (`https://expressir.org/owl/<schema>#`),
+so one instance graph can be validated by SHACL, reasoned over by the
+OWL ontology and consumed through one JSON-LD context.
+
+[source, sh]
+----
+# SHACL shapes graph in Turtle (default)
+expressir export-shacl schema.exp -o schema.shacl.ttl
+
+# The same shapes as JSON-LD
+expressir export-shacl --format jsonld schema.exp -o schema.shacl.jsonld
+
+# JSON-LD @context mapping entity/attribute identifiers to IRIs
+expressir export-shacl --format context schema.exp -o schema.context.jsonld
+
+# Custom base IRI (shared with export-owl)
+expressir export-shacl --base-iri https://example.org/schema# schema.exp
+----
+
+Entities become `sh:NodeShape`s with `sh:targetClass` and `sh:node` to
+supertype shapes; explicit attributes become `sh:property` with
+`sh:datatype`/`sh:class`, `sh:in` for enumerations, `sh:or` for SELECT
+and `sh:minCount`/`sh:maxCount` from OPTIONAL and aggregate bounds.
+INVERSE attributes use `sh:path [ sh:inversePath ... ]` and DERIVED
+attributes carry `rdfs:comment "EXPRESS DERIVED"`. The MCP `interop`
+tool also exposes `shacl` and `jsonld` formats.
+
+See the
+link:docs/_guides/interop/shacl-jsonld.adoc[SHACL and JSON-LD export guide]
+for the full mapping contract.
+
+=== Vertical profiles (DPP/ESPR, AP242, IFC/IDS)
+
+`expressir profile list` lists the shipped 2027 vertical profile
+manifests under `profiles/` (`dpp-espr`, `ap242`, `ifc`), and
+`expressir profile check NAME [SCHEMA...]` runs the profile's declared
+checks — ISO 10303-11 semantic rules, edition/deprecation dialect
+checks, Part 21 structural/semantic/typing validation, ISO 10303-28
+XSD/uos derivation, deterministic JSON Schema/OWL/SHACL/JSON-LD/P28 XSD
+exports and the clause-cited validation receipt — over the given schema
+and population files (or the profile's shipped fixtures when none are
+given). The report is deterministic JSON or text, and the exit status is
+0 only when every check passes or is skipped.
+
+[source, sh]
+----
+expressir profile list
+expressir profile list --format json
+expressir profile check dpp-espr
+expressir profile check ap242 --format json -o report.json
+expressir profile check ifc schema.exp population.p21 --artifact-dir out/
+
+# Optional local corpus hook (or --corpus DIR)
+EXPRESSIR_DPP_CORPUS=/path/to/corpus expressir profile check dpp-espr
+----
+
+Each manifest declares its target standards (ESPR 2024/1781 and the
+battery passport 2023/1542 with the 2027-02-18 milestone; ISO
+10303-242:2025 Edition 4 and the Edition 5 roadmap; IFC 4.3/4.4/5 and
+the IDS 1.0 scope note), expected artifacts and honest boundaries: the
+profiles are structural checks, not regulatory certification,
+conformance-class certification, or geometry validation.
+
+See the
+link:docs/_guides/profiles/index.adoc[vertical profiles guide]
+for the manifest format, check kinds, report schema and roadmap.
+
 === Validate ASCII content
 
 The `validate ascii` command validates that EXPRESS schema files contain only
@@ -1078,7 +1153,7 @@ newline-delimited JSON-RPC 2.0 on standard input and output. MCP clients
 (agent hosts, IDEs) call deterministic, schema-grounded tools over the full
 engine: parse, check, format, evaluate, population validation (structural,
 semantic and typing), xref, compare, patch, interop exports (JSON Schema, OWL,
-XSD, EXPRESS-G SVG, UML/XMI), ISO 10303-28 bindings, remarks, incremental edit
+SHACL, JSON-LD, XSD, EXPRESS-G SVG, UML/XMI), ISO 10303-28 bindings, remarks, incremental edit
 sessions, schema inventory, coverage, concat/flatten and LSP symbols,
 inventory and rename edits. No network access is performed, and nothing but
 protocol responses is written to standard output.

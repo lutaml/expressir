@@ -1,0 +1,38 @@
+SCHEMA battery_passport;
+
+TYPE identifier = STRING;
+END_TYPE;
+
+TYPE battery_chemistry = ENUMERATION OF (
+  lithium_ion,
+  nickel_metal_hydride,
+  lead_acid,
+  sodium_ion);
+END_TYPE;
+
+ENTITY passport_carrier;
+  carrier_id : identifier;
+  carrier_name : OPTIONAL STRING;
+END_ENTITY;
+
+ENTITY operator;
+  operator_id : identifier;
+  registered_in : OPTIONAL STRING;
+END_ENTITY;
+
+ENTITY battery_passport;
+  passport_id : identifier;
+  issued_date : STRING;
+  chemistry : battery_chemistry;
+  carbon_footprint_percent : OPTIONAL REAL;
+  drafted_by : operator;
+  cells : LIST [1:?] OF cell;
+END_ENTITY;
+
+ENTITY cell;
+  cell_id : identifier;
+  rated_capacity_ah : REAL;
+  recycled_content_percent : OPTIONAL REAL;
+END_ENTITY;
+
+END_SCHEMA;

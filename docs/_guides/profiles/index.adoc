@@ -1,0 +1,306 @@
+---
+title: Vertical Profiles
+nav_order: 14
+---
+
+= Vertical Profiles (DPP/ESPR, AP242, IFC)
+
+== Purpose
+
+A vertical profile is a lightweight, versioned manifest under
+`profiles/` that names the standards a 2027 industry vertical targets,
+the checks Expressir must run, the artifacts it must produce, and —
+just as importantly — the boundaries of what the profile does *not*
+certify. The profile runner is thin orchestration over the existing
+Expressir engine: ISO 10303-11 semantic checks, edition/deprecation
+dialect checks, Part 21 structural/semantic/typing validation, ISO
+10303-28 XSD derivation and uos round-trip, the interop exporters,
+and the clause-cited validation receipt.
+
+Shipped profiles:
+
+[cols="1,3,1",options="header"]
+|===
+| Profile | Scope | Corpus hook
+| `dpp-espr`
+| EU Digital Product Passport — Regulation (EU) 2024/1781 (ESPR) and
+the battery passport of Regulation (EU) 2023/1542 (mandatory
+2027-02-18), with the ISO 10303-242 (STEP) liaison path.
+| `EXPRESSIR_DPP_CORPUS`
+| `ap242`
+| ISO 10303-242:2025 (AP242 Edition 4), with the Edition 5 roadmap and
+the ISO 10303-11 / -21 / -28 binding checks.
+| `EXPRESSIR_AP242_CORPUS`
+| `ifc`
+| IFC 4.3 (ISO 16739-1:2024), IFC 4.4 / IFC 5 roadmap, and an IDS 1.0
+scope note (IDS XML and IDS geometry are out of scope).
+| `EXPRESSIR_IFC_CORPUS`
+|===
+
+All profiles target dialect `10303-11:2004`.
+
+== Commands
+
+[source,shell]
+----
+# List the shipped profiles (text or JSON)
+expressir profile list
+expressir profile list --format json
+
+# Run the checks over the profile's shipped fixtures (CI default)
+expressir profile check dpp-espr
+expressir profile check ap242 --format json -o report.json
+
+# Run over explicit schema and Part 21 population files
+expressir profile check ifc schema.exp population.p21
+
+# Write the expected artifacts to a directory
+expressir profile check dpp-espr --artifact-dir out/
+
+# Add a local corpus directory (recursive .exp / .p21 / .stp / .stpz)
+expressir profile check ap242 --corpus /path/to/stepmod/resources
+
+# Or via the manifest's environment variable
+EXPRESSIR_AP242_CORPUS=/path/to/stepmod/resources expressir profile check ap242
+----
+
+`expressir profile check` exits 0 when every check passes or is
+skipped, and 1 when any check fails (or when the inputs cannot be
+loaded). When no `SCHEMA...` arguments and no corpus are given, the
+profile's shipped fixtures are used, so CI needs no external corpus.
+
+== The profile report
+
+`--format text` (default) prints the standards, roadmap, inputs,
+per-check status with findings, the artifact list, the boundaries,
+and a summary line. `--format json` prints a deterministic document:
+
+[source,json]
+----
+{
+  "profile": "dpp-espr",
+  "title": "EU Digital Product Passport (ESPR) profile",
+  "dialect": "10303-11:2004",
+  "standards": [ { "id": "ESPR-2024-1781", "title": "...", "status": "in-force" } ],
+  "roadmap": [ { "id": "battery-passport-2027", "status": "milestone 2027-02-18" } ],
+  "boundaries": [ "Not a regulatory certification or conformity assessment; ..." ],
+  "inputs": {
+    "schemas": ["spec/fixtures/profiles/dpp_espr/battery_passport.exp"],
+    "populations": ["spec/fixtures/profiles/dpp_espr/battery_passport.p21"],
+    "corpus": null
+  },
+  "checks": [
+    {
+      "id": "iso-10303-11-semantic",
+      "kind": "checker",
+      "description": "ISO 10303-11 semantic rules via Expressir::Express::Checker",
+      "status": "passed",
+      "errors": 0,
+      "warnings": 0,
+      "notes": [],
+      "findings": []
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "battery_passport.schema.json",
+      "format": "json_schema",
+      "media_type": "application/schema+json",
+      "schema": "battery_passport",
+      "bytes": 2873,
+      "sha256": "..."
+    }
+  ],
+  "summary": { "status": "passed", "checks": 7, "passed": 7, "failed": 0, "skipped": 0 }
+}
+----
+
+Determinism: the report carries no timestamps, fixture inputs keep
+repository-relative paths, findings and terms are sorted, and the
+validation receipt is generated without `generated_at`. Identical
+inputs render byte-identical JSON and text.
+
+== Checks
+
+The manifest's `checks` list selects and orders the check kinds:
+
+[cols="1,4",options="header"]
+|===
+| Kind | What it runs
+| `checker`
+| `Expressir::Express::Checker` over the parsed repository; fails on
+`:error` notes (ISO 10303-11 rules), warnings are recorded.
+| `dialect`
+| `Expressir::Express::Checker` with the declared edition and filters
+the dialect notes (`check_dialect_deprecated`, `check_dialect_2004_only`,
+`check_dialect_mixed`). A dialect profile requires its edition: any
+dialect note fails the check even though the checker reports it as a
+warning.
+| `p21`
+| For every Part 21 population: parse, resolve the matching schema by
+`FILE_SCHEMA`, and run `Expressir::P21::Validator` (structural,
+semantic and typing checks, including `P21::Typing`). Skipped when no
+population is provided.
+| `p28`
+| For every schema: derive the ISO 10303-28 XSD (`P28::Xsd.format`)
+and parse it as XML. For every population: emit uos XML
+(`P28::Uos.emit`), parse it back (`P28::Uos.parse`), compare instance
+counts and validate the parsed population. The uos half is skipped
+when no population is provided.
+| `exports`
+| Deterministically generate the listed interop exports per schema
+(`json_schema`, `owl`, `shacl`, `jsonld_context`, `p28_xsd`); JSON
+outputs are parsed back and digests recorded.
+| `receipt`
+| `Expressir::ValidationReceipt.generate` over the schema files with
+`timestamp: false`, producing the clause-cited receipt.
+| `artifacts`
+| Verifies every artifact declared in the manifest's `artifacts` list
+was produced by the preceding checks.
+|===
+
+Each check entry in the report carries `status`
+(`passed`/`failed`/`skipped`), `errors`, `warnings`, informational
+`notes` and sorted `findings`.
+
+== Expected artifacts
+
+The manifests declare six expected artifacts, emitted per schema
+unless noted:
+
+[cols="1,1,1",options="header"]
+|===
+| Format | Filename template | Media type
+| `json_schema` | `{schema}.schema.json` | `application/schema+json`
+| `owl` | `{schema}.owl.ttl` | `text/turtle`
+| `shacl` | `{schema}.shacl.ttl` | `text/turtle`
+| `jsonld_context` | `{schema}.jsonld.context.json` | `application/ld+json`
+| `p28_xsd` | `{schema}.p28.xsd` | `application/xml`
+| `validation_receipt` | `validation-receipt.json` | `application/json`
+|===
+
+`--artifact-dir DIR` writes the produced contents under those names.
+The report records `bytes` and `sha256` for every artifact.
+
+== Manifests
+
+Manifests live under `profiles/<name>.yaml` and use these keys:
+
+`id`, `title`, `summary`, `dialect`::
+Profile identity and the ISO 10303-11 edition the profile requires.
+
+`standards`::
+List of `{id, title, reference, status, milestone?}` entries naming
+the standards the profile targets (regulations, ISO parts, W3C specs).
+
+`roadmap`::
+List of `{id, title, status}` watch items for upcoming editions and
+specifications.
+
+`checks`::
+Ordered list of `{id, kind, description, ...}` entries; `dialect`
+(checker), `dialect` (dialect), `formats` (exports).
+
+`artifacts`::
+Expected artifact declarations: `{format, filename, media_type}`; the
+`{schema}` placeholder is replaced by the schema id.
+
+`boundaries`::
+Human-readable statements of what the profile does not certify; they
+are echoed verbatim in the report.
+
+`fixtures`::
+`schemas` and `populations` lists of repository-relative paths used
+when no inputs are supplied.
+
+`corpus`::
+`{env, description}` naming the optional local corpus environment
+variable.
+
+== Corpus hooks
+
+`--corpus DIR` (or the manifest's `corpus.env` variable when no
+argument is given) adds every `.exp`, `.p21`, `.stp` and `.stpz` file
+under `DIR` recursively to the run. `--corpus`/the environment
+variable replaces the fixture fallback; explicit `SCHEMA...` arguments
+and the corpus directory can be combined. No network access is
+performed and no external corpus is required for CI.
+
+== Vertical notes and 2027 roadmap
+
+=== DPP/ESPR (`dpp-espr`)
+
+Targets Regulation (EU) 2024/1781 (ESPR) and Regulation (EU)
+2023/1542's battery passport (Article 77), whose passport becomes
+mandatory on 2027-02-18; ISO 10303-242:2025 is recorded as the STEP
+liaison. Watch items: ESPR product-group delegated acts and DPP
+data-carrier rules, the STEP↔DPP data-model liaison, and the battery
+passport milestone.
+
+Honest boundaries: the profile is not a regulatory certification or
+conformity assessment and does not interpret the regulations'
+delegated acts; geometry is out of scope; DPP registry submissions,
+EU DPP service interfaces and data-carrier encoding are not
+validated; SHACL/JSON-LD exports are structural translations; the
+legal dates are recorded for context, not enforced.
+
+=== AP242 (`ap242`)
+
+Targets ISO 10303-242:2025 Edition 4 with the ISO 10303-11 / -21 / -28
+bindings. Watch items: Edition 5 (in development) and refreshing the
+profile fixtures/checks when Edition 5 is published.
+
+Honest boundaries: not an AP242 conformance-class, implementation-level
+or certification test; no geometry/tessellation/visualisation checks;
+Edition 5 is not published.
+
+=== IFC and IDS (`ifc`)
+
+Targets IFC 4.3 (ISO 16739-1:2024). Watch items: IFC 4.4 and IFC 5
+(in development), and IDS 1.1/2.0.
+
+*IDS 1.0 scope note*: IDS requirements are IDS XML documents, not
+EXPRESS schemas; IDS XML validation, IDS geometry requirements and
+IDS 1.1/2.0 are therefore out of scope of this EXPRESS profile. The
+IDS entries in the manifest are scope notes and roadmap watch items
+only.
+
+Honest boundaries: not a buildingSMART certification or IFC conformance
+test; no geometry, property-set, quantity-take-off or
+model-view-definition validation; IFC 4.4/IFC 5 are not published.
+
+=== Common boundaries
+
+Every profile is a structural check over EXPRESS, Part 21 and ISO
+10303-28 artifacts. None of them certifies regulatory or
+standardization conformance, validates geometry, or translates
+`WHERE`/`UNIQUE` rules into the interop exports. The `boundaries`
+array of each manifest is included in every report so consumers see
+the scope limits alongside the results.
+
+== Ruby API
+
+[source,ruby]
+----
+profile = Expressir::Profiles.load("dpp-espr")
+report = Expressir::Profiles::Runner.new(
+  profile,
+  paths: [],                  # [] uses the manifest fixtures
+  corpus: nil,                # optional local corpus directory
+  artifact_dir: nil,          # optional artifact output directory
+).run
+
+report.passed?                # => true
+puts report.render("json")    # deterministic JSON
+puts report.render("text")    # deterministic text
+
+Expressir::Profiles.names     # => ["ap242", "dpp-espr", "ifc"]
+Expressir::Profiles.all       # => [Manifest, ...]
+----
+
+== Adding a profile
+
+Drop a new `profiles/<name>.yaml` with the keys above and, optionally,
+representative fixtures under `spec/fixtures/profiles/<name>/`. The
+registry discovers `profiles/*.yaml` automatically; `profile list`,
+`profile check <name>` and the specs pick it up without code changes.

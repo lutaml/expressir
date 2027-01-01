@@ -8,8 +8,10 @@ module Expressir
   # docs/interop/.
   module Interop
     autoload :ExpressgSvg, "#{__dir__}/interop/expressg_svg"
+    autoload :JsonLd, "#{__dir__}/interop/json_ld"
     autoload :JsonSchema, "#{__dir__}/interop/json_schema"
     autoload :Owl, "#{__dir__}/interop/owl"
+    autoload :Shacl, "#{__dir__}/interop/shacl"
     autoload :UmlXmi, "#{__dir__}/interop/uml_xmi"
   end
 end

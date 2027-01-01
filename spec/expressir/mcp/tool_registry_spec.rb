@@ -559,6 +559,8 @@ RSpec.describe Expressir::Mcp::ToolRegistry do
       xsd = tool_json("interop", { "source" => MCP_DEMO_SCHEMA, "format" => "xsd" })
       svg = tool_json("interop", { "source" => MCP_DEMO_SCHEMA, "format" => "expressg" })
       xmi = tool_json("interop", { "source" => MCP_DEMO_SCHEMA, "format" => "xmi" })
+      shacl = tool_json("interop", { "source" => MCP_DEMO_SCHEMA, "format" => "shacl" })
+      jsonld = tool_json("interop", { "source" => MCP_DEMO_SCHEMA, "format" => "jsonld" })
       aggregate_failures do
         expect(json_schema.dig("document", "$defs")).to include("base", "product")
         expect(owl["document"]).to include("owl:Class")
@@ -566,6 +568,8 @@ RSpec.describe Expressir::Mcp::ToolRegistry do
         expect(xsd["document"]).to include("xs:schema")
         expect(svg["document"]).to include("<svg")
         expect(xmi["document"]).to include("xmi:XMI")
+        expect(shacl["document"]).to include("sh:NodeShape")
+        expect(jsonld.dig("document", "@context")).to include("ex")
       end
     end
 

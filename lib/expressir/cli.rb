@@ -136,6 +136,18 @@ module Expressir
       Expressir::Commands::ExportOwl.new(options).run(path)
     end
 
+    desc "export-shacl PATH",
+         "Write a W3C SHACL 1.0 shapes graph (or JSON-LD context) of the first EXPRESS schema at PATH"
+    method_option :output, type: :string, aliases: "-o",
+                           desc: "Output file path (defaults to stdout)"
+    method_option :base_iri, type: :string,
+                             desc: "IRI base (default: expressir.org/owl/<schema>#, OWL-compatible)"
+    method_option :format, type: :string, default: "turtle",
+                           desc: "Output format: turtle (SHACL shapes), jsonld (shapes in JSON-LD), context (JSON-LD @context)"
+    def export_shacl(path)
+      Expressir::Commands::ExportShacl.new(options).run(path)
+    end
+
     desc "export-uml-xmi PATH",
          "Write a UML 2.5.1 / XMI 2.5.1 rendering of the first EXPRESS schema at PATH"
     method_option :output, type: :string, aliases: "-o",
@@ -198,6 +210,10 @@ module Expressir
 
     desc "validate SUBCOMMAND", "EXPRESS schema validation commands"
     subcommand "validate", Expressir::Commands::Validate
+
+    desc "profile SUBCOMMAND",
+         "Vertical profile commands (DPP/ESPR, AP242, IFC/IDS)"
+    subcommand "profile", Expressir::Commands::Profile
 
     desc "population SUBCOMMAND", "Part 21 dataset validation commands"
     subcommand "population", Expressir::Commands::Population

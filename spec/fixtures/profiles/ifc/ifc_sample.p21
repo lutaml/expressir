@@ -1,0 +1,11 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('IFC sample profile fixture'),'2;1');
+FILE_NAME('ifc_sample.p21','2027-01-01T00:00:00',('Expressir'),(''),'','','');
+FILE_SCHEMA(('IFC_SAMPLE'));
+ENDSEC;
+DATA;
+#1=IFC_WALL('T-01','PROD-01','Wall-01','0WALL0001',3.0,0.2,.F.,.standard.);
+#2=IFC_ELEMENT('T-02','PROD-02','Beam-01','0BEAM0001');
+ENDSEC;
+END-ISO-10303-21;

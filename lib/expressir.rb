@@ -1,5 +1,38 @@
 require "pathname"
 require "lutaml/model"
+
+# lutaml 0.12.84 regression (lutaml/lutaml#2169): the fused native KV
+# emitter emits plan rows marked `serialize: false`, leaking hydrate-only
+# attributes (source, source_offset, source_length) into to_hash/to_json
+# output for models above the native size gate. Keep plans containing
+# hydrate-only rules on the non-fused native KV emission path until a
+# lutaml release carries the fix.
+if defined?(Lutaml::Model::VERSION) &&
+    Lutaml::Model::VERSION == "0.12.84"
+  require "lutaml/native"
+
+  module Expressir
+    # Compatibility shim for lutaml 0.12.84 fused KV emission.
+    module Lutaml084EmitCompat
+      def plan_for(model_class, format, register)
+        entry = super
+        if entry.respond_to?(:emit_fusible) && entry.emit_fusible &&
+            entry.respond_to?(:result) && entry.result.respond_to?(:nodes) &&
+            entry.result.nodes.each_value.any? do |node|
+              node.rows.any? do |row|
+                row.kind != :unmapped && row.rule && !row.rule.serialize?
+              end
+            end
+          entry.emit_fusible = false
+        end
+        entry
+      end
+    end
+  end
+
+  Lutaml::Native.singleton_class.prepend(Expressir::Lutaml084EmitCompat)
+end
+
 # Liquid is intentionally NOT required here: lutaml's Liquefiable
 # lazily loads it on first #to_liquid (lutaml#800), keeping ~170ms
 # off the boot of every consumer that never renders Liquid templates.

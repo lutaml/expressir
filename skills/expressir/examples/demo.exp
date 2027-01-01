@@ -1,0 +1,10 @@
+SCHEMA demo;
+
+ENTITY item;
+  id : STRING;
+  quantity : INTEGER;
+WHERE
+  positive_quantity : quantity > 0;
+END_ENTITY;
+
+END_SCHEMA;

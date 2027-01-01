@@ -9,21 +9,23 @@ nav_order: 7
 
 === Purpose
 
-The `expressir mcp` command starts a Model Context Protocol (MCP) server over
-stdio. MCP clients (agent hosts, IDEs, chat tools) drive the full Expressir
-engine through deterministic, schema-grounded tools: parse, semantic check,
-format, evaluate, population validation, cross-references, compare, patch,
-interop exports, ISO 10303-28 bindings, remarks, incremental edit sessions,
-coverage, interface concat/flatten and the LSP document engines.
+The `expressir mcp` command starts a Model Context Protocol (MCP) server.
+MCP clients (agent hosts, IDEs, chat tools) drive the full Expressir engine
+through deterministic, schema-grounded tools: parse, semantic check, format,
+evaluate, population validation, cross-references, compare, patch, interop
+exports, ISO 10303-28 bindings, remarks, incremental edit sessions, coverage,
+interface concat/flatten and the LSP document engines.
 
-The server speaks newline-delimited JSON-RPC 2.0 on standard input and
-standard output. Nothing else is written to standard output: diagnostics, if
-any, go to standard error. The server performs no network access and returns
+By default the server speaks newline-delimited JSON-RPC 2.0 on standard
+input and standard output. With `--http` it serves the same tool registry over
+the MCP Streamable HTTP transport at `http://127.0.0.1:8081/mcp` (loopback by
+default). The server performs no outbound network access and returns
 deterministic output for the same input.
 
 === References
 
 * link:index.html[CLI Guides]
+* link:http-api.html[HTTP API and Remote MCP]
 * link:../interop/index.html[Interop Exports]
 * link:../formatter/formatter-architecture.html[Formatter Architecture]
 * link:../../pages/express-language.html[EXPRESS Language Documentation]
@@ -36,8 +38,16 @@ agent hosts. The server implements `initialize`, `ping`, `tools/list` and
 silently.
 Transport:: Newline-delimited JSON-RPC 2.0 messages on stdin/stdout, one JSON
 object per line.
-Protocol versions:: `2025-03-26` and `2024-11-05` are echoed when requested;
-any other requested version is answered with `2025-03-26`.
+Protocol versions:: `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`
+are echoed when requested; any other requested version is answered with
+`2025-03-26`. Over the HTTP transport, sessions negotiate among `2025-03-26`,
+`2025-06-18` and `2025-11-25` (older requests fall back to `2025-03-26`).
+Streamable HTTP:: The `--http` transport: `POST /mcp` carries JSON-RPC
+requests, notifications and batches (notifications answer `202 Accepted`);
+`initialize` returns an `Mcp-Session-Id` header that every later request
+echoes; `GET /mcp` opens the optional SSE stream (`text/event-stream`) for a
+session; `DELETE /mcp` terminates the session. Each session has its own tool
+registry, so the stateful `session` tool is isolated per MCP session.
 Tool:: A named operation with a description and a JSON Schema
 (`inputSchema`). Successful calls return one text content block whose text is
 a JSON document. Tool input and engine failures return a result with
@@ -83,6 +93,39 @@ The response lines are:
 ----
 {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"expressir","version":"..."},"instructions":"..."}}
 {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"parse_schema","description":"...","inputSchema":{...}}, ...]}}
+----
+
+==== Streamable HTTP transport
+
+`expressir mcp --http` serves the same tools over the MCP Streamable HTTP
+transport at `http://127.0.0.1:8081/mcp` (override with `--host` / `--port`;
+`--max-body`, `--timeout`, `--token-env` and `--allow-origin` behave as for
+`expressir serve`):
+
+[source, sh]
+----
+expressir mcp --http
+----
+
+* `POST /mcp` carries a JSON-RPC request, notification or batch. Requests
+  answer `200 application/json`; notifications (only) answer `202 Accepted`
+  with no body. `initialize` opens a session and returns `Mcp-Session-Id` in
+  the response headers; send it (and `MCP-Protocol-Version`) on later
+  requests.
+* `GET /mcp` opens the optional SSE stream (`Accept: text/event-stream`,
+  `Mcp-Session-Id` required); the server writes `:` keepalive comments until
+  the client disconnects or the server stops.
+* `DELETE /mcp` terminates the session (`204 No Content`).
+
+Each session owns its own tool registry, so the stateful `session` editing
+tool is isolated per MCP session.
+
+[source, sh]
+----
+curl -si -X POST http://127.0.0.1:8081/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}'
 ----
 
 === Tool Catalog
@@ -162,6 +205,16 @@ Every tool returns a JSON object as the text of its single content block.
 * Tool execution failures (missing or malformed input, EXPRESS parse errors,
   engine errors): a normal `tools/call` result with `isError: true` and the
   message as text.
+
+Over the Streamable HTTP transport, endpoint-level failures use HTTP statuses
+with JSON-RPC error envelopes: malformed JSON returns `400` with `-32700`;
+a missing `Mcp-Session-Id` on a non-initialize request returns `400`; an
+unknown or terminated session returns `404` (`-32001`); an unsupported or
+mismatched `MCP-Protocol-Version` returns `400`; non-JSON `Content-Type`
+returns `415`; an `Accept` header without `application/json` returns `406`;
+`--max-body` and `--token-env` failures return `413` and `401`. See
+link:http-api.html[HTTP API and Remote MCP] for the shared server limits,
+Origin check and security notes.
 
 === Engines
 

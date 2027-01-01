@@ -21,6 +21,8 @@ module Expressir
     autoload :RenameEdits, "#{__dir__}/mcp/rename_edits"
     autoload :Tools, "#{__dir__}/mcp/tools"
     autoload :ToolRegistry, "#{__dir__}/mcp/tool_registry"
+    autoload :Dispatcher, "#{__dir__}/mcp/dispatcher"
     autoload :Server, "#{__dir__}/mcp/server"
+    autoload :HttpTransport, "#{__dir__}/mcp/http_transport"
   end
 end

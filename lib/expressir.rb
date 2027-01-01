@@ -92,6 +92,7 @@ module Expressir
   autoload :Interop, "#{__dir__}/expressir/interop"
   autoload :Lsp, "#{__dir__}/expressir/lsp"
   autoload :Mcp, "#{__dir__}/expressir/mcp"
+  autoload :HttpApi, "#{__dir__}/expressir/http_api"
   autoload :SchemaManifest, "#{__dir__}/expressir/schema_manifest"
   autoload :SchemaManifestEntry, "#{__dir__}/expressir/schema_manifest_entry"
 

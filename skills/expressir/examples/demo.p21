@@ -1,0 +1,10 @@
+ISO-10303-21;
+HEADER;
+FILE_NAME('demo.p21','2026-12-31T00:00:00',('author'),('org'),'preprocessor','originating_system','authorization');
+FILE_DESCRIPTION(('Demo population'),'2;1');
+FILE_SCHEMA(('DEMO'));
+ENDSEC;
+DATA;
+#1=ITEM('widget',5);
+ENDSEC;
+END-ISO-10303-21;

@@ -1,0 +1,1201 @@
+openapi: 3.1.0
+info:
+  title: Expressir HTTP API
+  version: 1.0.0
+  summary: Deterministic EXPRESS (ISO 10303-11) and STEP (ISO 10303-21/28) engine API.
+  description: |
+    The Expressir service tier: a local HTTP JSON API over the same engine
+    tools the MCP server exposes (`expressir mcp`). Every POST tool endpoint
+    takes the arguments of its MCP tool and returns that tool's result object
+    directly, so HTTP and MCP clients share one contract.
+
+    Start the server with `expressir serve` (default `127.0.0.1:8080`,
+    loopback only). Set `--token-env VAR` (or `EXPRESSIR_HTTP_TOKEN`) to
+    require `Authorization: Bearer <token>` on every request except
+    `GET /v1/health`. Requests carrying an `Origin` header are rejected with
+    403 unless the origin is localhost or listed with `--allow-origin`.
+
+    Responses are deterministic JSON (no wall-clock fields); identical
+    requests yield identical response bytes. Errors use the
+    `ErrorResponse` envelope with a stable machine `code`.
+  license:
+    name: BSD-2-Clause
+    url: https://github.com/expressir/expressir/blob/main/LICENSE
+servers:
+  - url: http://127.0.0.1:8080
+    description: Loopback default of `expressir serve`
+security:
+  - {}
+  - bearerAuth: []
+tags:
+  - name: Service
+    description: Liveness and the committed OpenAPI contract.
+  - name: Engine
+    description: Deterministic Expressir engine endpoints mirroring the MCP tools.
+paths:
+  /v1/health:
+    get:
+      operationId: health
+      summary: Liveness check
+      description: Reports service liveness and the Expressir version. Never requires a bearer token.
+      tags:
+        - Service
+      security: []
+      responses:
+        "200":
+          description: Service is alive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /openapi.json:
+    get:
+      operationId: openapi
+      summary: OpenAPI 3.1 contract
+      description: Serves this committed OpenAPI 3.1 document (docs/openapi.yaml) as JSON.
+      tags:
+        - Service
+      responses:
+        "200":
+          description: The OpenAPI document as a JSON object.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/parse:
+    post:
+      operationId: parseSchema
+      summary: Parse an EXPRESS schema
+      description: Mirrors the `parse_schema` MCP tool. Returns a compact schema inventory (default) or the full model wire.
+      tags:
+        - Engine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ParseRequest"
+      responses:
+        "200":
+          description: Parsed schema inventory or model wire.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParseResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/EngineError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeout"
+  /v1/check:
+    post:
+      operationId: checkSchema
+      summary: Run the semantic checker
+      description: "Mirrors the `check` MCP tool: eeng check-p11 notes, expression type checks and optional dialect diagnostics."
+      tags:
+        - Engine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckRequest"
+      responses:
+        "200":
+          description: Clause-cited checker findings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/EngineError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeout"
+  /v1/format:
+    post:
+      operationId: formatSchema
+      summary: Format an EXPRESS schema
+      description: Mirrors the `format` MCP tool (source, path or model wire; no_remarks and keep_untagged_remarks).
+      tags:
+        - Engine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FormatRequest"
+      responses:
+        "200":
+          description: Formatted EXPRESS text.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormatResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/EngineError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeout"
+  /v1/validate:
+    post:
+      operationId: validatePopulation
+      summary: Validate a Part 21 population against a schema
+      description: |
+        Mirrors the three validation MCP tools selected by `mode`:
+        `exchange` (default) runs `validate_population` (ISO 10303-21 clause 12
+        exchange structure), `semantic` runs `validate_population_semantic`
+        (entity WHERE rules over subtypes, UNIQUE rules and global RULEs) and
+        `typing` runs `type_population` (ISO 10303-11 9.2.5 instance typing).
+      tags:
+        - Engine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ValidateRequest"
+      responses:
+        "200":
+          description: Validation findings (shape depends on `mode`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/EngineError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeout"
+  /v1/evaluate:
+    post:
+      operationId: evaluate
+      summary: Evaluate EXPRESS
+      description: Mirrors the `evaluate` MCP tool (expressions, builtin calls, schema functions, WHERE-rule checks and population checks).
+      tags:
+        - Engine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvaluateRequest"
+      responses:
+        "200":
+          description: Evaluation result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/EngineError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeout"
+  /v1/compare:
+    post:
+      operationId: compareSchemas
+      summary: Compare two schemas
+      description: Mirrors the `compare` MCP tool (SchemaCompare deltas with change classification; optional derived PATCH_SCHEMA).
+      tags:
+        - Engine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompareRequest"
+      responses:
+        "200":
+          description: Schema deltas and counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompareResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/EngineError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeout"
+  /v1/interop:
+    post:
+      operationId: interop
+      summary: Render to another notation
+      description: Mirrors the `interop` MCP tool (json_schema, owl, xsd, expressg SVG, xmi).
+      tags:
+        - Engine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InteropRequest"
+      responses:
+        "200":
+          description: Rendered document.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InteropResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/EngineError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeout"
+  /v1/p28:
+    post:
+      operationId: p28
+      summary: ISO 10303-28 XML bindings
+      description: Mirrors the `p28` MCP tool (xsd, uos_emit, uos_parse, document_parse).
+      tags:
+        - Engine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/P28Request"
+      responses:
+        "200":
+          description: P28 operation result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/P28Response"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/EngineError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeout"
+  /v1/receipt:
+    post:
+      operationId: validationReceipt
+      summary: Emit a clause-cited validation receipt
+      description: |
+        Emits the canonical-JSON validation receipt (`expressir receipt`) for
+        EXPRESS files on the server. `timestamp` defaults to false so identical
+        inputs return byte-identical receipts; set `timestamp: true` to include
+        `generated_at`. The response body is the canonical receipt JSON itself.
+      tags:
+        - Engine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReceiptRequest"
+      responses:
+        "200":
+          description: Canonical validation receipt JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReceiptResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/EngineError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeout"
+  /v1/schema/inventory:
+    post:
+      operationId: schemaInventory
+      summary: Schema declaration inventory
+      description: Mirrors the `schema_inventory` MCP tool.
+      tags:
+        - Engine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SchemaInventoryRequest"
+      responses:
+        "200":
+          description: Per-schema declaration inventory and totals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchemaInventoryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/EngineError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeout"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        Required only when the server is started with --token-env VAR (or
+        EXPRESSIR_HTTP_TOKEN set). Send `Authorization: Bearer <token>`.
+        GET /v1/health is always public.
+  responses:
+    BadRequest:
+      description: Malformed JSON, an invalid request shape, or invalid tool input (error codes invalid_json, invalid_request, invalid_input).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing or invalid bearer token (the server requires one).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: The Origin header is not a localhost origin or a configured --allow-origin value.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    RequestTimeout:
+      description: The client did not finish sending the request within --timeout seconds.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    PayloadTooLarge:
+      description: The request body exceeds --max-body bytes.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnsupportedMediaType:
+      description: The Content-Type is not application/json.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    EngineError:
+      description: The EXPRESS parser or engine rejected the supplied input (error code engine_error).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    InternalError:
+      description: Unexpected server failure (error code internal_error).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    GatewayTimeout:
+      description: Request execution exceeded --timeout seconds (error code timeout).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status, service, version]
+      properties:
+        status:
+          type: string
+          const: ok
+        service:
+          type: string
+          const: expressir
+        version:
+          type: string
+          description: Expressir gem version.
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine code (invalid_json, invalid_request, invalid_input, engine_error, unauthorized, forbidden_origin, not_found, method_not_allowed, payload_too_large, unsupported_media_type, request_timeout, timeout, internal_error).
+            message:
+              type: string
+            type:
+              type: string
+              description: Ruby exception class name for tool and engine failures.
+    ParseRequest:
+      type: object
+      description: Arguments of the `parse_schema` MCP tool.
+      properties:
+        source:
+          type: string
+          description: EXPRESS source text.
+        path:
+          type: string
+          description: Path to an EXPRESS file on the server.
+        paths:
+          type: array
+          items:
+            type: string
+          description: Paths to EXPRESS files parsed as one repository.
+        format:
+          type: string
+          enum: [inventory, wire]
+          default: inventory
+          description: inventory (compact declaration inventory) or wire (model-hash JSON).
+      anyOf:
+        - required: [source]
+        - required: [path]
+        - required: [paths]
+    ParseResponse:
+      type: object
+      required: [format]
+      properties:
+        format:
+          type: string
+          enum: [inventory, wire]
+        schemas:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+          description: Per-schema inventory entries (inventory format).
+        totals:
+          type: object
+          additionalProperties: true
+          description: Declaration counts across all schemas (inventory format).
+        wire:
+          type: object
+          additionalProperties: true
+          description: Full model wire (lutaml hash shape, wire format).
+      additionalProperties: true
+    CheckRequest:
+      type: object
+      description: Arguments of the `check` MCP tool.
+      properties:
+        source:
+          type: string
+          description: EXPRESS source text.
+        path:
+          type: string
+          description: Path to an EXPRESS file on the server.
+        paths:
+          type: array
+          items:
+            type: string
+          description: Paths to EXPRESS files parsed as one repository.
+        dialect:
+          type: string
+          enum: ["1994", "2004"]
+          description: ISO 10303-11 edition for dialect diagnostics.
+        manifest:
+          type: string
+          description: ELF schema manifest YAML resolving the interface closure of path.
+        stepmod:
+          type: string
+          description: STEPmod checkout root for closure resolution of path.
+      anyOf:
+        - required: [source]
+        - required: [path]
+        - required: [paths]
+    CheckNote:
+      type: object
+      required: [id, severity, schema, message]
+      properties:
+        id:
+          type: string
+        severity:
+          type: string
+        schema:
+          type: [string, "null"]
+        message:
+          type: string
+    CheckResponse:
+      type: object
+      required: [valid, errors, warnings, notes]
+      properties:
+        valid:
+          type: boolean
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/CheckNote"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/CheckNote"
+        notes:
+          type: array
+          items:
+            $ref: "#/components/schemas/CheckNote"
+    FormatRequest:
+      type: object
+      description: Arguments of the `format` MCP tool.
+      properties:
+        source:
+          type: string
+          description: EXPRESS source text.
+        path:
+          type: string
+          description: Path to an EXPRESS file on the server.
+        wire:
+          type: [object, string]
+          description: Model wire (ExpFile, Repository or Schema hash) as an object or JSON string.
+        no_remarks:
+          type: boolean
+          default: false
+          description: Suppress remark and description blocks.
+        keep_untagged_remarks:
+          type: boolean
+          default: false
+          description: Keep untagged comments when no_remarks is set.
+      anyOf:
+        - required: [source]
+        - required: [path]
+        - required: [wire]
+    FormatResponse:
+      type: object
+      required: [format, text, no_remarks, keep_untagged_remarks]
+      properties:
+        format:
+          type: string
+          const: express
+        text:
+          type: string
+        no_remarks:
+          type: boolean
+        keep_untagged_remarks:
+          type: boolean
+    ValidateRequest:
+      type: object
+      description: Arguments of the `validate` endpoint (the three validation MCP tools plus `mode`).
+      properties:
+        mode:
+          type: string
+          enum: [exchange, semantic, typing]
+          default: exchange
+          description: exchange = validate_population, semantic = validate_population_semantic, typing = type_population.
+        schema_source:
+          type: string
+          description: EXPRESS schema source text.
+        schema_path:
+          type: string
+          description: Path to a schema file on the server.
+        population_source:
+          type: string
+          description: Part 21 exchange-structure text.
+        population_path:
+          type: string
+          description: Path to a Part 21 file on the server.
+        population:
+          type: [object, string]
+          description: Part 21 JSON interchange value or its JSON string.
+        short_names:
+          type: object
+          additionalProperties:
+            type: string
+          description: Short-name map (exchange keyword => entity name, ISO 10303-21 12.3).
+      allOf:
+        - anyOf:
+            - required: [schema_source]
+            - required: [schema_path]
+        - anyOf:
+            - required: [population_source]
+            - required: [population_path]
+            - required: [population]
+    PopulationNote:
+      type: object
+      required: [id, severity, instance, message]
+      properties:
+        id:
+          type: string
+        severity:
+          type: string
+        instance:
+          type: [string, "null"]
+        message:
+          type: string
+    ValidateExchangeResponse:
+      type: object
+      required: [valid, errors, warnings, notes]
+      properties:
+        valid:
+          type: boolean
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/PopulationNote"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/PopulationNote"
+        notes:
+          type: array
+          items:
+            $ref: "#/components/schemas/PopulationNote"
+    ValidateSemanticResponse:
+      type: object
+      required: [valid, findings]
+      properties:
+        valid:
+          type: boolean
+        findings:
+          type: array
+          items:
+            type: object
+            required: [kind, instance, rule_id, message]
+            properties:
+              kind:
+                type: string
+              instance:
+                type: string
+              rule_id:
+                type: string
+              message:
+                type: string
+    ValidateTypingResponse:
+      type: object
+      required: [valid, instances]
+      properties:
+        valid:
+          type: boolean
+        instances:
+          type: array
+          items:
+            type: object
+            required: [id, keywords, entities, issues]
+            properties:
+              id:
+                type: string
+              keywords:
+                type: array
+                items:
+                  type: string
+              entities:
+                type: array
+                items:
+                  type: string
+              issues:
+                type: array
+                items: {}
+    ValidateResponse:
+      oneOf:
+        - $ref: "#/components/schemas/ValidateExchangeResponse"
+        - $ref: "#/components/schemas/ValidateSemanticResponse"
+        - $ref: "#/components/schemas/ValidateTypingResponse"
+    EvaluateRequest:
+      type: object
+      description: Arguments of the `evaluate` MCP tool.
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [expression, builtin, function, rules, population]
+          default: expression
+          description: Evaluation mode.
+        expression:
+          type: string
+          description: EXPRESS expression text (expression mode).
+        builtin:
+          type: string
+          description: Builtin function name, e.g. SIZEOF (builtin mode).
+        function:
+          type: string
+          description: Declared schema function name (function mode).
+        arguments:
+          type: array
+          items: {}
+          description: Positional arguments (builtin and function modes).
+        variables:
+          type: object
+          additionalProperties: {}
+          description: Name-to-value bindings for expression mode.
+        source:
+          type: string
+          description: EXPRESS schema source text.
+        path:
+          type: string
+          description: Path to an EXPRESS schema file on the server.
+        schema_source:
+          type: string
+          description: EXPRESS schema source text (alias of source).
+        schema_path:
+          type: string
+          description: Path to an EXPRESS schema file (alias of path).
+        population_source:
+          type: string
+          description: Part 21 exchange-structure text.
+        population_path:
+          type: string
+          description: Path to a Part 21 file.
+        population:
+          type: [object, string]
+          description: Part 21 JSON interchange value or its JSON string.
+        short_names:
+          type: object
+          additionalProperties:
+            type: string
+          description: Short-name map (exchange keyword => entity name).
+    EvaluateResponse:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [expression, builtin, function, rules, population]
+        builtin:
+          type: string
+        function:
+          type: string
+        value: {}
+        valid:
+          type: boolean
+        results:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      additionalProperties: true
+    CompareRequest:
+      type: object
+      description: Arguments of the `compare` MCP tool.
+      properties:
+        base_source:
+          type: string
+          description: Base EXPRESS source text.
+        base_path:
+          type: string
+          description: Path to the base EXPRESS file on the server.
+        revised_source:
+          type: string
+          description: Revised EXPRESS source text.
+        revised_path:
+          type: string
+          description: Path to the revised EXPRESS file on the server.
+        patch:
+          type: boolean
+          default: false
+          description: Also derive the PATCH_SCHEMA text from the diff.
+      allOf:
+        - anyOf:
+            - required: [base_source]
+            - required: [base_path]
+        - anyOf:
+            - required: [revised_source]
+            - required: [revised_path]
+    CompareResponse:
+      type: object
+      required: [base, revised, counts, deltas]
+      properties:
+        base:
+          type: string
+        revised:
+          type: string
+        counts:
+          type: object
+          properties:
+            added:
+              type: integer
+            removed:
+              type: integer
+            changed:
+              type: integer
+          additionalProperties: true
+        deltas:
+          type: array
+          items:
+            type: object
+            required: [op, path]
+            properties:
+              op:
+                type: string
+              path:
+                type: string
+              classification:
+                type: [string, "null"]
+        patch:
+          type: string
+          description: Derived PATCH_SCHEMA text when patch=true.
+    InteropRequest:
+      type: object
+      description: Arguments of the `interop` MCP tool.
+      required: [format]
+      properties:
+        source:
+          type: string
+          description: EXPRESS source text.
+        path:
+          type: string
+          description: Path to an EXPRESS file on the server.
+        format:
+          type: string
+          enum: [json_schema, owl, xsd, expressg, xmi]
+          description: Target notation.
+        schema:
+          type: string
+          description: Schema id to render when the input declares several.
+        base_iri:
+          type: string
+          description: OWL ontology IRI base (owl format only).
+      anyOf:
+        - required: [source]
+        - required: [path]
+    InteropResponse:
+      type: object
+      required: [format, schema, document]
+      properties:
+        format:
+          type: string
+          enum: [json_schema, owl, xsd, expressg, xmi]
+        schema:
+          type: string
+        document:
+          type: [object, string]
+          description: Rendered document (JSON Schema as an object; other notations as text).
+    P28Request:
+      type: object
+      description: Arguments of the `p28` MCP tool.
+      required: [operation]
+      properties:
+        operation:
+          type: string
+          enum: [xsd, uos_emit, uos_parse, document_parse]
+        schema_source:
+          type: string
+          description: EXPRESS schema source text.
+        schema_path:
+          type: string
+          description: Path to an EXPRESS schema file on the server.
+        source:
+          type: string
+          description: Alias for schema_source.
+        path:
+          type: string
+          description: Alias for schema_path.
+        population_source:
+          type: string
+          description: Part 21 exchange-structure text (uos_emit).
+        population_path:
+          type: string
+          description: Path to a Part 21 file on the server (uos_emit).
+        population:
+          type: [object, string]
+          description: Part 21 JSON interchange value or its JSON string (uos_emit).
+        xml:
+          type: string
+          description: XML text (uos_parse or document_parse).
+        xml_path:
+          type: string
+          description: Path to an XML file on the server (uos_parse or document_parse).
+        configuration:
+          type: string
+          description: Clause 10 configuration XML text.
+        configuration_path:
+          type: string
+          description: Path to a clause 10 configuration XML file on the server.
+        inline_base:
+          type: boolean
+          default: false
+          description: xsd - inline the Base XML Schema components.
+        id:
+          type: string
+          default: uos01
+          description: uos id attribute (uos_emit).
+        schema_ref:
+          type: string
+          description: express id referenced by the uos (9.2.6.2).
+        target_namespace:
+          type: string
+          description: Target namespace URI.
+        prefix:
+          type: string
+          description: Target-namespace prefix.
+        configuration_ref:
+          type: string
+          description: uos configuration attribute (9.2.6.1).
+    P28Response:
+      type: object
+      required: [operation]
+      properties:
+        operation:
+          type: string
+          enum: [xsd, uos_emit, uos_parse, document_parse]
+        schema:
+          type: string
+        xml:
+          type: string
+        population:
+          type: object
+          additionalProperties: true
+        p21:
+          type: string
+        express:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        schemas:
+          type: array
+          items:
+            type: string
+        units:
+          type: object
+          additionalProperties: true
+        configurations:
+          type: array
+          items:
+            type: string
+      additionalProperties: true
+    ReceiptRequest:
+      type: object
+      description: Validation receipt request over EXPRESS files on the server.
+      properties:
+        paths:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          description: EXPRESS file paths on the server.
+        path:
+          type: string
+          description: A single EXPRESS file path on the server (alternative to paths).
+        dialect:
+          type: string
+          description: ISO 10303-11 edition (1994 or 2004).
+        timestamp:
+          type: boolean
+          default: false
+          description: Include generated_at (false keeps the receipt byte-deterministic).
+        sign_key:
+          type: string
+          description: Path to an Ed25519 private key PEM on the server to sign the receipt.
+      anyOf:
+        - required: [paths]
+        - required: [path]
+    ReceiptResponse:
+      type: object
+      required:
+        - receipt_version
+        - canonicalization
+        - tool
+        - grammar_digest
+        - dialect
+        - files
+        - findings
+        - summary
+        - receipt_digest
+      properties:
+        receipt_version:
+          type: integer
+        canonicalization:
+          type: string
+        tool:
+          type: object
+          required: [name, version]
+          properties:
+            name:
+              type: string
+            version:
+              type: string
+        grammar_digest:
+          type: string
+        dialect:
+          type: [string, "null"]
+        files:
+          type: array
+          items:
+            type: object
+            required: [path, sha256, bytes]
+            properties:
+              path:
+                type: string
+              sha256:
+                type: string
+              bytes:
+                type: integer
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        summary:
+          type: object
+          additionalProperties: true
+        generated_at:
+          type: string
+          description: Present only when timestamp=true.
+        signature:
+          type: object
+          properties:
+            alg:
+              type: string
+            value:
+              type: string
+        receipt_digest:
+          type: string
+      additionalProperties: true
+    SchemaInventoryRequest:
+      type: object
+      description: Arguments of the `schema_inventory` MCP tool.
+      properties:
+        source:
+          type: string
+          description: EXPRESS source text.
+        path:
+          type: string
+          description: Path to an EXPRESS file on the server.
+        paths:
+          type: array
+          items:
+            type: string
+          description: Paths to EXPRESS files parsed as one repository.
+      anyOf:
+        - required: [source]
+        - required: [path]
+        - required: [paths]
+    SchemaInventoryResponse:
+      type: object
+      required: [schemas, totals]
+      properties:
+        schemas:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        totals:
+          type: object
+          additionalProperties: true

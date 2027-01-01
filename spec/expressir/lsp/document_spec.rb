@@ -62,6 +62,17 @@ RSpec.describe Expressir::Lsp::Document do
       expect(point["selectionRange"]["start"]).to eq("line" => 1,
                                                      "character" => 7)
     end
+
+    it "returns the same rows on repeated calls and refreshes after an edit" do
+      first = document.symbols
+      expect(document.symbols).to eq(first)
+
+      document.update(source.sub("ENTITY point;",
+                                 "ENTITY spot;\n  z : INTEGER;\n"))
+      names = document.symbols.map { |symbol| symbol["name"] }
+      expect(names).to include("spot", "z")
+      expect(names).not_to include("point")
+    end
   end
 
   describe "parse failures" do

@@ -792,7 +792,9 @@ module Expressir
       end
 
       def apply_edits(text, edits)
-        scratch = Document.new(uri: "file:///nonexistent", text: text)
+        # Position math only (byte_offset reads the text): no model parse.
+        scratch = Document.new(uri: "file:///nonexistent", text: text,
+                               parse: false)
         source = text.b
         offsets = edits.map do |edit|
           start_byte = scratch.byte_offset(edit["range"]["start"]["line"],

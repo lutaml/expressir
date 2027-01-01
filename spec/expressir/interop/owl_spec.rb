@@ -755,18 +755,35 @@ RSpec.describe Expressir::Interop::Owl do
                                       "express:rule")).to eq(["ex:rule_global_check"])
     end
 
-    it "is deterministic across repeated exports and parse lanes" do
+    it "is deterministic across repeated exports" do
       expect(described_class.new(fixture_schema).export).to eq(fixture_turtle)
-      default = Expressir::Express::Parser
+    end
+
+    it "matches the native grammar parse lane" do
+      skip "parsanol native grammar not available" unless
+        Expressir::Express::Parser.native_available?
+
+      native = Expressir::Express::Parser
         .from_file(fixture_path("constructs.exp"),
                    use_core: false, use_native: true).schemas.first
-      expect(described_class.new(default).export).to eq(fixture_turtle)
-      if Expressir::Express::Core::NATIVE_AVAILABLE
-        core = Expressir::Express::Parser
-          .from_file(fixture_path("constructs.exp"), use_core: true)
-          .schemas.first
-        expect(described_class.new(core).export).to eq(fixture_turtle)
-      end
+      expect(described_class.new(native).export).to eq(fixture_turtle)
+    end
+
+    it "matches the core parse lane" do
+      skip "expressir core extension not compiled" unless
+        Expressir::Express::Core::NATIVE_AVAILABLE
+
+      core = Expressir::Express::Parser
+        .from_file(fixture_path("constructs.exp"), use_core: true)
+        .schemas.first
+      expect(described_class.new(core).export).to eq(fixture_turtle)
+    end
+
+    it "matches the Ruby grammar parse lane", :ruby_lane do
+      ruby_grammar = Expressir::Express::Parser
+        .from_file(fixture_path("constructs.exp"),
+                   use_core: false, use_native: false).schemas.first
+      expect(described_class.new(ruby_grammar).export).to eq(fixture_turtle)
     end
   end
 
@@ -885,24 +902,31 @@ RSpec.describe Expressir::Interop::Owl do
       expect(property_subjects).not_to include("ex:owner")
     end
 
-    it "matches across the Ruby grammar, native grammar and core parse lanes" do
-      lanes = {
-        "ruby grammar" => Expressir::Express::Parser.from_file(
-          fixture, use_core: false, use_native: false
-        ).schemas.first,
-        "native grammar" => Expressir::Express::Parser.from_file(
+    it "matches across the native grammar and core parse lanes" do
+      lanes = {}
+      if Expressir::Express::Parser.native_available?
+        lanes["native grammar"] = Expressir::Express::Parser.from_file(
           fixture, use_core: false, use_native: true
-        ).schemas.first,
-      }
+        ).schemas.first
+      end
       if Expressir::Express::Core::NATIVE_AVAILABLE
         lanes["core"] = Expressir::Express::Parser.from_file(
           fixture, use_core: true
         ).schemas.first
       end
+      skip "no native grammar or core parse lane available" if lanes.empty?
+
       lanes.each do |name, lane_schema|
         expect(described_class.new(lane_schema).export)
           .to eq(srl_turtle), name
       end
+    end
+
+    it "matches the Ruby grammar parse lane", :ruby_lane do
+      ruby_grammar = Expressir::Express::Parser.from_file(
+        fixture, use_core: false, use_native: false
+      ).schemas.first
+      expect(described_class.new(ruby_grammar).export).to eq(srl_turtle)
     end
   end
 

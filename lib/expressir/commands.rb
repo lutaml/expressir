@@ -8,6 +8,8 @@ module Expressir
     autoload :CleanupParens, "#{__dir__}/commands/cleanup_parens"
     autoload :Clean, "#{__dir__}/commands/clean"
     autoload :Coverage, "#{__dir__}/commands/coverage"
+    autoload :Decompose, "#{__dir__}/commands/decompose"
+    autoload :Equivalent, "#{__dir__}/commands/equivalent"
     autoload :Expand, "#{__dir__}/commands/expand"
     autoload :Fix, "#{__dir__}/commands/fix"
     autoload :Flatten, "#{__dir__}/commands/flatten"

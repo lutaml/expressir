@@ -60,9 +60,18 @@ module Expressir
                         run.length > 1 && group_combinable?(run) ? run : nil
                       end
             if members
-              # The combined declaration does not pass through format.
-              out << [*format_leading_statement_remarks(node),
-                      formatter_method.call(node, members.map(&:id))].join("\n")
+              # The combined declaration does not pass through format, so
+              # the members' own tagged descriptions render here instead of
+              # through place_remarks (#1087). The combined syntax stays.
+              combined = [
+                *format_leading_statement_remarks(node),
+                formatter_method.call(node, members.map(&:id)),
+              ].join("\n")
+              owner_blocks = members.flat_map do |member|
+                owner_tagged_blocks? ? format_owner_tagged_remarks(member) : []
+              end
+              combined = [combined, *owner_blocks].join("\n\n") unless owner_blocks.empty?
+              out << combined
               i += members.length
             else
               out << format(node)
@@ -576,6 +585,7 @@ module Expressir
              end,
             # A comment after the last where rule closes the WHERE section.
             *format_trailing_region_remarks(node, :where_rules).map { |x| indent(x) },
+            *format_declaration_informal_propositions(node).map { |x| indent(x) },
             *format_remark_items(node).map { |x| indent(x) },
             [
               "END_RULE",
@@ -781,6 +791,7 @@ module Expressir
                ]
              end,
             *format_closing_remarks(node, :where_rules).map { |x| indent(x) },
+            *format_declaration_informal_propositions(node).map { |x| indent(x) },
             *format_remark_items(node).map { |x| indent(x) },
             [
               "END_TYPE",

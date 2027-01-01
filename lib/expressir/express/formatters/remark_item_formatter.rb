@@ -56,12 +56,19 @@ module Expressir
         private
 
         # node.path is rooted at the ExpFile, whose id is the file path
-        # or nil; drop that leading segment (expressir#603).
+        # or nil; drop that leading segment (expressir#603). A standalone
+        # Schema has no ExpFile: its id is the schema name, not a file, and
+        # stays in the tag so the schema-prefixed path resolves on reparse.
         def schema_relative_path(node)
           file = node
           file = file.parent while file.respond_to?(:parent) && file.parent &&
               !file.is_a?(Model::ExpFile)
-          prefix = file.respond_to?(:id) ? "#{file.id}." : ""
+          prefix = if file.is_a?(Model::Declarations::Schema) ||
+              !file.respond_to?(:id)
+                     ""
+                   else
+                     "#{file.id}."
+                   end
           node.path.to_s.delete_prefix(prefix)
         end
       end

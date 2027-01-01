@@ -248,15 +248,30 @@ module Expressir
           "id" => "shtolo",
           "format" => "ISO 10303-11:2004 Annex G longform",
           "status" => "implemented",
-          "gate" => "Annex G rule audit plus the corpus differential against " \
-                    "the eengine reference longform (gated on the oracle binary)",
+          "gate" => "Annex G rule audit, bidirectional decomposition and " \
+                    "equivalence checker, short -> long -> short round-trip " \
+                    "corpus gate, eengine option parity against the committed " \
+                    "fixtures, plus the corpus differential against the " \
+                    "eengine reference longform (gated on the oracle binary)",
           "evidence" => [
             "lib/expressir/express/shtolo.rb",
+            "lib/expressir/express/decomposer.rb",
+            "lib/expressir/express/equivalence.rb",
+            "lib/expressir/commands/decompose.rb",
+            "lib/expressir/commands/equivalent.rb",
             "spec/fixtures/shtolo/annex-g-rules.md",
             "spec/expressir/express/shtolo_spec.rb",
             "spec/expressir/express/shtolo_annex_g_rule_audit_spec.rb",
             "spec/expressir/express/shtolo_corpus_differential_spec.rb",
+            "spec/expressir/express/decomposer_spec.rb",
+            "spec/expressir/express/equivalence_spec.rb",
+            "spec/expressir/express/bidirectional_fidelity_spec.rb",
+            "spec/expressir/express/shtolo_option_parity_spec.rb",
+            "spec/expressir/express/roundtrip_corpus_spec.rb",
+            "spec/expressir/commands/decompose_spec.rb",
+            "spec/expressir/commands/equivalent_spec.rb",
             "docs/_guides/reference/shtolo.adoc",
+            "docs/_guides/cli/decompose-equivalence.adoc",
             "docs/_guides/compat/oracle-verification.adoc",
           ],
         },

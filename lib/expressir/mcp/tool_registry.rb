@@ -27,6 +27,8 @@ module Expressir
         Tools::FlattenSchema,
         Tools::SliceSchema,
         Tools::Migrate,
+        Tools::DecomposeSchema,
+        Tools::CheckEquivalence,
         Tools::LspSymbols,
         Tools::LspInventory,
         Tools::LspRenameEdits,

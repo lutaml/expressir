@@ -138,7 +138,7 @@ module Expressir
         # so the source convention survives the round trip: `--IP1 text`,
         # or the bare declaration marker `--IP1` when the proposition
         # carries no text (the WG12 `-- IP1:` markers).
-        def format_informal_propositions(node)
+        def format_informal_propositions(node, propositions = nil)
           # The ISO shorthand lines are TAGGED-channel content: their texts
           # ride the proposition's remark item, and the plain form's keep
           # flag is for UNTAGGED comments only (#723) — a tagged
@@ -147,7 +147,7 @@ module Expressir
           return [] unless node.is_a?(Model::ModelElement)
           return [] unless node.respond_to?(:informal_propositions)
 
-          Array(node.informal_propositions).filter_map do |ip|
+          Array(propositions || node.informal_propositions).filter_map do |ip|
             # The plain form writes only the `--IPn:` comment lines of the
             # source (`source_remarks`), never a tagged description's text.
             if @no_remarks
@@ -180,6 +180,18 @@ module Expressir
               end.join("\n")
             end
           end
+        end
+
+        # Type and RULE informal propositions render only when their text
+        # rides the proposition's remark items (the schema-relative tagged
+        # blocks and `--IPn:` markers). Legacy direct remark texts on those
+        # nodes are kept out of the Ruby output so it stays byte-identical
+        # to the core formatter, which renders entity propositions only.
+        def format_declaration_informal_propositions(node)
+          propositions = Array(node.informal_propositions).select do |ip|
+            Array(ip.remarks).empty?
+          end
+          format_informal_propositions(node, propositions)
         end
 
         def format_preamble_remark(remark, indent_str = "")
@@ -308,6 +320,22 @@ module Expressir
 
           Array(node.untagged_remarks).filter_map do |remark|
             next unless remark.inline? && yield(remark)
+
+            formatted = format_untagged_remark(remark)
+            formatted unless formatted.empty?
+          end.map { |text| " #{text}" }.join
+        end
+
+        # Legacy remarks of a node that carry no placement (an embedded
+        # `(* why *)` trailing a keyword, for example). They need an emit
+        # site of their own when the owner lies inside a larger body.
+        def format_unplaced_statement_remarks(node)
+          return "" if @no_remarks && !@keep_untagged_remarks
+          return "" unless node.is_a?(Model::ModelElement)
+
+          Array(node.untagged_remarks).filter_map do |remark|
+            next unless remark.is_a?(Model::RemarkInfo)
+            next if remark.placement
 
             formatted = format_untagged_remark(remark)
             formatted unless formatted.empty?

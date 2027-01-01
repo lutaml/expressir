@@ -33,6 +33,7 @@ Learn to use Expressir's command-line tools effectively.
 * link:../cli/validate-schemas.html[Validating Schemas] - Ensure schema correctness
 * link:../cli/migrate-schemas.html[Migrate Schema Editions] - Transform schemas between ISO 10303-11:1994 and :2004
 * link:../cli/validation-receipts.html[Validation Receipts] - Deterministic, verifiable validation artifacts
+* link:../cli/decompose-equivalence.html[Decompose and Equivalence] - Long-form to short-form decomposition and semantic equivalence checks
 * link:../cli/benchmark-performance.html[Benchmarking Performance] - Measure and optimize
 * link:../cli/coverage-analysis.html[Coverage Analysis] - Check documentation coverage
 * link:../cli/managing-changes.html[Managing Changes] - Work with change files

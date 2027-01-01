@@ -451,3 +451,20 @@ differentials run in the scheduled `oracle-differential` workflow); they
 are pinned by `spec/expressir/commands/dot_spec.rb`, `list_spec.rb`,
 `xref_spec.rb`, `concat_compare_spec.rb`, and
 `spec/expressir/express/listing_spec.rb`.
+
+== SHTOLO option parity and round-trip gate
+
+`spec/expressir/express/shtolo_option_parity_spec.rb` pins the
+eengine `--extenders` (`all`/`none`), `--typeof`, longform naming and
+compare-concatenated behaviour against the committed eengine fixtures
+(the 5.0.20 `--flat` smoke artifact and the `--concat_schema`
+artifacts); no oracle binary is required. The 5.1.0 capture manifest
+(`spec/fixtures/oracle/eengine/golden/manifest.json`) covers
+pretty/compare/patch/dot/validate and carries no separate `--flat`
+golden.
+
+`spec/expressir/express/roundtrip_corpus_spec.rb` is the opt-in
+short -> long -> short equivalence gate over bounded SRL module and
+resource sets (`SHTOLO_ROUNDTRIP_CORPUS=1`, corpus at
+`STEPMOD_ROOT`); it runs the Ruby Annex G stages so the result is the
+same with and without the native extension.

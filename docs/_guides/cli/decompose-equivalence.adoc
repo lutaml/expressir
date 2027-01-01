@@ -1,0 +1,164 @@
+---
+title: Decompose and Equivalence
+parent: CLI Guides
+grand_parent: Guides
+nav_order: 12
+---
+
+= Decompose and Equivalence
+
+== Purpose
+
+`expressir flatten` converts a multi-schema short-form closure into a
+single ISO 10303-11:1994 longform. Two companion commands cover the
+reverse direction and the semantic gate between the two forms
+(expressir#1087):
+
+* `expressir decompose` splits one longform schema into modular
+  short-form schemas linked with `USE FROM` / `REFERENCE FROM`
+  interfaces.
+* `expressir equivalent` compares a short-form repository with its
+  flattened longform and reports structural differences with clause
+  context; it exits 1 when differences are found.
+
+== Decompose
+
+[source, sh]
+----
+# Recover SHTOLO's <schema>_dot_<name> clash munging automatically
+expressir decompose main_lf.exp --output-dir shortform/
+
+# Split by an explicit plan (YAML or JSON)
+expressir decompose root_lf.exp --plan plan.yaml --output decomposed.exp
+----
+
+[source, yaml]
+----
+root:
+  - child
+  - r
+support_x:
+  - base_thing
+  - label
+  - max_len
+  - helper
+----
+
+[options="header"]
+|===
+| Option | Description
+| `--output PATH`, `-o PATH` | Write the multi-schema document to PATH (defaults to stdout)
+| `--output-dir DIR` | Write one `<schema>.exp` file per decomposed schema
+| `--plan PATH` | YAML/JSON plan mapping target schema ids to longform declaration names
+| `--root-name ID` | Root schema id (default: the longform schema id or the plan's root)
+| `--[no-]unmunge` | Restore `<schema>_dot_<name>` declarations (default on without a plan, off with one)
+| `--schema NAME` | Longform schema id when PATH declares several
+|===
+
+Entities are imported with `USE FROM` (so they stay subtypeable and the
+G.1.6 dependent-instantiability rule is not re-triggered); types,
+constants, functions and procedures use `REFERENCE FROM`. A
+`SUBTYPE_CONSTRAINT` follows its entity; a plan that separates them is
+rejected. Local-name collisions (after un-munging) are resolved with
+`item AS alias` interface items and references are rewritten to the
+alias. Remarks, constants, type/entity/rule/function boundaries and
+declaration order travel with the declarations; schema-level remarks,
+header and version stay on the root schema.
+
+== Equivalent
+
+[source, sh]
+----
+# Compare against an existing longform
+expressir equivalent root.exp root_lf.exp
+
+# Generate the longform with the Ruby Annex G stages and check it
+expressir equivalent root.exp --engine ruby --format json
+
+# Check a longform flattened with --extenders none
+expressir equivalent root.exp root_none_lf.exp --extenders none
+----
+
+[options="header"]
+|===
+| Option | Description
+| `--extenders all|none` | Extensible type handling the longform was flattened with (default `all`)
+| `--[no-]prune` | Whether the G.1.9 prune pass was applied (default on)
+| `--typeof` | Validate the `TYPEOF => (...)` remarks on the longform entities
+| `--ignore-remarks` | Skip declaration remark comparison
+| `--format text|json` | Report format (default `text`)
+| `--output PATH`, `-o PATH` | Write the report to PATH (defaults to stdout)
+| `--longform_name ID` | Longform SCHEMA id when LONGFORM is omitted (default `<root>_lf`)
+| `--engine auto|ruby|native` | Flatten engine when LONGFORM is omitted (default `auto`)
+| `--manifest PATH` / `--stepmod DIR` | Schema resolution for the short-form closure
+| `--schema NAME` | Short-form root schema id to compare
+|===
+
+The checker resolves the short-form interface closure independently of
+`Shtolo`: aliases and imported names resolve through their target
+schema, G.NM.1 name munging is applied, and the G.1.9 prune pass and
+G.2 rewrites are modelled (`extenders: :all` or `:none`,
+subtype-constraint elimination into `SUPERTYPE OF` / `TOTAL OVER`
+rules, `GENERIC_ENTITY` -> `GENERIC`, `RENAMED` -> `DERIVE`, the G.1.6
+dependent-instantiability pair, and `--typeof` remarks). Declaration
+sets, inheritance, attributes, types, rules, functions, constants and
+declaration remarks compare independent of declaration ordering and
+formatting; remarks compare by text at their owning node.
+
+The JSON report is:
+
+[source, json]
+----
+{
+  "equivalent": false,
+  "root": "root",
+  "longform_name": "root_lf",
+  "differences": [
+    {
+      "kind": "attribute_difference",
+      "path": "root_lf.child.attributes.explicit[0].type",
+      "clause": "ISO 10303-11:2004 9.2.1.4 (attribute declarations), 8.3 (data types)",
+      "message": "entity 'child' attributes.explicit.[0].type: expected \"label\", got \"INTEGER\"",
+      "expected": "label",
+      "actual": "..."
+    }
+  ]
+}
+----
+
+== Ruby API and MCP
+
+[source, ruby]
+----
+decomposer = Expressir::Express::Decomposer.new(longform, plan: plan).decompose
+decomposer.schemas      # => [root_schema, ...]
+decomposer.schema_texts # => { "root" => "SCHEMA root; ...", ... }
+
+result = Expressir::Express::Equivalence.new(
+  repository, longform, root: root, extenders: :all, prune: true
+).check
+result.equivalent?  # => true/false
+result.differences  # => [Difference(kind:, path:, clause:, message:, expected:, actual:)]
+result.report
+----
+
+MCP tools: `decompose_schema` (`source`/`path`, `schema`, `plan`,
+`root_name`, `unmunge`) and `check_equivalence` (`source`/`path`,
+`schema`, `manifest`, `stepmod`, `longform`/`longform_path`,
+`longform_name`, `extenders`, `prune`, `typeof`, `ignore_remarks`,
+`engine`).
+
+== Option parity and corpus gate
+
+`spec/expressir/express/shtolo_option_parity_spec.rb` verifies
+`--extenders` (`all`/`none`), `--typeof`, longform naming and
+compare-concatenated behaviour against the committed eengine fixtures.
+`spec/expressir/express/roundtrip_corpus_spec.rb` runs the opt-in
+short -> long -> short gate over bounded SRL module and resource sets:
+
+[source, sh]
+----
+SHTOLO_ROUNDTRIP_CORPUS=1 SHTOLO_ROUNDTRIP_MODULES_LIMIT=10 \
+  SHTOLO_ROUNDTRIP_RESOURCES_LIMIT=10 \
+  bundle exec rspec spec/expressir/express/roundtrip_corpus_spec.rb
+----

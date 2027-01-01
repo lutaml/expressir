@@ -47,9 +47,14 @@ module Expressir
       #                 supertype chain and the SELECT types that
       #                 admit any of them, schema-qualified (the
       #                 eengine `--flat -typeof` comment).
+      # `native`       — nil (default): run the Rust core flatten when
+      #                 the extension is available and the option set is
+      #                 compatible; true: require the core (raises when
+      #                 unavailable); false: force the Ruby Annex G
+      #                 stages (the reference implementation).
       def initialize(root_schema, repository, longform_name: nil,
                      extenders: :all, prune: true, stage: :longform,
-                     typeof: false)
+                     typeof: false, native: nil)
         @root = root_schema
         @repository = repository
         @longform_name = longform_name || @root.id
@@ -57,17 +62,28 @@ module Expressir
         @prune = prune
         @stage = stage
         @typeof = typeof
+        @native = native
         @reference_entities = [] # G.1.6 entities
       end
 
       def flatten
-        if native_available? && native_options?
+        if native_requested?
           native_flatten
         else
           @schema = build_longform
         end
         add_typeof_comments!(@schema) if @typeof
         self
+      end
+
+      # Native flatten runs when the caller asks for it (`native: true`)
+      # or leaves the choice to availability (`native: nil`), and the
+      # option set is one the fixed Rust pipeline implements.
+      def native_requested?
+        return false if @native == false
+        return native_options? if @native == true
+
+        native_options? && native_available?
       end
 
       # The Rust flatten runs one fixed pipeline: stage :longform, the
@@ -113,9 +129,91 @@ module Expressir
           names = (chain + members).map do |decl|
             "#{schema.id}.#{decl.id}".upcase
           end
-          entity.remarks = ["TYPEOF => (#{names.map { |n| "'#{n}'" }.join(', ')})"]
+          typeof_remark =
+            "TYPEOF => (#{names.map { |n| "'#{n}'" }.join(', ')})"
+          existing = Array(entity.remarks).reject do |remark|
+            remark.to_s.start_with?("TYPEOF =>")
+          end
+          entity.remarks = [typeof_remark, *existing]
         end
         schema
+      end
+
+      # Annex G.1.6 template shared with Equivalence: the rule/function
+      # pair generated for REFERENCE entity imports. `reference_entities`
+      # are the referenced entity ids.
+      def self.dependent_template_src(reference_entities)
+        list = reference_entities.map(&:upcase).join(", ")
+        union = reference_entities.join("+")
+        <<~EXP
+          SCHEMA __dependent__;
+          RULE #{DEPENDENT_RULE_NAME} FOR (#{list});
+          LOCAL
+            number_of_input_instances : INTEGER;
+            previous_in_chain : LIST OF GENERIC := [];
+            set_of_input_types : SET OF STRING := [];
+            all_instances : SET OF GENERIC := [];
+          END_LOCAL;
+          all_instances := #{union};
+          WHERE
+            wr1: dependently_instantiated(all_instances, set_of_input_types, previous_in_chain);
+          END_RULE;
+
+          FUNCTION dependently_instantiated(
+              set_of_input_instances : SET OF GENERIC:igen;
+              set_of_input_types      : SET OF STRING;
+              previous_in_chain       : LIST OF GENERIC:cgen): BOOLEAN;
+          LOCAL
+            number_of_input_instances : INTEGER;
+            number_of_referring_instances : INTEGER;
+            bag_of_referring_instances : BAG OF GENERIC:igen := [];
+            dependently_instantiated_flag : BOOLEAN;
+            previous_in_chain_plus : LIST OF GENERIC:cgen := [];
+            result : BOOLEAN := true;
+            set_of_types : SET OF STRING := [];
+          END_LOCAL;
+          IF EXISTS(set_of_input_instances) THEN
+            number_of_input_instances := SIZEOF(set_of_input_instances);
+            set_of_input_types := set_of_input_types + 'GENERIC';
+            REPEAT i := 1 TO number_of_input_instances;
+              bag_of_referring_instances := USEDIN(set_of_input_instances[i], '');
+              IF EXISTS(bag_of_referring_instances) THEN
+                number_of_referring_instances := SIZEOF(bag_of_referring_instances);
+                dependently_instantiated_flag := false;
+                REPEAT j := 1 TO number_of_referring_instances;
+                  set_of_types := TYPEOF(bag_of_referring_instances[j]);
+                  IF set_of_types <= set_of_input_types THEN
+                    IF NOT (bag_of_referring_instances[j] IN previous_in_chain) THEN
+                      previous_in_chain_plus := previous_in_chain +
+                                                set_of_input_instances[i];
+                      IF dependently_instantiated([bag_of_referring_instances[j]],
+                                                  set_of_input_types,
+                                                  previous_in_chain_plus) THEN
+                        dependently_instantiated_flag := true;
+                        ESCAPE;
+                      ELSE
+                        SKIP;
+                      END_IF;
+                    END_IF;
+                  ELSE
+                    dependently_instantiated_flag := true;
+                    ESCAPE;
+                  END_IF;
+                END_REPEAT;
+                IF NOT dependently_instantiated_flag THEN
+                  RETURN(false);
+                END_IF;
+              ELSE
+                RETURN(false);
+              END_IF;
+            END_REPEAT;
+          ELSE
+            RETURN(false);
+          END_IF;
+          RETURN(true);
+          END_FUNCTION;
+          END_SCHEMA;
+        EXP
       end
 
       private
@@ -216,18 +314,15 @@ module Expressir
 
         declarations = []
         schemas.each do |schema|
-          rename_map = renames_for(schema)
-          # Resolution order for a reference in this schema: its own local
-          # declarations (which may be munged), then interface aliases
-          # resolved through the referenced declaration's final id, then
-          # the global munge map for names the schema doesn't declare.
-          full = plan.global.dup
-          plan.own(schema).each { |k, final| full[k] = final }
-          rename_map.each do |alias_name, original|
-            resolved = plan.own(schema)[original.safe_downcase] ||
-              plan.global[original.safe_downcase] || original
-            full[alias_name.safe_downcase] = resolved
-          end
+          # Resolution order for a reference in this schema follows
+          # EXPRESS scope: its own local declarations (which may be
+          # munged), then names exposed by its interfaces (an alias or
+          # imported name resolved through the TARGET schema's final
+          # id), then the global munge map as the G.1.7 implicit
+          # fallback. The old global-last-wins map mis-resolved a
+          # clashing name imported from two schemas and every renamed
+          # import of a clashing declaration.
+          full = resolution_map_for(schema, plan)
 
           all_decls(schema).each do |decl|
             copy = deep_copy(decl)
@@ -244,15 +339,20 @@ module Expressir
           schema.interfaces.each do |iface|
             next unless iface.kind == Model::Declarations::Interface::REFERENCE
 
-            iface_schema = iface.schema.is_a?(String) ? iface.schema : iface.schema&.id
+            iface_schema = iface_schema_name(iface)
             target = closure[iface_schema&.safe_downcase]
+            next unless target
+
+            target_own = plan.own(target)
             iface.items.each do |item|
               original = original_name(item, schema)
-              next unless target&.entities&.find do |e|
+              next unless target.entities.find do |e|
                 e.id.safe_downcase == original.safe_downcase
               end
 
-              @reference_entities << original.safe_downcase
+              final = target_own[original.safe_downcase] ||
+                plan.global[original.safe_downcase] || original
+              @reference_entities << final.safe_downcase
             end
           end
         end
@@ -277,6 +377,98 @@ module Expressir
         schema.constants + schema.types + schema.entities +
           schema.subtype_constraints + schema.functions +
           schema.rules + schema.procedures
+      end
+
+      def resolution_map_for(schema, plan)
+        map = {}
+        plan.own(schema).each { |key, final| map[key] = final }
+        Array(schema.interfaces).each do |iface|
+          target_name = iface_schema_name(iface)
+          target = target_name && closure[target_name.safe_downcase]
+          items = Array(iface.items)
+          if items.empty?
+            if target
+              target_own = plan.own(target)
+              decls = if iface.kind == Model::Declarations::Interface::USE
+                        Array(target.entities) + Array(target.types)
+                      else
+                        Array(target.constants) + Array(target.entities) +
+                          Array(target.functions) + Array(target.procedures) +
+                          Array(target.types)
+                      end
+              decls.each do |decl|
+                next unless decl.id
+
+                key = decl.id.safe_downcase
+                map[key] ||= target_own[key] || decl.id
+              end
+            end
+          else
+            target_own = target ? plan.own(target) : {}
+            items.each do |item|
+              original = iface_item_original(item)
+              next unless original
+
+              local = (item.id || original).safe_downcase
+              key = original.safe_downcase
+              map[local] ||= target_own[key] || plan.global[key] || original
+            end
+          end
+          if target
+            transitive_use_map(target, plan, {}).each do |local_key, final|
+              map[local_key] ||= final
+            end
+          end
+        end
+        plan.global.each { |key, final| map[key] ||= final }
+        map
+      end
+
+      def transitive_use_map(schema, plan, visited)
+        result = {}
+        key = schema.id.safe_downcase
+        return result if visited[key]
+
+        visited[key] = true
+        Array(schema.interfaces).each do |iface|
+          next unless iface.kind == Model::Declarations::Interface::USE
+
+          target_name = iface_schema_name(iface)
+          target = target_name && closure[target_name.safe_downcase]
+          next unless target
+
+          target_own = plan.own(target)
+          items = Array(iface.items)
+          if items.empty?
+            (Array(target.entities) + Array(target.types)).each do |decl|
+              next unless decl.id
+
+              local_key = decl.id.safe_downcase
+              result[local_key] ||= target_own[local_key] || decl.id
+            end
+          else
+            items.each do |item|
+              original = iface_item_original(item)
+              next unless original
+
+              local_key = (item.id || original).safe_downcase
+              key2 = original.safe_downcase
+              result[local_key] ||= target_own[key2] || plan.global[key2] || original
+            end
+          end
+          transitive_use_map(target, plan, visited).each do |local_key, final|
+            result[local_key] ||= final
+          end
+        end
+        result
+      end
+
+      def iface_schema_name(iface)
+        iface.schema.is_a?(String) ? iface.schema : iface.schema&.id
+      end
+
+      def iface_item_original(item)
+        item.ref.is_a?(String) ? item.ref : item.ref&.id
       end
 
       # G.NM.1: the first schema in closure order to declare a name keeps
@@ -390,77 +582,7 @@ module Expressir
       end
 
       def dependent_template_src
-        list = @reference_entities.map(&:upcase).join(", ")
-        union = @reference_entities.join("+")
-        <<~EXP
-          SCHEMA __dependent__;
-          RULE #{DEPENDENT_RULE_NAME} FOR (#{list});
-          LOCAL
-            number_of_input_instances : INTEGER;
-            previous_in_chain : LIST OF GENERIC := [];
-            set_of_input_types : SET OF STRING := [];
-            all_instances : SET OF GENERIC := [];
-          END_LOCAL;
-          all_instances := #{union};
-          WHERE
-            wr1: dependently_instantiated(all_instances, set_of_input_types, previous_in_chain);
-          END_RULE;
-
-          FUNCTION dependently_instantiated(
-              set_of_input_instances : SET OF GENERIC:igen;
-              set_of_input_types      : SET OF STRING;
-              previous_in_chain       : LIST OF GENERIC:cgen): BOOLEAN;
-          LOCAL
-            number_of_input_instances : INTEGER;
-            number_of_referring_instances : INTEGER;
-            bag_of_referring_instances : BAG OF GENERIC:igen := [];
-            dependently_instantiated_flag : BOOLEAN;
-            previous_in_chain_plus : LIST OF GENERIC:cgen := [];
-            result : BOOLEAN := true;
-            set_of_types : SET OF STRING := [];
-          END_LOCAL;
-          IF EXISTS(set_of_input_instances) THEN
-            number_of_input_instances := SIZEOF(set_of_input_instances);
-            set_of_input_types := set_of_input_types + 'GENERIC';
-            REPEAT i := 1 TO number_of_input_instances;
-              bag_of_referring_instances := USEDIN(set_of_input_instances[i], '');
-              IF EXISTS(bag_of_referring_instances) THEN
-                number_of_referring_instances := SIZEOF(bag_of_referring_instances);
-                dependently_instantiated_flag := false;
-                REPEAT j := 1 TO number_of_referring_instances;
-                  set_of_types := TYPEOF(bag_of_referring_instances[j]);
-                  IF set_of_types <= set_of_input_types THEN
-                    IF NOT (bag_of_referring_instances[j] IN previous_in_chain) THEN
-                      previous_in_chain_plus := previous_in_chain +
-                                                set_of_input_instances[i];
-                      IF dependently_instantiated([bag_of_referring_instances[j]],
-                                                  set_of_input_types,
-                                                  previous_in_chain_plus) THEN
-                        dependently_instantiated_flag := true;
-                        ESCAPE;
-                      ELSE
-                        SKIP;
-                      END_IF;
-                    END_IF;
-                  ELSE
-                    dependently_instantiated_flag := true;
-                    ESCAPE;
-                  END_IF;
-                END_REPEAT;
-                IF NOT dependently_instantiated_flag THEN
-                  RETURN(false);
-                END_IF;
-              ELSE
-                RETURN(false);
-              END_IF;
-            END_REPEAT;
-          ELSE
-            RETURN(false);
-          END_IF;
-          RETURN(true);
-          END_FUNCTION;
-          END_SCHEMA;
-        EXP
+        self.class.dependent_template_src(@reference_entities)
       end
 
       def parse_schema_snippet(src)
@@ -754,9 +876,11 @@ module Expressir
 
           seen[key] = true
         end
+        had_based_on = !sel.based_on.nil?
         sel.items = uniq
         sel.extensible = false
         sel.based_on = nil
+        sel.generic_entity = false if had_based_on
 
         extenders.each do |ty|
           ext_sel = ty.underlying_type
@@ -861,6 +985,12 @@ module Expressir
         schema.entities.each do |entity|
           entity.attributes.each_with_index do |attr, i|
             next unless attr.supertype_attribute
+            # A DERIVED attribute that redeclares an inherited attribute
+            # (`SELF\super.attr : type := expr`) is already a DERIVE
+            # declaration; only a renamed EXPLICIT attribute converts to
+            # one, preserving the redeclaration's own expression.
+            next if attr.kind == Model::Declarations::Attribute::DERIVED ||
+              attr.expression
 
             old_name, supertype = supertype_target(attr.supertype_attribute)
             entity.attributes[i] = Model::Declarations::DerivedAttribute.new(

@@ -59,6 +59,7 @@ module Expressir
             " ",
             format(node.expression),
             ";",
+            format_inline_tail_remark(node),
           ].join
         end
 
@@ -73,6 +74,7 @@ module Expressir
                ].join
              end,
             ";",
+            format_inline_tail_remark(node),
           ].join
         end
 
@@ -212,6 +214,12 @@ module Expressir
                [
                  [
                    "ELSE",
+                   # A legacy embedded remark after ELSE (`ELSE (* why *)`)
+                   # belongs to the IF and must stay inside the construct:
+                   # after END_IF it would attach to the enclosing body's
+                   # trailing remarks when the IF closes that body. It goes
+                   # before a `--` remark, which would otherwise swallow it.
+                   format_unplaced_statement_remarks(node),
                    format_mid_keyword_remarks(node,
                                               Model::RemarkPlacement::ELSE_REGION),
                  ].join,
@@ -222,12 +230,17 @@ module Expressir
             [
               "END_IF",
               ";",
+              # An IF without ELSE has no ELSE line for its legacy remarks.
+              has_else ? "" : format_unplaced_statement_remarks(node),
             ].join,
           ].join("\n")
         end
 
-        def format_statements_null(_node)
-          ";"
+        def format_statements_null(node)
+          [
+            ";",
+            format_inline_tail_remark(node),
+          ].join
         end
 
         def format_statements_repeat(node)
@@ -298,13 +311,15 @@ module Expressir
                ].join
              end,
             ";",
+            format_inline_tail_remark(node),
           ].join
         end
 
-        def format_statements_skip(_node)
+        def format_statements_skip(node)
           [
             "SKIP",
             ";",
+            format_inline_tail_remark(node),
           ].join
         end
       end

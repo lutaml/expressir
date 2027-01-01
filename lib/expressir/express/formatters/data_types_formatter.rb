@@ -186,8 +186,51 @@ module Expressir
           last = items.length - 1
           items.each_with_index.map do |item, i|
             text = list_item_text(item, item_indent)
-            i == last ? text : "#{text},#{format_list_item_remarks(item)}"
+            moved = item_inline_moved?(item) && text.include?("\n")
+            if moved
+              inline = format_list_item_inline_embedded(item)
+              head, rest = text.split("\n", 2)
+              text = "#{head}#{inline}\n#{rest}"
+            end
+            if i == last
+              text
+            else
+              "#{text},#{format_list_item_remarks(item) unless moved}"
+            end
           end.join("\n#{item_indent}")
+        end
+
+        # An enumeration item whose remark blocks make it span several lines
+        # cannot carry its trailing `--` comment on the line of the comma or
+        # closing `);` that follows its blocks: the parser would bind the
+        # remark to the next item or to the TYPE, not to this item. Write
+        # the comment inline as an embedded block right after the item name,
+        # before its blocks, so it re-attaches to the item.
+        def item_inline_moved?(item)
+          return false if @no_remarks
+
+          item.is_a?(Model::DataTypes::EnumerationItem) &&
+            item.respond_to?(:remark_items) && Array(item.remark_items).any?
+        end
+
+        def format_list_item_inline_embedded(item)
+          return "" unless item.respond_to?(:untagged_remarks)
+
+          Array(item.untagged_remarks).filter_map do |remark|
+            next unless remark.is_a?(Model::RemarkInfo)
+            next unless (remark.inline? && remark.region.nil?) ||
+              (remark.placement.nil? && remark.embedded?)
+
+            text = remark.tagged? ? "\"#{remark.tag}\" #{remark.text}" : remark.text
+            next if text.nil? || text.empty?
+
+            block = if text.include?("\n")
+                      ["(*", text, "*)"].join("\n")
+                    else
+                      "(* #{text} *)"
+                    end
+            " #{block}"
+          end.join
         end
 
         # An item with the remarks that stand on lines of their own above
@@ -209,6 +252,8 @@ module Expressir
             list.is_a?(Model::DataTypes::Select)
 
           item = Array(list.items).last
+          return "" if item && item_inline_moved?(item)
+
           item ? format_list_item_remarks(item) : ""
         end
 
@@ -321,7 +366,12 @@ module Expressir
                  " ",
                ].join
              end,
-            *if node.generic_entity
+            # ISO 10303-11:2004 8.4.2 grammar:
+            #   select_type = [ EXTENSIBLE [ GENERIC_ENTITY ] ] SELECT ...
+            # A bare GENERIC_ENTITY without EXTENSIBLE is not valid
+            # syntax; a folded generic-entity extension is non-extensible
+            # and renders as a plain SELECT over its full item list.
+            *if node.generic_entity && node.extensible
                [
                  "GENERIC_ENTITY",
                  " ",

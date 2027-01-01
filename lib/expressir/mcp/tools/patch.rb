@@ -8,8 +8,10 @@ module Expressir
         define(
           name: "patch",
           description: "Apply an eengine-style patch schema (DELETE / RENAME / " \
-                       "replace-or-add declarations) to a base EXPRESS schema " \
-                       "and return the patched schema formatted as EXPRESS.",
+                       "replace-or-add declarations; RENAME also rewrites the " \
+                       "scoped references to the renamed declaration) to a " \
+                       "base EXPRESS schema and return the patched schema " \
+                       "formatted as EXPRESS.",
           schema: {
             "type" => "object",
             "properties" => {

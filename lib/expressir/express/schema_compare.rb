@@ -9,8 +9,10 @@ module Expressir
     # `schema.item.attribute` carrying types, optionality and
     # aggregates inside the signature.
     #
-    # Interfaces are out of scope: the patch target is a flattened
-    # (longform) schema, which has none.
+    # Interfaces are out of scope for these deltas and the rebuild: the
+    # comparison target is a flattened (longform) schema, which has none.
+    # (PatchSchema's eengine --patch RENAME rewriting does carry interface
+    # references; see PatchReferenceRewriter.)
     module SchemaCompare
       # `node` carries the revised declaration for :added and :changed
       # (nil for :removed) so {SchemaPatch.apply} can rebuild.

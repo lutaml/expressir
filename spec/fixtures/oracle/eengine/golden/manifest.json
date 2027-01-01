@@ -10,6 +10,8 @@
     "small.exp": "pretty, cleanup_parens, path/supertype dot, compare, patch",
     "small-revised.exp": "compare trial schema",
     "small-patch.exp": "patch schema (declarations first, then DELETE/RENAME; eengine 5.1.0 pass-2 fails when a patch command precedes a declaration)",
+    "rename-references.exp": "patch fixture schema with referenced declarations",
+    "rename-references-patch.exp": "patch renaming referenced type/entity/function/procedure declarations (shared-object references follow)",
     "validate_schema.exp": "--validate fixture schema",
     "population.p21": "--validate clean population",
     "population-invalid.p21": "--validate invalid population",
@@ -26,5 +28,13 @@
   "validate": {
     "eengine_5_1_0_defect": "*PARSE-MODE* has invalid value NIL",
     "note": "run-op :validate (plugins/p21/top-level.lisp) calls load-file without binding *parse-mode*, so eengine 5.1.0 and 5.0.20-Beta1 abort with exit 255 before validating the population; the expressir expectations are committed in validate.json"
+  },
+  "patch": {
+    "eengine_5_1_0_defects": [
+      "RENAME CONSTANT fails with 'was not found' even for a declared constant",
+      "RULE ... FOR entity references and enumeration-member qualifiers (colour.red) are not rewritten by RENAME; expressir rewrites them so the patched schema stays checker-clean",
+      "compare --patch-output writes a modified CONSTANT without its terminating ';'"
+    ],
+    "note": "rename-references-patched.exp is the normalized eengine 5.1.0 --patch output for rename-references.exp + rename-references-patch.exp; it covers the shared-object reference positions eengine rewrites"
   }
 }

@@ -50,6 +50,8 @@ module Expressir
     autoload :SchemaBlockScanner, "#{__dir__}/express/schema_block_scanner"
     autoload :SchemaHeadFormatter, "#{__dir__}/express/schema_head_formatter"
     autoload :PatchSchema, "#{__dir__}/express/patch_schema"
+    autoload :PatchReferenceRewriter,
+             "#{__dir__}/express/patch_reference_rewriter"
     autoload :SchemaPlainSourceFormatter,
              "#{__dir__}/express/schema_plain_source_formatter"
     autoload :SchemaSourceFormatter, "#{__dir__}/express/schema_source_formatter"

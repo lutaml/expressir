@@ -30,7 +30,10 @@ output — eeng `--compare` (+ `--concat_compare`, `--patch`,
    `concat-compare` rides the Concatenator for shortform pairs.
 4. **Patch application**: apply a patch file to a model (rename
    declarations, remap interfaces) — the write-back side eeng uses
-   for round-trip patching.
+   for round-trip patching. Implemented in
+   `Expressir::Express::PatchSchema`; a RENAME rewrites the scoped
+   references (including interface imports, preserving local aliases)
+   via `PatchReferenceRewriter` (#1079).
 
 ## Acceptance
 

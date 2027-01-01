@@ -50,6 +50,7 @@ All commands ran with `-out-dir <dir>` against `schemas/`:
 | compare | `eengine --compare -mode arm_longform -trial_schema small-revised.exp -reference_schema small.exp` |
 | compare outputs | same plus `--patch-output -patch_schema_name generated_patch --xml-output` |
 | patch | `eengine --patch -mode arm_longform -schema small.exp -patch_schema small-patch.exp` |
+| patch references | `eengine --patch -mode arm_longform -schema rename-references.exp -patch_schema rename-references-patch.exp` |
 | validate | `eengine --validate -schema validate_schema.exp -population population.p21` (and `population-invalid.p21`) |
 
 Normalization applied before committing goldens:

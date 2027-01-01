@@ -8,11 +8,9 @@ module Expressir
     # with the Expressir patch banner.
     class Patch < Base
       def run(base_path, patch_path)
-        # Name matching only — the applier never dereferences. A
-        # RENAME rewrites the declaration id only; references keep the
-        # old name (eengine's shared declaration objects follow the
-        # rename — the divergence is recorded in
-        # docs/_guides/compat/oracle-verification.adoc).
+        # Parse without resolving base paths: PatchSchema matches
+        # declarations by name and its RENAME handling rewrites the
+        # scoped references with the declaration (PatchReferenceRewriter).
         repository = Expressir::Express::Parser.from_file(base_path,
                                                           skip_references: true)
         patch_text = File.read(patch_path)

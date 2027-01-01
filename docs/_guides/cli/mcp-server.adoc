@@ -100,7 +100,7 @@ Every tool returns a JSON object as the text of its single content block.
 | `type_population` | ISO 10303-11 9.2.5 instance typing: entities each instance conforms to plus typing issues.
 | `xref` | eengine-style per-instance cross-reference report (schema + population).
 | `compare` | SchemaCompare deltas with change classification; `patch: true` adds the derived PATCH_SCHEMA.
-| `patch` | Apply an eengine-style PATCH_SCHEMA to a base schema and return the formatted result.
+| `patch` | Apply an eengine-style PATCH_SCHEMA to a base schema (RENAME rewrites scoped references) and return the formatted result.
 | `interop` | Render to `json_schema`, `owl`, `xsd`, `expressg` (SVG) or `xmi`.
 | `evaluate` | Evaluate an expression, builtin call, schema function, WHERE-rule check (`rules`) or population check (`population`).
 | `p28` | ISO 10303-28: `xsd` derivation, `uos_emit`, `uos_parse` and `document_parse`.

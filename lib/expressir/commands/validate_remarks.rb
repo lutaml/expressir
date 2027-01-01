@@ -21,8 +21,8 @@ module Expressir
     class ValidateRemarks < Base
       BLOCK_ANCHOR = /\A[ \t]*\[\[([^\]]+)\]\][ \t]*\r?\n?\z/
       SVG_IMAGE = /\A[ \t]*image::([^\[\]]+\.svg)\[\]/
-      SVGMAP_ITEM = /\A\*[ \t]+<<express:([^>]*)>>[ \t]*;[ \t]*(\d+)[ \t]*\r?\n?\z/
-      SVGMAP_ORDINAL_INSIDE = /\A\*[ \t]+<<express:[^>]*;\s*\d+[^>]*>>/
+      SVGMAP_ITEM = /\A\*[ \t]+<<(.*?)>>?[ \t]*;[ \t]*(\d+)[ \t]*\r?\n?\z/
+      SVGMAP_ORDINAL_INSIDE = /\A\*[ \t]+<<[^>]*;\s*\d+[^>]*>>/
       SVG_HREF = /<a href="([^"]*)"/
 
       def run(paths)
@@ -244,13 +244,26 @@ module Expressir
               next unless item_match
 
               current[:ordinals] << item_match[2]
-              name = item_match[1].to_s.sub(/\A\.+/, "").split(".").first
+              name = svgmap_target_schema(item_match[1].to_s)
               if name && !schema_ids.include?(name.downcase)
                 current[:unknown_schemas] << name
               end
             end
           end
         blocks
+      end
+
+      # The schema a svgmap cross-reference target names: `express:` targets
+      # carry a definition or schema name, diagram page references carry the
+      # `<schema>_expg<N>` anchor.
+      def svgmap_target_schema(target)
+        return nil if target.match?(/[<>]/)
+
+        if target.start_with?("express:")
+          target.delete_prefix("express:").sub(/\A\.+/, "").split(".").first
+        elsif (match = target.match(/\A(.+)_expg\d+\z/))
+          match[1]
+        end
       end
 
       def ordinal_mismatches(svg_path, items, path, schema_id)

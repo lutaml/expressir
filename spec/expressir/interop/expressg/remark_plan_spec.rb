@@ -94,6 +94,69 @@ RSpec.describe Expressir::Interop::Expressg::RemarkPlan do
     end
   end
 
+  describe "blocks without svgmap hotspots" do
+    let(:mixed_plan) do
+      Expressir::Interop::Expressg::PagePlan.from_remarks(
+        schema_id: schema.id,
+        remarks: [
+          "[[demo_empty]]\n[.svgmap]\n====\n" \
+          "image::empty.svg[]\n====",
+          "[[demo_plain]]\n====\nimage::plain.svg[]\n====",
+          "[[demo_one]]\n[.svgmap]\n====\n" \
+          "image::one.svg[]\n\n" \
+          "* <<express:set_theory_schema.complement>>; 1\n====",
+        ],
+        base_dir: base_dir, known_schemas: known
+      )
+    end
+    let(:mixed_writer) do
+      described_class.new(
+        schema, repository: repository, base_dir: base_dir,
+                plan: mixed_plan
+      )
+    end
+    let(:renderer) { ExpressgTestRenderer::HrefRenderer.new }
+
+    it "skips plain and empty-svgmap blocks, keeping only plannable pages" do
+      expect(mixed_writer.pages.map { |page| page.diagram.anchor })
+        .to eq(%w[demo_empty demo_plain demo_one])
+      expect(mixed_writer.plannable_pages.map { |page| page.diagram.anchor })
+        .to eq(["demo_one"])
+      expect(mixed_writer.skipped_pages.map { |page| page.diagram.anchor })
+        .to eq(%w[demo_empty demo_plain])
+      expect(mixed_writer.diagnostics.map(&:code))
+        .to include(:empty_svgmap, :missing_svgmap)
+    end
+
+    it "renders plannable pages without writing and never overwrites legacy " \
+       "assets" do
+      rendered = mixed_writer.render_pages(renderer: renderer)
+      expect(rendered.length).to eq(1)
+      rendered_page = rendered.first
+      expect(rendered_page[:page].diagram.anchor).to eq("demo_one")
+      expect(rendered_page[:svg]).to eq(
+        %(<svg xmlns="http://www.w3.org/2000/svg"><a href="1"></a></svg>),
+      )
+      expect(rendered_page[:entry]).to eq(
+        "path" => "one.svg",
+        "sha256" => Digest::SHA256.hexdigest(rendered_page[:svg]),
+        "page" => 3,
+        "ordinals" => ["1"],
+      )
+
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "empty.svg"), "legacy-empty")
+        File.write(File.join(dir, "plain.svg"), "legacy-plain")
+        entries = mixed_writer.write(root: dir, renderer: renderer)
+        expect(entries.map { |entry| entry["path"] }).to eq(["one.svg"])
+        expect(File.binread(File.join(dir, "one.svg")))
+          .to eq(rendered_page[:svg])
+        expect(File.binread(File.join(dir, "empty.svg"))).to eq("legacy-empty")
+        expect(File.binread(File.join(dir, "plain.svg"))).to eq("legacy-plain")
+      end
+    end
+  end
+
   describe "image paths" do
     let(:escape_plan) do
       Expressir::Interop::Expressg::PagePlan.from_remarks(
@@ -149,8 +212,8 @@ RSpec.describe Expressir::Interop::Expressg::RemarkPlan do
 
   describe "real iso-10303 sample (read-only)" do
     let(:corpus_exp) do
-      "/Users/mulgogi/src/mn/iso-10303/schemas/resources/set_theory_schema/" \
-        "set_theory_schema.exp"
+      root = ENV["ISO_10303_SCHEMAS"] || "/Users/mulgogi/src/mn/iso-10303/schemas"
+      File.join(root, "resources/set_theory_schema/set_theory_schema.exp")
     end
 
     it "plans the corpus page without touching the corpus" do

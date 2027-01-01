@@ -181,23 +181,31 @@ module Expressir
           "format" => "EXPRESS-G Annex D (DIM 0.2 + etassia SVG)",
           "status" => "partial",
           "gate" => "Entity-, schema- and page-level DIM 0.2 emitters " \
-                    "(Annex D formation vocabulary, hotspot links, page plan) " \
+                    "(Annex D formation vocabulary with constraint and " \
+                    "ONEOF/AND branch marks, hotspot links, page plan) " \
                     "validating against dim-0.2.schema.json; SVG is rendered " \
-                    "by etassia from DIM 0.2 (gated on a DIM 0.2 etassia engine)",
+                    "by etassia from DIM 0.2 and the corpus dry-run/check " \
+                    "verifies DIM documents, the SVG hotspot contract and " \
+                    "manifest drift across ISO 10303 target schemas",
           "residuals" => [
-            "SVG rendering requires etassia with DIM 0.2 support " \
-            "(etassia/etassia#597, etassia/etassia-rs#117); SVG specs skip " \
-            "with a notice on engines that predate it",
-            "Documented emitter losses: SUPERTYPE OF expressions, WHERE " \
-            "rules and UNIQUE constraints are not drawn; page contents follow " \
-            "the __expressg remark plan or automatic pagination",
+            "SVG rendering and layout require an external etassia engine " \
+            "with DIM 0.2 support (etassia/etassia#597, " \
+            "etassia/etassia-rs#117); SVG specs skip with a notice on " \
+            "engines that predate it",
+            "Layout and label placement are owned by etassia/elkr: shared-" \
+            "trunk ONEOF/AND branch junctions and the schema-level " \
+            "arrow-headed name connectors of Annex D fig-d25 are not DIM " \
+            "0.2 formations and are rendered as relationship-line labels",
           ],
           "evidence" => [
             "lib/expressir/express/expressg_exporter.rb",
             "lib/expressir/interop/expressg.rb",
+            "lib/expressir/interop/expressg/corpus.rb",
             "lib/expressir/interop/expressg/renderer.rb",
             "lib/expressir/interop/expressg/remark_plan.rb",
             "lib/expressir/interop/expressg_svg.rb",
+            "spec/expressir/interop/expressg/annex_d_spec.rb",
+            "spec/expressir/interop/expressg/corpus_spec.rb",
             "spec/expressir/interop/expressg/entity_level_spec.rb",
             "spec/expressir/interop/expressg/schema_level_spec.rb",
             "spec/expressir/interop/expressg/pages_spec.rb",

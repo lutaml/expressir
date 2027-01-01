@@ -37,7 +37,7 @@ module Expressir
           @definition_keys = []
           @local_keys = {}
           @direct_inverses = Hash.new { |hash, key| hash[key] = [] }
-          @branch_markers = {}
+          @branch_groups = {}
           @entity_rule_ids = rule_constrained_entity_ids(schema)
           @direct_inverse_ids = []
 
@@ -155,7 +155,7 @@ module Expressir
           build_local_keys
           build_definition_nodes
           map_direct_inverses
-          compute_branch_markers
+          compute_branch_groups
           emit_subtype_edges
           emit_attribute_edges
           emit_type_edges
@@ -320,15 +320,14 @@ module Expressir
           nil
         end
 
-        def compute_branch_markers
+        def compute_branch_groups
           entities(schema).each do |entity|
-            markers = branch_markers(schema, entity)
-            @branch_markers[entity.id.to_s.downcase] = markers
+            @branch_groups[entity.id.to_s.downcase] = branch_groups(schema, entity)
           end
         end
 
         def emit_subtype_edges
-          emitted_markers = {}
+          emitted_groups = {}
           entities(schema).each do |entity|
             Array(read(entity.subtype_of)).each_with_index do |reference, index|
               supertype_key = resolve_reference(reference, entity_only: true)
@@ -337,20 +336,11 @@ module Expressir
               supertype_record = @nodes_by_key[supertype_key]
               supertype_id = supertype_record&.metadata&.fetch(:definition_id, nil) ||
                 reference_id(reference)
-              marker = supertype_id && @branch_markers
-                .dig(supertype_id.to_s.downcase, entity.id.to_s.downcase)
-              labels = []
-              if marker&.any?
-                key = [supertype_id.to_s.downcase, marker.first]
-                unless emitted_markers[key]
-                  emitted_markers[key] = true
-                  labels << {
-                    "text" => marker.first,
-                    "placement" => "source",
-                    "side" => "above",
-                  }
-                end
-              end
+              labels = if supertype_id
+                         branch_marker_labels(supertype_id, entity, emitted_groups)
+                       else
+                         []
+                       end
               add_edge(
                 id: "subtype-#{entity.id}-#{index}",
                 source_key: supertype_key,
@@ -361,6 +351,27 @@ module Expressir
                 labels: labels,
               )
             end
+          end
+        end
+
+        # Labels the subtype edge with the marker (`1`/`&`) of every
+        # branch group it closes, once per group (on the group's first
+        # emitted subtype edge).
+        def branch_marker_labels(supertype_id, subtype_entity, emitted)
+          groups = @branch_groups[supertype_id.to_s.downcase] || []
+          subtype_id = subtype_entity.id.to_s.downcase
+          groups.each_with_index.filter_map do |group, index|
+            next unless group[:members].include?(subtype_id)
+
+            key = "#{supertype_id.downcase}:#{index}"
+            next if emitted[key]
+
+            emitted[key] = true
+            {
+              "text" => group[:marker],
+              "placement" => "source",
+              "side" => "above",
+            }
           end
         end
 
@@ -441,7 +452,7 @@ module Expressir
         end
 
         def constrained_attribute_names(entity)
-          attrs = explicit_attributes(entity)
+          attrs = entity_attributes(entity)
           unique_ids = unique_constrained_attribute_ids(entity)
           where_ids = where_constrained_attribute_ids(entity, attrs)
           (unique_ids + where_ids).uniq

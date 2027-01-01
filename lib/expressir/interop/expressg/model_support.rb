@@ -250,9 +250,21 @@ module Expressir
         def unique_constrained_attribute_ids(entity)
           Array(read(entity.unique_rules)).flat_map do |rule|
             Array(read(rule.attributes)).filter_map do |reference|
-              reference_id(reference)&.downcase
+              attribute_reference_name(reference)
             end
           end.uniq
+        end
+
+        # The attribute name a UNIQUE rule item names: a bare attribute
+        # reference or a qualified `SELF\entity.attribute` reference
+        # (Annex D scls-d53 marks the constrained attribute with `*`).
+        def attribute_reference_name(reference)
+          node = read(reference)
+          if node.is_a?(Expressir::Model::References::AttributeReference)
+            return reference_id(read(node.attribute))&.downcase
+          end
+
+          reference_id(node)&.downcase
         end
 
         def where_constrained_attribute_ids(entity, attributes)
@@ -291,48 +303,93 @@ module Expressir
           end
         end
 
-        # Branch markers (`1` for ONEOF, `&` for AND) keyed by the subtype
-        # entity id (downcased), derived from a supertype entity's own
-        # SUPERTYPE OF expression and from subtype constraints that apply
-        # to it.
-        def branch_markers(schema, supertype_entity)
-          markers = Hash.new { |hash, key| hash[key] = [] }
+        # Branch groups (`1` for ONEOF, `&` for AND) for a supertype's
+        # logical structure, in expression order:
+        # `{ marker: "1"|"&", members: [subtype_id, ...] }`.
+        #
+        # Derived from the supertype entity's own SUPERTYPE OF
+        # expression and from each subtype constraint that applies to
+        # it. ONEOF (`1`) and AND (`&`) are the only supertype
+        # expressions EXPRESS-G can draw (ISO 10303-11 Annex D,
+        # "Subtype/supertype"); ANDOR and other boolean forms carry no
+        # marker, while any ONEOF/AND groups nested inside them are
+        # still collected.
+        def branch_groups(schema, supertype_entity)
+          groups = []
           seen = {}.compare_by_identity
-          walk_branch_expression(read(supertype_entity.supertype_expression),
-                                 markers, seen)
+          walk_branch_groups(read(supertype_entity.supertype_expression),
+                             groups, seen)
           subtype_constraints(schema).each do |constraint|
             applies_to = reference_id(read(constraint.applies_to))
             next unless applies_to&.casecmp?(supertype_entity.id.to_s)
 
-            walk_branch_expression(read(constraint.supertype_expression),
-                                   markers, seen)
+            walk_branch_groups(read(constraint.supertype_expression),
+                               groups, seen)
           end
-          markers.transform_values(&:uniq)
+          groups.reject { |group| group[:members].empty? }
         end
 
-        def walk_branch_expression(expression, markers, seen)
+        def walk_branch_groups(expression, groups, seen)
           return if expression.nil? || seen.key?(expression)
 
           seen[expression] = true
           case expression
           when Expressir::Model::SupertypeExpressions::OneofSupertypeExpression
+            members = []
             Array(read(expression.operands)).each do |operand|
-              register_branch_operand(operand, "1", markers, seen)
+              register_branch_operand(operand, members, groups, seen)
             end
+            groups << { marker: "1", members: members.uniq } if members.any?
           when Expressir::Model::SupertypeExpressions::BinarySupertypeExpression
-            marker = read(expression.operator) == "AND" ? "&" : nil
-            [read(expression.operand1), read(expression.operand2)].each do |operand|
-              register_branch_operand(operand, marker, markers, seen)
+            if read(expression.operator) == "AND"
+              members = []
+              collect_and_members(expression, members, groups, seen, root: true)
+              groups << { marker: "&", members: members.uniq } if members.any?
+            else
+              [read(expression.operand1), read(expression.operand2)].each do |operand|
+                walk_nested_branch(operand, groups, seen)
+              end
             end
           end
         end
 
-        def register_branch_operand(operand, marker, markers, seen)
-          if operand.is_a?(Expressir::Model::References::SimpleReference)
-            id = read(operand.id)
-            markers[id.downcase] << marker if marker && id
-          elsif operand.is_a?(Expressir::Model::ModelElement)
-            walk_branch_expression(operand, markers, seen)
+        def register_branch_operand(operand, members, groups, seen)
+          node = read(operand)
+          if node.is_a?(Expressir::Model::References::SimpleReference)
+            id = read(node.id)
+            members << id.downcase if id
+          elsif node.is_a?(Expressir::Model::ModelElement)
+            walk_branch_groups(node, groups, seen)
+          end
+        end
+
+        def walk_nested_branch(operand, groups, seen)
+          node = read(operand)
+          return unless node.is_a?(Expressir::Model::ModelElement)
+          return if node.is_a?(Expressir::Model::References::SimpleReference)
+
+          walk_branch_groups(node, groups, seen)
+        end
+
+        # Flattens a chain of AND operators into one branch group
+        # (`a AND b AND c` parses as AND(AND(a, b), c)); a nested
+        # ONEOF/ANDOR expression becomes its own group.
+        def collect_and_members(expression, members, groups, seen, root: false)
+          node = read(expression)
+          return if node.nil?
+
+          if node.is_a?(Expressir::Model::References::SimpleReference)
+            id = read(node.id)
+            members << id.downcase if id
+          elsif node.is_a?(Expressir::Model::SupertypeExpressions::BinarySupertypeExpression) &&
+              read(node.operator) == "AND"
+            return if !root && seen.key?(node)
+
+            seen[node] = true
+            collect_and_members(read(node.operand1), members, groups, seen)
+            collect_and_members(read(node.operand2), members, groups, seen)
+          elsif node.is_a?(Expressir::Model::ModelElement)
+            walk_branch_groups(node, groups, seen)
           end
         end
       end

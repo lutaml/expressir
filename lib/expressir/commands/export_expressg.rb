@@ -55,6 +55,9 @@ module Expressir
             !options[:page].to_s.casecmp?("all")
           raise Thor::Error, "use either --page or --all-pages"
         end
+        if options[:dry_run] && !options[:remark_plan]
+          raise Thor::Error, "--dry-run requires --remark-plan"
+        end
         if options[:output] && options[:output_dir]
           raise Thor::Error, "use either --output or --output-dir"
         end
@@ -240,12 +243,33 @@ module Expressir
           warn "expressg: no __expressg remark blocks in schema #{@schema.id}"
         end
 
+        if options[:dry_run]
+          rendered = plan.render_pages(renderer: renderer)
+          rendered.each { |page| verify_hotspots(page) }
+          write_or_print_manifest(rendered.map { |page| page[:entry] }, nil)
+          return
+        end
+
         root = options[:output_dir] || @base_dir
         entries = plan.write(root: root, renderer: renderer)
         default_manifest = if options[:output_dir]
                              File.join(options[:output_dir], "manifest.json")
                            end
         write_or_print_manifest(entries, default_manifest)
+      end
+
+      def verify_hotspots(rendered)
+        page = rendered[:page]
+        hrefs = rendered[:svg].scan(Expressir::Interop::Expressg::Corpus::HOTSPOT_PATTERN).flatten
+        ordinals = page.ordinals.map(&:to_s)
+        return if hrefs.sort == ordinals.sort
+
+        missing = (ordinals - hrefs).uniq
+        extra = (hrefs - ordinals).uniq
+        raise Expressir::Interop::Expressg::Error,
+              "SVG hotspots of #{page.diagram.anchor} do not match its " \
+              "svgmap ordinals (missing=#{missing.inspect}, " \
+              "extra=#{extra.inspect})"
       end
 
       # ---- emission ----

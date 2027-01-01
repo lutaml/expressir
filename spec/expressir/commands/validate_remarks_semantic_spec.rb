@@ -148,5 +148,27 @@ RSpec.describe Expressir::Commands::ValidateRemarks do
       expect(violations_for(content, "sample.svg" => consistent_svg))
         .to be_empty
     end
+
+    it "claims diagram page-reference ordinals and malformed-delimiter " \
+       "items" do
+      svg = <<~SVG
+        <svg><a href="1"><rect/></a><a href="2"><rect/></a></svg>
+      SVG
+      content = <<~EXPRESS
+        SCHEMA sample;
+        ENTITY a; END_ENTITY;
+        (*"sample.__expressg"
+        [.svgmap]
+        ====
+        image::sample.svg[]
+
+        * <<sample_expg2>>; 1
+        * <<express:Physical_unit_design_view_arm>Connection_zone_in_design_view>; 2
+        ====
+        *)
+        END_SCHEMA;
+      EXPRESS
+      expect(violations_for(content, "sample.svg" => svg)).to be_empty
+    end
   end
 end

@@ -10,9 +10,12 @@ module Expressir
       # SVG at the block's `image::` path relative to the `.exp`, with a
       # manifest entry `{path, sha256, page, ordinals}` per page.
       #
-      # Blocks without an `image::` path cannot be written; they are
-      # reported through {#diagnostics} (`missing_image`) and skipped, so
-      # remark data is never edited silently.
+      # Blocks without an `image::` path, and blocks whose `[.svgmap]`
+      # list is empty or absent (no hotspot plan), cannot be written;
+      # they are reported through {#diagnostics} (`missing_image`,
+      # `empty_svgmap`, `missing_svgmap`) and skipped, so existing
+      # diagram assets and remark data are never overwritten or edited
+      # silently.
       class RemarkPlan
         include ModelSupport
 
@@ -61,27 +64,64 @@ module Expressir
           @plan.diagnostics_for(schema.id)
         end
 
-        # Renders every page SVG through the etassia-backed renderer and
-        # writes it at its `image::` path under `root` (default: the
-        # `.exp` directory). Returns the manifest entries in remark
-        # order.
+        # Pages that carry an `image::` path and at least one svgmap
+        # occurrence: the ones {#write} renders and writes.
+        def plannable_pages
+          pages.select { |page| plannable?(page) }
+        end
+
+        # Pages with an `image::` path but no svgmap occurrence (plain
+        # or empty-svgmap blocks): no hotspot plan exists, so {#write}
+        # leaves their legacy assets untouched.
+        def skipped_pages
+          pages.reject { |page| page.path.nil? || page.path.to_s.empty? }
+            .reject { |page| page.ordinals.any? }
+        end
+
+        # Renders every plannable page SVG through the etassia-backed
+        # renderer without writing anything. Returns one Hash per page:
+        # `{ page:, svg:, entry: }`.
+        def render_pages(renderer: Renderer.new)
+          plannable_pages.map { |page| render_page(page, renderer) }
+        end
+
+        # Renders every plannable page SVG through the etassia-backed
+        # renderer and writes it at its `image::` path under `root`
+        # (default: the `.exp` directory). Returns the manifest entries in
+        # remark order.
         def write(root: nil, renderer: Renderer.new)
           target_root = resolve_root(root)
-          pages.filter_map do |page|
-            next if page.path.nil? || page.path.to_s.empty?
-
-            target = target_path(target_root, page.path)
-            svg = renderer.render(page.document)
+          targets = plannable_pages.to_h do |page|
+            [page, target_path(target_root, page.path)]
+          end
+          targets.map do |page, target|
+            rendered = render_page(page, renderer)
             FileUtils.mkdir_p(File.dirname(target))
-            File.binwrite(target, svg)
-            Expressg.manifest_entry(
-              path: page.path, bytes: svg, page: page.page,
-              ordinals: page.ordinals
-            )
+            File.binwrite(target, rendered[:svg])
+            rendered[:entry]
           end
         end
 
         private
+
+        def render_page(page, renderer)
+          svg = renderer.render(page.document)
+          {
+            page: page,
+            svg: svg,
+            entry: Expressg.manifest_entry(
+              path: page.path, bytes: svg, page: page.page,
+              ordinals: page.ordinals
+            ),
+          }
+        end
+
+        def plannable?(page)
+          path = page.path
+          return false if path.nil? || path.to_s.empty?
+
+          page.ordinals.any?
+        end
 
         def resolve_base_dir(schema, base_dir)
           return base_dir unless base_dir == :default

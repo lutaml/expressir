@@ -62,7 +62,7 @@ Gem::Specification.new do |spec|
   # 0.12.44 is the first Ractor-safe line with warm_for_ractors! and the
   # published model metadata snapshots workers read.
   spec.add_dependency "lutaml", "~> 0.12.48"
-  spec.add_dependency "moxml", "~> 0.6.55"
+  spec.add_dependency "moxml", "~> 0.7"
   spec.add_dependency "paint"
   # 1.8.21 is the first Parsanol with the per-Ractor Context,
   # RactorSupport, and artifact/native lanes worker Ractors need.

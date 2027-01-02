@@ -16,7 +16,7 @@
 #
 # Pin EXPRESSIR_VERSION to a released gem version for reproducible
 # deployments: --build-arg EXPRESSIR_VERSION=2.5.55.
-FROM ruby:4.0-slim
+FROM ruby:4.1-slim
 
 ARG EXPRESSIR_VERSION=latest
 

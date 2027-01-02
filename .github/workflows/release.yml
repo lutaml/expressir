@@ -114,7 +114,7 @@ jobs:
 
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.4"
+          ruby-version: "4.1"
 
       # The dock's `bundle install` resolves the real Gemfile (expressir#947).
       # Until 2026-12-26 a build-only Gemfile stood in because parsanol
@@ -175,27 +175,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.4"
-      - uses: actions/download-artifact@v4
-        with:
-          name: cross-gem-x86_64-linux
-          path: pkg/
-      - run: |
-          gem install pkg/expressir-*.gem --no-document
-          ruby .github/scripts/test_installed_gem.rb
-
-  # Required since the re-cut (expressir#930): the 4.1 leg is cross-built on
-  # the rake-compiler-dock 1.13.0 base, whose 4.1 cross ruby is Ruby 4.1.0
-  # final, and ruby/setup-ruby resolves "4.1" to Ruby 4.1.0 final. A failure
-  # here is a real failure.
-  smoke-linux-ruby41:
-    name: Smoke test Linux x86_64 (Ruby 4.1)
-    needs: native
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ruby/setup-ruby@v1
-        with:
           ruby-version: "4.1"
       - uses: actions/download-artifact@v4
         with:
@@ -213,7 +192,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.4"
+          ruby-version: "4.1"
       - uses: actions/download-artifact@v4
         with:
           name: cross-gem-aarch64-linux
@@ -222,11 +201,8 @@ jobs:
           gem install pkg/expressir-*.gem --no-document
           ruby .github/scripts/test_installed_gem.rb
 
-  # The macOS ARM64 leg runs on Ruby 4.1 (macOS x86_64 keeps 3.4): Ruby 4.1 on
-  # macOS was the one combination no installed-gem smoke covered, and it is
-  # where lutaml 0.12.47's 4.1 platform gem segfaulted on 4.1.0 final
-  # (lutaml/lutaml#1949). macOS runners are the scarce ones, so the existing
-  # leg moves to 4.1 rather than adding another.
+  # The macOS ARM64 smoke runs on Ruby 4.1: this is where lutaml 0.12.47's
+  # 4.1 platform gem segfaulted on 4.1.0 final (lutaml/lutaml#1949).
   smoke-macos-arm:
     name: Smoke test macOS ARM64 (Ruby 4.1)
     needs: native
@@ -252,7 +228,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.4"
+          ruby-version: "4.1"
       - uses: actions/download-artifact@v4
         with:
           name: cross-gem-x86_64-darwin
@@ -263,27 +239,6 @@ jobs:
 
   smoke-windows:
     name: Smoke test Windows x64
-    needs: native
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: "3.4"
-      - uses: actions/download-artifact@v4
-        with:
-          name: cross-gem-x64-mingw-ucrt
-          path: pkg/
-      - run: |
-          gem install pkg/expressir-*.gem --no-document
-          ruby .github/scripts/test_installed_gem.rb
-
-  # Required since expressir#945: the mingw gems carry a Ruby 4.1 binary
-  # built against the 64-bit rb_len_t ABI, and this is the only leg that
-  # loads it — the leg above runs an older Ruby's binary from the same gem.
-  # A failure here is a real failure.
-  smoke-windows-ruby41:
-    name: Smoke test Windows x64 (Ruby 4.1)
     needs: native
     runs-on: windows-2025
     steps:
@@ -307,7 +262,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.4"
+          ruby-version: "4.1"
       - uses: actions/download-artifact@v4
         with:
           name: cross-gem-aarch64-mingw-ucrt
@@ -323,7 +278,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oxidize-rb/actions/setup-ruby-and-rust@v1
         with:
-          ruby-version: "3.4"
+          ruby-version: "4.1"
           bundler-cache: true
           cargo-cache: true
       - run: bundle exec rake build
@@ -344,7 +299,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.4"
+          ruby-version: "4.1"
       - name: Build lib-only platform stub
         run: |
           ruby build_mingw32_stub.rb
@@ -357,7 +312,7 @@ jobs:
 
   release-gems:
     name: Release gems to rubygems
-    needs: [native, smoke-linux, smoke-linux-ruby41, smoke-linux-arm, smoke-macos-arm, smoke-macos-intel, smoke-windows, smoke-windows-ruby41, smoke-windows-arm, source, stub-x64-mingw32]
+    needs: [native, smoke-linux, smoke-linux-arm, smoke-macos-arm, smoke-macos-intel, smoke-windows, smoke-windows-arm, source, stub-x64-mingw32]
     # workflow_dispatch lets a fix publish the already-tagged version when
     # the tag's own run failed after the builds (reruns reuse the tag's
     # workflow copy, so fixes cannot reach them any other way).

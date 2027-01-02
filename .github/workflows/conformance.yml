@@ -21,7 +21,7 @@ jobs:
           token: ${{ secrets.EXPRESSIR_CI_PAT_TOKEN }}
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.4"
+          ruby-version: "4.1"
           bundler-cache: true
       - name: Round-trip conformance over the stepmod corpus
         run: bundle exec rake conformance

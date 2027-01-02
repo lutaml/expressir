@@ -42,11 +42,13 @@ module Expressir
               labels: edge.labels,
             )
           end
+          children = nodes.map { |node| dim_node(node) }
+          Dim.apply_port_heights!(children, edges)
           Dim.document(
             graph_id: "schema-#{schema.id}",
             title: @title,
             description: @description,
-            children: nodes.map { |node| dim_node(node) },
+            children: children,
             edges: edges,
           )
         end

@@ -44,12 +44,14 @@ module Expressir
               children << schema_node(entry, instance_id(entry, index), href)
             end
           end
+          edges = build_edges(Hash.new(0))
+          Dim.apply_port_heights!(children, edges)
           Dim.document(
             graph_id: @graph_id,
             title: @title,
             description: @description,
             children: children,
-            edges: build_edges(Hash.new(0)),
+            edges: edges,
           )
         end
 
@@ -161,11 +163,13 @@ module Expressir
           end
           kind = read(interface.kind)
           side = kind == Expressir::Model::Declarations::Interface::REFERENCE ? "below" : "above"
-          texts.each_with_index.map do |text, index|
-            placement = texts.length == 1 ? "middle" : ((index + 1).to_f / (texts.length + 1)).round(3)
+          # Every interface name anchors at the source schema end of the
+          # relationship line; the renderer stacks the names outward in
+          # array order so a multi-name interface reads as one list.
+          texts.map do |text|
             {
               "text" => text,
-              "placement" => placement,
+              "placement" => "source",
               "side" => side,
             }
           end

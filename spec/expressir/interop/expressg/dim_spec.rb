@@ -62,6 +62,49 @@ RSpec.describe Expressir::Interop::Expressg::Dim do
     expect(tall["height"]).to eq(60)
   end
 
+  it "grows nodes to give every relationship line its own port row" do
+    expect(described_class.port_height(1)).to eq(40)
+    expect(described_class.port_height(2)).to eq(56)
+    expect(described_class.port_height(6)).to eq(136)
+    children = [
+      described_class.node(id: "a", content: [described_class.label("a")]),
+      described_class.node(id: "b", content: [described_class.label("b")]),
+      described_class.node(id: "c", content: [described_class.label("c")]),
+      described_class.node(id: "d", content: [described_class.label("d")]),
+    ]
+    edges = [
+      described_class.edge(id: "e1", sources: ["a"], targets: ["b"],
+                           line: "thick"),
+      described_class.edge(id: "e2", sources: ["a"], targets: ["c"],
+                           line: "thick"),
+      described_class.edge(id: "e3", sources: ["a"], targets: ["d"]),
+    ]
+    described_class.apply_port_heights!(children, edges)
+    by_id = children.to_h { |child| [child["id"], child] }
+    # the two thick edges share one trunk anchor; the thin edge gets its own
+    expect(by_id["a"]["height"]).to eq(56)
+    expect(by_id["b"]["height"]).to eq(40)
+    expect(by_id["d"]["height"]).to eq(40)
+  end
+
+  it "widens layer spacing for wide labels and many routes" do
+    spacing = lambda do |edges|
+      described_class.layout_options(edges)["elk.layered.spacing.nodeNodeBetweenLayers"]
+    end
+    narrow = [described_class.edge(id: "e", sources: ["a"], targets: ["b"],
+                                   labels: [{ "text" => "name" }])]
+    expect(spacing.call(narrow)).to eq("120")
+    wide = [described_class.edge(
+      id: "e", sources: ["a"], targets: ["b"],
+      labels: [{ "text" => "representation_relationship_with_transformation" }]
+    )]
+    expect(spacing.call(wide)).to eq("371")
+    many = Array.new(40) do |index|
+      described_class.edge(id: "e#{index}", sources: ["a"], targets: ["b"])
+    end
+    expect(spacing.call(many)).to eq("200")
+  end
+
   it "omits default node fields and normalizes ends and labels" do
     node = described_class.node(
       id: "n",

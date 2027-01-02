@@ -15,7 +15,7 @@
       {
         "id": "schema-geom",
         "width": 100,
-        "height": 40,
+        "height": 56,
         "shape": "rect",
         "divider": true,
         "content": [
@@ -29,7 +29,7 @@
       {
         "id": "schema-top",
         "width": 100,
-        "height": 40,
+        "height": 56,
         "shape": "rect",
         "divider": true,
         "content": [
@@ -58,12 +58,12 @@
         "labels": [
           {
             "text": "curve",
-            "placement": 0.333,
+            "placement": "source",
             "side": "above"
           },
           {
             "text": "point > node",
-            "placement": 0.667,
+            "placement": "source",
             "side": "above"
           }
         ],
@@ -87,7 +87,7 @@
         "labels": [
           {
             "text": "surface",
-            "placement": "middle",
+            "placement": "source",
             "side": "below"
           }
         ],

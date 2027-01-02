@@ -41,6 +41,23 @@ module Expressir
         VERTICAL_PADDING = 20
         LINE_HEIGHT = 20
 
+        # A node side shared by several relationship lines needs one row
+        # per line: the renderer's edge label box is 20 units high and
+        # spreads side anchors across the full side of a tall node.
+        PORT_ROW_HEIGHT = 20
+        PORT_VERTICAL_PADDING = 16
+        # The renderer measures edge label text at 7.2 units per character
+        # plus 8 units of padding.
+        LABEL_CHARACTER_WIDTH = 7.2
+        LABEL_PADDING = 8
+        DEFAULT_LAYER_SPACING = 120
+        # Orthogonal routes between two layers each get their own track;
+        # give the gap room for the labels and for enough vertical tracks,
+        # capped so a deep multi-layer graph does not grow without bound.
+        ROUTE_TRACK_SPACING = 5
+        ROUTE_LAYER_MARGIN = 24
+        MAX_EDGE_SPACING = 200
+
         NODE_KEYS = %w[id x y width height shape stroke bars frame divider
                        content link ports layoutOptions children].freeze
         EDGE_KEYS = %w[id sources targets style line ends labels label link
@@ -105,7 +122,7 @@ module Expressir
           document["description"] = description if description
           document["graph"] = {
             "id" => sanitize_id(graph_id),
-            "layoutOptions" => DEFAULT_LAYOUT_OPTIONS.dup,
+            "layoutOptions" => layout_options(edges),
             "children" => children,
             "edges" => edges,
           }
@@ -126,6 +143,79 @@ module Expressir
         def node_height(content)
           lines = [Array(content).length, 1].max
           [MIN_HEIGHT, VERTICAL_PADDING + (LINE_HEIGHT * lines)].max
+        end
+
+        # The height a node needs to give every relationship line on one
+        # side its own port row (and every source label its own text row).
+        def port_height(units)
+          return MIN_HEIGHT if units < 2
+
+          [MIN_HEIGHT, PORT_VERTICAL_PADDING + (PORT_ROW_HEIGHT * units)].max
+        end
+
+        # Grow nodes to fit their relationship lines so the renderer can
+        # spread the side anchors and keep source labels legible. Thick
+        # inheritance edges share one trunk anchor per node side.
+        def apply_port_heights!(children, edges)
+          return children if children.empty? || edges.empty?
+
+          source_units = Hash.new(0)
+          target_units = Hash.new(0)
+          thick_sources = {}
+          thick_targets = {}
+          edges.each do |edge|
+            sources = Array(edge["sources"])
+            targets = Array(edge["targets"])
+            next if sources == targets && sources.length == 1
+
+            thick = edge["line"] == "thick"
+            sources.each do |id|
+              next if thick && thick_sources[id]
+
+              thick_sources[id] = true if thick
+              source_units[id] += 1
+            end
+            targets.each do |id|
+              next if thick && thick_targets[id]
+
+              thick_targets[id] = true if thick
+              target_units[id] += 1
+            end
+          end
+          children.each do |child|
+            id = child["id"]
+            units = [source_units[id], target_units[id]].max
+            next if units < 2
+
+            needed = port_height(units)
+            current = child["height"].to_f
+            child["height"] = needed if needed > current
+          end
+          children
+        end
+
+        # Layer spacing sized for the diagram: enough room for the widest
+        # relationship label and one orthogonal route track per edge.
+        def layout_options(edges)
+          options = DEFAULT_LAYOUT_OPTIONS.dup
+          spacing = DEFAULT_LAYER_SPACING
+          widths = edges.flat_map do |edge|
+            labels = Array(edge["labels"])
+            labels = labels + [edge["label"]] if edge["label"]
+            labels.map { |entry| edge_label_width(entry["text"].to_s) }
+          end
+          widest = widths.max || 0.0
+          spacing = [spacing, (widest + ROUTE_LAYER_MARGIN).ceil].max unless widths.empty?
+          unless edges.empty?
+            track_spacing = (edges.length * ROUTE_TRACK_SPACING) + ROUTE_LAYER_MARGIN
+            spacing = [spacing, track_spacing.clamp(0, MAX_EDGE_SPACING)].max
+          end
+          options["elk.layered.spacing.nodeNodeBetweenLayers"] = spacing.ceil.to_s
+          options
+        end
+
+        def edge_label_width(text)
+          (text.length * LABEL_CHARACTER_WIDTH) + LABEL_PADDING
         end
 
         def normalize_ends(ends)

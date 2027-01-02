@@ -521,6 +521,9 @@ module Expressir
             @using_default[attribute_name] = false
           end
         else
+          if mask.frozen?
+            mask = @using_default = mask.dup
+          end
           mask[attribute_name] = false
         end
       end
@@ -558,6 +561,7 @@ module Expressir
           @using_default = mask & ~bit if bit
           true
         elsif mask
+          mask = @using_default = mask.dup if mask.frozen?
           mask[attribute_name] = true
         end
       end

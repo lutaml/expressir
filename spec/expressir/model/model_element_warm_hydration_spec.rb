@@ -110,6 +110,20 @@ RSpec.describe Expressir::Model::ModelElement do
       ref.values_set_for([:source])
       expect(ref.using_default?(:source)).to be(false)
     end
+
+    it "copies frozen walk-seed using_default marks before writing" do
+      klass = Expressir::Model::References::SimpleReference
+      skip "allocate_for_walk requires a newer lutaml" unless klass.respond_to?(:allocate_for_walk)
+
+      ref = klass.allocate_for_walk
+      ref.using_default_for(:base_path)
+      expect(ref.using_default?(:base_path)).to be(true)
+      ref.value_set_for(:base_path)
+      expect(ref.using_default?(:base_path)).to be(false)
+      ref.values_set_for(%i[id source])
+      expect(ref.using_default?(:id)).to be(false)
+      expect(ref.using_default?(:source)).to be(false)
+    end
   end
 
   describe "ModelTraversal" do

@@ -47,21 +47,10 @@ Gem::Specification.new do |spec|
   spec.add_dependency "benchmark-ips"
   spec.add_dependency "csv"
   spec.add_dependency "liquid", "~> 5.14"
-  # 0.8.151 is the first lutaml whose moxml constraint (>= 0.5.139,
-  # < 0.7) admits the moxml 0.6 line; earlier releases pin moxml
-  # ~> 0.5.139 and cannot co-resolve with the moxml floor below.
-  # 0.8.203 is the first whose KV group lane plans a class-level
-  # discriminator and compiles absent actions: hydration of the model
-  # wire drops from ~27s to ~10s at 3MB (byte-identical to_hash).
-  # 0.8.214 is the first that admits parsanol ~> 1.7 (0.8.203 and
-  # earlier pin the 1.5 line); with the parsanol floor below, every
-  # older release is unsatisfiable beside this gem.
-  # 0.8.215 converges the walk lane's absent state and shared
-  # collections with the plan lane (lutaml#1371), so both
-  # hydration lanes agree on absent keys.
-  # 0.12.44 is the first Ractor-safe line with warm_for_ractors! and the
-  # published model metadata snapshots workers read.
-  spec.add_dependency "lutaml", "~> 0.12.48"
+  # Minor-level pins per the moxml 0.7 wave: lutaml ~> 0.12 admits 0.12.90
+  # (the first lutaml allowing moxml ~> 0.7; lutaml#2186). moxml ~> 0.7 is
+  # a drop-in for the 0.6 API with the native attachment retention fix.
+  spec.add_dependency "lutaml", "~> 0.12"
   spec.add_dependency "moxml", "~> 0.7"
   spec.add_dependency "paint"
   # 1.8.21 is the first Parsanol with the per-Ractor Context,

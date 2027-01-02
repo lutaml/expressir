@@ -32,7 +32,12 @@ jobs:
               .select { |op, _| [">=", "~>"].include?(op) }
               .map { |_, v| v.version }
             abort "no lutaml floor in the gemspec" if candidates.empty?
-            puts candidates.min
+            floor = candidates.min
+            # A two-segment pessimistic pin (~> 0.12) names a minor line;
+            # the oldest lutaml in that line co-resolvable with moxml ~> 0.7
+            # is 0.12.90 (lutaml#2186).
+            floor = "0.12.90" if Gem::Version.new(floor).segments.length < 3
+            puts floor
           ')
           echo "floor=$floor" >> "$GITHUB_OUTPUT"
           echo "lutaml floor: $floor"

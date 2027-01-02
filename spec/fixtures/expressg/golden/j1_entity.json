@@ -9,13 +9,13 @@
       "elk.algorithm": "layered",
       "elk.direction": "RIGHT",
       "elk.spacing.nodeNode": "48",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "120"
+      "elk.layered.spacing.nodeNodeBetweenLayers": "176"
     },
     "children": [
       {
         "id": "entity-person",
         "width": 100,
-        "height": 40,
+        "height": 156,
         "shape": "rect",
         "content": [
           {
@@ -28,7 +28,7 @@
       {
         "id": "entity-female",
         "width": 100,
-        "height": 40,
+        "height": 56,
         "shape": "rect",
         "content": [
           {
@@ -96,7 +96,7 @@
       {
         "id": "simple-STRING",
         "width": 100,
-        "height": 40,
+        "height": 76,
         "shape": "rect",
         "bars": "right",
         "content": [
@@ -110,7 +110,7 @@
       {
         "id": "simple-INTEGER",
         "width": 100,
-        "height": 40,
+        "height": 56,
         "shape": "rect",
         "bars": "right",
         "content": [

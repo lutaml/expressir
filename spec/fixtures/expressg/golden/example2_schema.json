@@ -15,7 +15,7 @@
       {
         "id": "schema-stuff",
         "width": 100,
-        "height": 40,
+        "height": 76,
         "shape": "rect",
         "divider": true,
         "content": [
@@ -43,7 +43,7 @@
       {
         "id": "schema-widgets",
         "width": 100,
-        "height": 40,
+        "height": 76,
         "shape": "rect",
         "divider": true,
         "content": [
@@ -57,7 +57,7 @@
       {
         "id": "schema-things",
         "width": 100,
-        "height": 40,
+        "height": 56,
         "shape": "rect",
         "divider": true,
         "content": [
@@ -71,7 +71,7 @@
       {
         "id": "schema-gadgets",
         "width": 100,
-        "height": 40,
+        "height": 56,
         "shape": "rect",
         "divider": true,
         "content": [
@@ -85,7 +85,7 @@
       {
         "id": "schema-whosits",
         "width": 100,
-        "height": 40,
+        "height": 56,
         "shape": "rect",
         "divider": true,
         "content": [

@@ -9,7 +9,7 @@
       "elk.algorithm": "layered",
       "elk.direction": "RIGHT",
       "elk.spacing.nodeNode": "48",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "120"
+      "elk.layered.spacing.nodeNodeBetweenLayers": "133"
     },
     "children": [
       {
@@ -67,7 +67,7 @@
       {
         "id": "entity-from_ent",
         "width": 100,
-        "height": 40,
+        "height": 56,
         "shape": "rect",
         "content": [
           {
@@ -93,7 +93,7 @@
       {
         "id": "type-choice",
         "width": 100,
-        "height": 40,
+        "height": 56,
         "shape": "rect",
         "stroke": "dashed",
         "bars": "left",
@@ -164,7 +164,7 @@
       {
         "id": "simple-STRING",
         "width": 100,
-        "height": 40,
+        "height": 56,
         "shape": "rect",
         "bars": "right",
         "content": [

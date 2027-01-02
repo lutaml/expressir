@@ -123,10 +123,12 @@ The EXPRESS-G mapping is:
 * relations carry line weight and style (`solid`/`dashed`/`thick`) and
   endpoint glyphs (`open-circle`, `open-arrow`), with role names,
   cardinalities and `(DER)`/`(INV)`/`(RT)` markers as positioned labels;
-  an ONEOF branch marker (`1`) or AND branch marker (`&`) is emitted
-  once per branch group, on the first subtype edge of the group, as in
-  Annex D; the subtype-constraint-to-supertype line is dashed and
-  `TOTAL_OVER` coverage lines are solid, all ending in open arrows;
+  a symbol grows vertically with its incident relationship lines so each
+  line has its own port row and source label row; an ONEOF branch marker
+  (`1`) or AND branch marker (`&`) is emitted once per branch group, on
+  the first subtype edge of the group, as in Annex D; the
+  subtype-constraint-to-supertype line is dashed and `TOTAL_OVER`
+  coverage lines are solid, all ending in open arrows;
 * constraints use Annex D's only constraint notation
   (ISO 10303-11:2004 Annex D, scls-d53): `*` precedes the name of an
   entity that is a rule parameter, an attribute constrained by a `WHERE`
@@ -143,11 +145,14 @@ The EXPRESS-G mapping is:
 * schema-level diagrams draw the schema boxes (divider, name in the
   upper half), USE lines solid and REFERENCE lines dashed with the open
   circle at the used/referenced schema, and attach the definition names
-  (with `original > rename`) as relationship-line labels above (USE) or
-  below (REFERENCE) the line;
+  (with `original > rename`) to the relationship line at the source
+  schema end, above (USE) or below (REFERENCE), where the renderer stacks
+  a multi-name interface as one ordered list;
 * the graph asks the layout engine for a layered left-to-right layout with
-  orthogonal edge routing (`edge.routing: orthogonal`) and generous node
-  and layer spacing; the emitter itself computes no positions;
+  orthogonal edge routing (`edge.routing: orthogonal`); layer spacing is
+  sized for the widest relationship label and the diagram's edge count
+  (capped for deep graphs) so parallel routes get distinct tracks and the
+  emitter itself computes no positions;
 * document `title` and `description` become the SVG `<title>` and
   `<desc>` ("Complete entity level diagram of … (Page X of N)");
 * hotspot links from `[.svgmap]` lists become node `link` hrefs,

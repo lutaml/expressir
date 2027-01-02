@@ -39,6 +39,7 @@ module Expressir
           descriptors = build_edge_descriptors
           children = build_children
           edges = descriptors.filter_map { |descriptor| dim_edge(descriptor) }
+          Dim.apply_port_heights!(children, edges)
           Dim.document(
             graph_id: "schema-#{@schema.id}-page-#{@spec.page_number}",
             title: @spec.title,

@@ -28,7 +28,10 @@ jobs:
       - name: Setup Ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '4.1'
+          # Jekyll/eventmachine 1.2.7 native extension does not build on
+          # Ruby 4.1 (Data_Wrap_Struct removed), so the docs toolchain keeps
+          # the Ruby 3.2 pin until eventmachine supports 4.1.
+          ruby-version: '3.2'
           bundler-cache: false
           working-directory: docs
 
